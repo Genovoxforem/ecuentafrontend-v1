@@ -4,7 +4,7 @@ import { Users, CalendarCheck, CalendarX, FileText, UserX, Coins, UserPlus, List
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ROUTES } from '../../../routes'
 import { useMembersDashboard } from '../members.queries'
-import { MEMBER_PAGES, useMemberTables, type MemberTable } from '../membersClassic.data'
+import { MEMBER_PAGES, subscriptionYearBars, useMemberTables, type MemberTable } from '../membersClassic.data'
 import { MemberClassicTable } from './MemberClassicTable'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 
@@ -57,6 +57,8 @@ export function MembersDashboard() {
   const lastMembers = tableStarting(area.data, 'Member')
   const lastSubscriptions = tableStarting(area.data, 'Subscription')
   const amountColumn = perYear?.headers.findIndex((h) => /^total amount$/i.test(h)) ?? -1
+  // One bar per year of the classic "Subscriptions / Year" block (its Total row is not a year); the amount is read from the table text as it is printed.
+  const yearBars = subscriptionYearBars(perYear, amountColumn)
   const subscriptionsTotal = amountColumn > 0 ? perYear?.rows.find((r) => r[0] === 'Total')?.[amountColumn] : undefined
 
   return (
@@ -111,6 +113,19 @@ export function MembersDashboard() {
               <div className="px-4 py-3 border-b border-border">
                 <h3 className="text-sm font-semibold text-text!">Subscriptions / Year — Total amount</h3>
               </div>
+              {perYear && yearBars.length > 0 && (
+                <div className="p-3 border-b border-border" style={{ height: 220 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={yearBars}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="year" tick={{ fontSize: 10.5 }} />
+                      <YAxis tick={{ fontSize: 10.5 }} width={48} />
+                      <Tooltip />
+                      <Bar dataKey="amount" fill={STATUS_COLORS.upToDate} name="Total amount" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
               {perYear ? (
                 <MemberClassicTable table={perYear} title="" />
               ) : (
@@ -174,7 +189,7 @@ export function MembersDashboard() {
                 <h4 className="text-sm font-semibold text-text!">Tags/Categories</h4>
               </div>
               <div className="flex flex-wrap gap-2 p-3">
-                <QuickLinkTile icon={Tag} label="New Category" to={ROUTES.memberList} />
+                <QuickLinkTile icon={Tag} label="New tag/category" to={ROUTES.memberList} />
               </div>
             </Card>
             <Card className="!h-auto !p-0 overflow-hidden">

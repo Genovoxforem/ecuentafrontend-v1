@@ -40,10 +40,12 @@ const CREATE_PATH_OVERRIDES: Record<string, string> = {
 // Lists whose classic page has more than one "New …" button: the banner shows
 // them all, in the classic order, instead of one generic "New X".
 const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
-  // compta/facture/list.php's title bar: "New Quick Invoice", "New Detailed Invoice".
+  // compta/facture/list.php's title bar: "New Quick Invoice", "New Detailed Invoice" and, since the server update of 30 Nov 2026, "New Commercial Invoice" (the ZRA
+  // commercial invoice wizard, card-wizard.php?type=9).
   invoiceList: [
     { label: 'New Quick Invoice', path: ROUTES.invoiceCreateQuick },
     { label: 'New Detailed Invoice', path: ROUTES.invoiceCreate },
+    { label: 'New Commercial Invoice', path: ROUTES.zraCommercialInvoice },
   ],
   // fourn/facture/list.php's title bar: the same pair for purchase invoices.
   vendorInvoiceList: [
@@ -75,6 +77,8 @@ const TITLE_OVERRIDES: Record<string, string> = {
   fixedAssetClassicCategory: 'Assets Category',
   fixedAssetClassicGroup: 'Asset Group',
   fixedAssetClassicInsurance: 'Insurance Company',
+  // /installments/view/:id/:tab? is the same page as /installments/view/:id (its own heading is "Installment Details"); the route key would read "Installment Detail Pattern".
+  installmentDetailPattern: 'Installment Details',
 }
 
 function routeMatches(pattern: string, pathname: string) {

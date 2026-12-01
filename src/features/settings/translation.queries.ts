@@ -87,16 +87,16 @@ export function useTranslationSearch(params: TranslationSearchParams) {
 }
 
 // admin/fapi/translation.php (13 Nov 2026, #406, key-authenticated, read-only): {overwrite_enabled, languages [{code, label}] (98), overrides {items, pagination}}
-// (llx_overwrite_trans). The user's own language is only printed by the classic page and is read from it when the classic session is there ('' otherwise). newecuenta has no overwritten string, so the
+// (llx_overwrite_trans). newecuenta has no overwritten string, so the
 // row fields are read under the names of the classic columns (id, langcode / language, transkey / key, transval / value, entity) and not seen.
 type Row = Record<string, unknown>
 const str = (r: Row, ...keys: string[]) => String(keys.map((k) => r[k]).find((v) => v !== undefined && v !== null) ?? '')
 
 async function fetchOverwritesApi(): Promise<TranslationOverwritesPage> {
   const d = await fapiGet<{ overwrite_enabled: boolean; languages: Array<{ code: string; label: string }>; overrides: { items: Row[] } }>('/admin/fapi/translation.php', { limit: 1000 })
-  const currentLanguage = await fetchOverwrites()
-    .then((p) => p.currentLanguage)
-    .catch(() => '')
+  // The classic page prints the signed-in user's language: their own setting, else the instance default. core/fapi/user.php sends default_lang '' for the
+  // user checked (20 Nov 2026) and core/fapi/languages.php the instance default (en_US, equal to what the classic page shows), so the default is used.
+  const currentLanguage = await defaultLanguage().catch(() => '')
   return {
     token: '',
     enabled: d.overwrite_enabled,

@@ -108,7 +108,7 @@ function AuthDropdown({
     return () => document.removeEventListener('mousedown', onClickOutside)
   }, [open])
 
-  const selectedLabel = options.find((o) => o.value === value)?.label ?? value
+  const selectedLabel = options.find((o) => String(o.value) === String(value))?.label ?? value
 
   return (
     <div className="relative" ref={containerRef}>
@@ -136,7 +136,7 @@ function AuthDropdown({
                   setOpen(false)
                 }}
                 className={`block w-full px-4 py-2.5 text-left text-sm transition ${
-                  option.value === value ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-700 hover:bg-slate-50'
+                  String(option.value) === String(value) ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-700 hover:bg-slate-50'
                 }`}
               >
                 {option.label}
@@ -219,12 +219,18 @@ export function LoginModule() {
       // not the backend actually rejecting the credentials. Reporting that
       // as "Invalid login or password" is actively misleading (confirmed
       // live: login itself was succeeding, but the very next call, GET
-      // /api/user/, was CORS-blocked, and this catch-all made that look
+      // /api/user/ (now core/fapi/user.php), was CORS-blocked, and this catch-all made that look
       // like a wrong password). Login/fetchMe throwing a plain Error (with
       // a message) means the backend did respond and reject it — surface
       // its actual message when there is one.
       if (isAxiosError(err) && !err.response) {
         setError('Unable to reach the server. This may be a network or server configuration issue — please try again shortly.')
+      } else if (isAxiosError(err) && err.response) {
+        // The backend answered 401 {"success":false,"error":"Authentication failed","message":"Bad value for login or password"}: show its words,
+        // not Axios's "Request failed with status code 401".
+        const body = err.response.data as { message?: unknown } | undefined
+        const serverMessage = typeof body?.message === 'string' ? body.message.trim() : ''
+        setError(serverMessage || (err.response.status === 401 ? 'Invalid login or password.' : `The server refused the sign-in (HTTP ${err.response.status}).`))
       } else {
         setError(err instanceof Error && err.message ? err.message : 'Invalid login or password.')
       }

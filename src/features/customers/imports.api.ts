@@ -1,4 +1,5 @@
 import { fapi } from '../../api/axios'
+import { htmlToText } from '../../utils/text'
 
 interface ApiResponse<T> {
   success: boolean
@@ -35,6 +36,9 @@ export interface ImportFormat {
   label: string
   description?: string
   version?: string
+  // the "Library" / "Library version" columns of the classic Import overview (backend field-add 30 Nov 2026, AN-212): csv Ecuenta 9.0.0, xlsx PhpSpreadSheet 1.8.0
+  library?: string
+  library_version?: string
   usable: boolean
   error?: string
   example_url?: string
@@ -83,7 +87,9 @@ export async function fetchImportFormats(datatoimport: string) {
     formats: ImportFormat[]
     count: number
   }>>('/imports/fapi/formats.php', { params: { datatoimport } })
-  return unwrap(response.data)
+  const data = unwrap(response.data)
+  // The description comes with HTML entities (round character [ &quot; ]): shown as text, they must read as the characters.
+  return { ...data, formats: data.formats.map((f) => ({ ...f, description: f.description ? htmlToText(f.description) : f.description })) }
 }
 
 export async function fetchImportFiles(datatoimport: string) {

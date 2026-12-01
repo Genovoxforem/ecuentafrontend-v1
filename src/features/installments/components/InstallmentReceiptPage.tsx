@@ -7,7 +7,7 @@ import { GHOST_BTN, useNotice } from '../../fixedAsset/assetUiHelpers'
 import { fmtDate, money } from '../../fixedAsset/assetModels'
 import { receiptEmailDraft, receiptEmailSend, receiptPrinted, useReceipt } from '../installments.data'
 import { downloadInstallmentFile, openInstallmentPdf } from '../installmentService'
-import { apiFailure, planPath } from '../installmentHelpers'
+import { apiFailure, planTabPath } from '../installmentHelpers'
 import { InstallmentHeading, QueryStates, StatusBadge } from './InstallmentUi'
 
 // One payment receipt (classic installment/receipt.php): the printable receipt, Print / PDF / Download and the e-mail dialog, from
@@ -44,7 +44,7 @@ export function InstallmentReceiptPage({ icon }: { icon: ComponentType<{ size?: 
       {r && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-            <Link to={`${planPath(r.plan_id)}?tab=payments`} className={GHOST_BTN}>
+            <Link to={planTabPath(r.plan_id, 'payments')} className={GHOST_BTN}>
               <ArrowLeft size={14} /> {r.plan_ref}
             </Link>
             {r.rights.receipt_write && (

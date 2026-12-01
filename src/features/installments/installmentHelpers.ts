@@ -3,6 +3,8 @@ import { AssetApiError, errorText } from '../fixedAsset/assetService'
 
 // Non-component helpers of the Installment Sales pages (kept apart from the components so React Fast Refresh keeps working).
 export const planPath = (id: number | string) => ROUTES.installmentDetail.replace(':id', String(id))
+// A plan's tab in the path: /installments/view/11/history (Overview is the plain plan path).
+export const planTabPath = (id: number | string, tab: string) => (tab === 'overview' ? planPath(id) : `${planPath(id)}/${tab}`)
 export const payPath = (id: number | string, installment?: number | string) => `${ROUTES.installmentPay.replace(':id', String(id))}${installment ? `?installment=${installment}` : ''}`
 export const receiptPath = (id: number | string) => ROUTES.installmentReceiptDetail.replace(':id', String(id))
 // A payment that was reversed has no ref any more (live plan 22: payment 89, ref null, status reversed); the Payments tab shows "#89", the timeline printed "null".

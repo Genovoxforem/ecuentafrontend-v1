@@ -326,7 +326,8 @@ export function InvoiceStatusChart({ title, rows }: { title: string; rows: Invoi
   )
 }
 
-export function InvoiceStatusTable({ title, rows }: { title: string; rows: InvoiceStatusRow[] }) {
+// rowHref: where a status row leads (the classic page links each status to the invoice list filtered by it); rows without one stay plain text.
+export function InvoiceStatusTable({ title, rows, rowHref }: { title: string; rows: InvoiceStatusRow[]; rowHref?: (row: InvoiceStatusRow, index: number) => string | undefined }) {
   const total = rows.reduce((acc, row) => ({ count: acc.count + row.count, amount: acc.amount + row.amount }), { count: 0, amount: 0 })
   return (
     <Card className="!p-0 overflow-x-auto">
@@ -342,15 +343,26 @@ export function InvoiceStatusTable({ title, rows }: { title: string; rows: Invoi
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {rows.map((row, index) => {
+            const href = rowHref?.(row, index)
+            return (
             <tr key={row.status} className="border-b border-border">
-              <td className="px-4 py-3 text-text-muted">{row.status}</td>
+              <td className="px-4 py-3 text-text-muted">
+                {href ? (
+                  <Link to={href} className="text-text-muted hover:text-brand hover:underline">
+                    {row.status}
+                  </Link>
+                ) : (
+                  row.status
+                )}
+              </td>
               <td className="px-4 py-3 text-right">
                 <span className="inline-block min-w-6 rounded bg-surface-hover px-1.5 text-text-muted">{row.count}</span>
               </td>
               <td className="px-4 py-3 text-right text-text! tabular-nums">{formatMoney(row.amount)} ZMW</td>
             </tr>
-          ))}
+            )
+          })}
           <tr className="font-semibold">
             <td className="px-4 py-3 text-text!">Total</td>
             <td className="px-4 py-3 text-right">
@@ -430,6 +442,9 @@ export function ActionGroupCard({
 export interface TopProductRow {
   product: string
   count: number
+  // the product reference and id: the classic list prints "ref - label" and links each name to the product card
+  ref?: string
+  id?: number
 }
 
 export function TopProductsTable({
@@ -438,19 +453,41 @@ export function TopProductsTable({
   year,
   rows,
   emptyLabel = 'No data yet.',
+  years,
+  onYearChange,
+  productHref,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>
   title: string
   year: number
   rows: TopProductRow[]
   emptyLabel?: string
+  // with both, the year badge becomes the classic page's year select (a live filter of the list)
+  years?: number[]
+  onYearChange?: (year: number) => void
+  productHref?: (row: TopProductRow) => string | undefined
 }) {
   const total = rows.reduce((sum, row) => sum + row.count, 0)
   return (
     <Card className="!p-0 overflow-x-auto">
       <div className="flex items-center justify-between p-4 pb-0">
         <SectionHeading icon={icon}>{title}</SectionHeading>
-        <span className="text-xs font-medium rounded-md border border-border px-2 py-1 text-text-muted">{year}</span>
+        {years && onYearChange ? (
+          <select
+            aria-label="Year"
+            value={year}
+            onChange={(e) => onYearChange(Number(e.target.value))}
+            className="text-xs font-medium rounded-md border border-border bg-input-bg px-2 py-1 text-text-muted"
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="text-xs font-medium rounded-md border border-border px-2 py-1 text-text-muted">{year}</span>
+        )}
       </div>
       <table className="w-full text-sm mt-3">
         <thead>
@@ -469,7 +506,15 @@ export function TopProductsTable({
           )}
           {rows.map((row) => (
             <tr key={row.product} className="border-b border-border">
-              <td className="px-4 py-3 text-text-muted">{row.product}</td>
+              <td className="px-4 py-3 text-text-muted">
+                {productHref?.(row) ? (
+                  <Link to={productHref(row)!} className="text-text-muted hover:text-brand hover:underline">
+                    {row.product}
+                  </Link>
+                ) : (
+                  row.product
+                )}
+              </td>
               <td className="px-4 py-3 text-right text-text!">{row.count}</td>
             </tr>
           ))}

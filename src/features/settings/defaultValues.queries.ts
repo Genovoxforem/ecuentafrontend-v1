@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchLegacyDocument } from '../../shared/legacyHtmlFetch'
+import { fapiGet } from '../../api/fapiEnvelope'
 import { legacyAdminSend } from './legacyAdminRequest'
-import { parseDefaultValuesPage, type DefaultValuesPage } from './defaultValuesParser'
+import { parseDefaultValuesPage, type DefaultValueRule, type DefaultValuesPage } from './defaultValuesParser'
 
 // Setup > Default values/filters/sorting — admin/defaultvalues.php, one page per mode.
 // Reading is the page itself; every change is the request the page's own controls send,
@@ -16,8 +17,48 @@ const key = (mode: DefaultValueMode) => ['settings', 'defaultValues', mode] as c
 
 const fetchPage = async (mode: DefaultValueMode): Promise<DefaultValuesPage> => parseDefaultValuesPage(await fetchLegacyDocument(`${PATH}?mode=${mode}`))
 
+// admin/fapi/defaultvalues.php (23 Nov 2026) lists the rules of three of the five modes (its `types`: createform, filters, sortorder), 200 a page. It
+// has no "enable customization" switch, no focus / mandatory modes and no token, so those still come from the classic page, and so do the writes.
+// newecuenta has no rule at all, so no item has been seen yet: the fields are read under the llx_default_values column names (rowid, type, page,
+// param, value, entity) and the rows are kept to the asked mode here as well, whichever name the endpoint takes the mode under.
+export const API_RULE_MODES: readonly DefaultValueMode[] = ['createform', 'filters', 'sortorder']
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const text = (v: unknown) => (v == null ? '' : String(v)).trim()
+
+export function mapApiRule(item: any, hasValue: boolean): DefaultValueRule {
+  return {
+    rowId: text(item.rowid ?? item.id),
+    page: text(item.page ?? item.url ?? item.urlpage).replace(/^\//, ''),
+    field: text(item.param ?? item.key ?? item.field),
+    value: hasValue ? text(item.value) : null,
+    entity: text(item.entity),
+  }
+}
+
+async function fetchApiRules(mode: DefaultValueMode, hasValue: boolean): Promise<DefaultValueRule[]> {
+  const items: any[] = []
+  let pages = 1
+  for (let page = 1; page <= pages && page <= 20; page += 1) {
+    const d = await fapiGet<{ items?: any[]; pagination?: { pages?: number } }>('/admin/fapi/defaultvalues.php', { type: mode, mode, page, limit: 200 })
+    items.push(...(d.items ?? []))
+    pages = Number(d.pagination?.pages ?? 1) || 1
+  }
+  return items.filter((i) => !i.type || i.type === mode).map((i) => mapApiRule(i, hasValue))
+}
+
+export type RulesSource = 'api' | 'classic'
+
 export function useDefaultValuesPage(mode: DefaultValueMode) {
-  return useQuery({ queryKey: key(mode), queryFn: () => fetchPage(mode), staleTime: 1000 * 30 })
+  return useQuery({
+    queryKey: key(mode),
+    queryFn: async (): Promise<DefaultValuesPage & { rulesSource: RulesSource }> => {
+      const page = await fetchPage(mode)
+      if (!API_RULE_MODES.includes(mode)) return { ...page, rulesSource: 'classic' }
+      return { ...page, rules: await fetchApiRules(mode, page.hasValue), rulesSource: 'api' }
+    },
+    staleTime: 1000 * 30,
+  })
 }
 
 const send = (init: RequestInit, query = '') => legacyAdminSend(PATH, init, query)

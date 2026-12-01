@@ -24,7 +24,8 @@ export interface JobCardRow {
 }
 
 // fichinter/fapi/list.php: items gain in_datetime/out_datetime/created_by/created_on (AN-165).
-// "Job allotted to" (a contact assignment) is left unresolved per AN-165.
+// job_alloted_to {id, name} is the user of llx_fichinter.user_input (the classic "Job Alloted To" select; backend fix 30 Nov 2026, it was wrongly read as a contact assignment) and
+// vehicle is vehicle_input; both null/empty when none is set.
 interface FapiJobCard {
   id?: number
   ref?: string
@@ -35,6 +36,8 @@ interface FapiJobCard {
   date_creation?: string
   in_datetime?: string
   out_datetime?: string
+  job_alloted_to?: { id?: number | null; name?: string | null } | null
+  vehicle?: string | null
   created_by?: string
   created_on?: string
 }
@@ -56,12 +59,13 @@ function formatJobCardDateTime(val: string | number | null | undefined): string 
   return formatServerDateTime(val)
 }
 
+// The captions are the classic page's own (fichinter/list.php, newecuenta 18 Nov 2026). Since the backend fix of 30 Nov 2026 "vehicles" is the number of distinct non-empty vehicle_input values (0 on newecuenta, as the classic card); an older answer without it shows —.
 export function jobCardListStatsCards(s: FapiJobCardListStats): JobCardStat[] {
   return [
-    { title: 'Total Job Cards', value: String(s.total ?? 0), sub: 'All job cards' },
-    { title: 'Created Today', value: String(s.created_today ?? 0), sub: 'Created today' },
-    { title: 'Total Customers', value: String(s.customers ?? 0), sub: 'Customers with interventions' },
-    { title: 'Total Vehicles', value: s.vehicles != null ? String(s.vehicles) : '—', sub: 'Vehicles' },
+    { title: 'Total Job Cards', value: String(s.total ?? 0), sub: 'All job card records' },
+    { title: 'Created Today', value: String(s.created_today ?? 0), sub: 'Job cards created today' },
+    { title: 'Total Customers', value: String(s.customers ?? 0), sub: 'Customer records' },
+    { title: 'Total Vehicles', value: s.vehicles != null ? String(s.vehicles) : '—', sub: 'Vehicle records' },
   ]
 }
 
@@ -86,8 +90,8 @@ async function fetchJobCardsFapi(): Promise<{ rows: JobCardRow[]; total: number;
         companyId: j.party?.id ?? null,
         companySubtitle: '',
         description: j.description ?? '',
-        allottedTo: '',
-        allottedToId: null,
+        allottedTo: j.job_alloted_to?.name ?? '',
+        allottedToId: j.job_alloted_to?.id ?? null,
         dateIn: formatJobCardDateTime(j.in_datetime),
         dateOut: formatJobCardDateTime(j.out_datetime),
         createdBy: j.created_by ?? '',

@@ -588,13 +588,6 @@ const symbolOf = (c: { code: string; symbol: string }) => {
   }
 }
 
-const decodeEntities = (s: string) => {
-  if (!s.includes('&')) return s
-  const el = document.createElement('textarea')
-  el.innerHTML = s
-  return el.value
-}
-
 // The ZRA banks of the classic New Financial Account form (select zra_bank_code: 16 banks, read on newecuenta on 12 Nov 2026 by GET).
 // compta/bank/fapi/account.php?action=form_options now returns zra_banks: [{code, label}] from the llx_c_zra_banks dictionary (AN-208, 17 Nov 2026).
 // The hard-coded list is kept as a fallback for backends without the field.
@@ -615,8 +608,9 @@ export const mapAccountOptions = (d: FapiAccountOptions): BankAccountFormContext
       }))
     : ZRA_BANKS,
   currencies: d.currencies.map((c) => ({ value: c.code, label: `${c.label} (${symbolOf(c)})` })),
-  // English names since 11 Nov 2026 ("Zambie" -> "Zambia"); the names come HTML-escaped ("&Aring;land Islands")
-  countries: d.countries.map((c) => ({ value: String(c.id), label: decodeEntities(c.label) })),
+  // English names since 11 Nov 2026 ("Zambie" -> "Zambia"); real UTF-8 since 25 Nov 2026 (BUG-58: they came HTML-escaped, "&Aring;land Islands", and were decoded here; checked
+  // live on 25 Nov: 244 countries, no entity left, "Åland Islands", "Curaçao", "Haïti")
+  countries: d.countries.map((c) => ({ value: String(c.id), label: c.label })),
   defaultCountryValue: String(d.default_country.id),
   states: d.states.map((s) => ({ value: String(s.id ?? s.value ?? ''), label: s.label ?? s.name ?? '' })),
   accountingAccounts: d.accounting_accounts.map((a) => ({ value: a.account_number, label: `${a.account_number} - ${a.label}` })),

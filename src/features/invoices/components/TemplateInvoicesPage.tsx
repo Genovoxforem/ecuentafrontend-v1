@@ -8,12 +8,14 @@ import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/
 import { formatMoney } from '../../../utils/format'
 import { ROUTES } from '../../../routes'
 import { useInvoiceTemplates, type InvoiceTemplateRow } from '../invoiceTemplates.queries'
+import { templateKpis } from '../templateKpis.data'
 
 function fmtDate(v: string | null) {
   if (!v) return 'NA'
   const d = new Date(v)
   if (Number.isNaN(d.getTime())) return 'NA'
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  // MM/DD/YYYY, as the server's Recurring invoices page and every other list of the app print dates
+  return d.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })
 }
 
 type SortKey = 'ref' | 'thirdParty' | 'amountExclTax' | 'vat' | 'amountInclTax' | 'recurring' | 'frequency' | 'frequencyUnit' | 'nbGen' | 'dateLastGen' | 'dateNextGen' | 'status'
@@ -85,6 +87,7 @@ export function TemplateInvoicesPage() {
   const { sorted: sortedItems, sort, toggleSort } = useSortableRows<InvoiceTemplateRow, SortKey>(filteredItems, sortValue)
   const pageItems = sortedItems.slice((page - 1) * perPage, page * perPage)
 
+  const kpis = templateKpis(sortedItems)
   const totals = sortedItems.reduce(
     (acc, r) => ({ ht: acc.ht + r.amountExclTax, vat: acc.vat + r.vat, ttc: acc.ttc + r.amountInclTax }),
     { ht: 0, vat: 0, ttc: 0 },
@@ -124,6 +127,22 @@ export function TemplateInvoicesPage() {
         <p className="text-sm text-text-muted">
           To create a template invoice, create a standard invoice, then, without validating it, click onto button "Convert into template invoice".
         </p>
+
+        {/* the four cards of the server's Recurring invoices page */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            ['Templates', String(kpis.templates), 'in this view'],
+            ['Active', String(kpis.active), 'recurring & running'],
+            ['Suspended', String(kpis.suspended), 'paused templates'],
+            ['Total TTC', kpis.totalTtc, `next run: ${kpis.nextRun}`],
+          ].map(([label, value, note]) => (
+            <p key={label} className="rounded-xl border border-border bg-surface-alt px-4 py-3">
+              <span className="block text-xs font-bold uppercase tracking-wide text-text-muted">{label}</span>
+              <span className="mt-1 block text-2xl font-bold text-text">{value}</span>
+              <span className="mt-0.5 block text-xs text-text-muted">{note}</span>
+            </p>
+          ))}
+        </div>
 
         <Card className="!p-0 overflow-hidden flex-1 min-h-0">
           <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">

@@ -232,6 +232,8 @@ const devProxy: Record<string, ProxyOptions> = {
       // downloads. No React route starts with /imports, so a plain prefix
       // is safe.
       '^/imports(/|$)': proxyConfig(BACKEND_URL),
+      // The classic Export assistant pages (exports/index.php, exports/export.php), read for the Setup > Export Assistant screens. No React route starts with /exports.
+      '^/exports(/|$)': proxyConfig(BACKEND_URL),
       // Stripe's JSON API (/stripe/fapi/transactions.php, payouts.php). No React route starts with /stripe.
       '^/stripe(/|$)': proxyConfig(BACKEND_URL),
       // The ECM / document area's JSON API (/ecm/fapi/*). No React route starts with /ecm.

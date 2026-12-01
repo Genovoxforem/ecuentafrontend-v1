@@ -1,24 +1,24 @@
 import { useQuery } from '@tanstack/react-query'
 import { fetchLegacyDocument, legacyMissingContentError, looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
 import { cellText, periodValue, readClassicTable, readOptions, tableOf, type ClassicOption, type ClassicTable } from './receivablesClassic.data'
-import { JSON_LOADERS } from './jsonReports.data'
+import { JSON_LOADERS, STATEMENT_LOADERS } from './jsonReports.data'
 import { usDate } from './reportFormat'
 
 // Reports Center pages that have no JSON API and are read from the classic page itself with the classic session, the way the Receivables and Payables
 // reports are. Read on newecuenta on 11 Nov 2026 (GET; the period boxes of the classic page, by page):
 //   product/inventorysummary.php             table#inventoryMovementTable   newdatepicker=MM/DD/YYYY-MM/DD/YYYY
-//   compta/resultat/best_product.php         table#withoutlastcolumn        GET ignores the period (the page opens on 01/01/2023-12/31/2026); a changed period is the page's own form POST
-//   compta/resultat/best_service.php         table#withoutlastcolumn        no filter
-//   compta/stats/turnovertprepo.php, cabyprodserv.php  table#example      modecompta=CREANCES-DETTES, no filter; cabyuser.php takes newdatepicker + multicurrency_code
+//   (Best Selling Products now reads compta/resultat/fapi/best_product.php, see jsonReports.data.ts)
+//   (Best selling services now reads compta/resultat/fapi/best_service.php, see jsonReports.data.ts)
+//   compta/stats/cabyprodserv.php  table#example      modecompta=CREANCES-DETTES, no filter (Invoiced By Internal User and Invoiced By Third Parties now read compta/stats/fapi/cabyuser.php and turnovertprepo.php)
 //   takeposnew/stock_movement_report.php     table.smr-table                daterange=MM/DD/YYYY - MM/DD/YYYY, product_scope
 //   product/stock/warehousesummaryreport.php table#example                  newdatepicker=MM/DD/YYYY - MM/DD/YYYY
 //   product/stock/stockatdate.php            table#example                  newdatepicker=MM/DD/YYYY (one day), productid, search_fk_warehouse, action=filter
 //   expensereport/expensereport.php          table#example                  newdatepicker, expence_name, search_user, search_status
-//   product/listreportservices.php?type=1    table#example                  search_category_product_list[]
+//   (Product List and Service list now read product/fapi/list.php, see jsonReports.data.ts)
 //   compta/resultat/incomeexpense.php, statementreport.php  form POST for the period (date_start / date_end and their day / month / year parts + token)
 //   compta/resultat/profitloss.php           table.pnl-t                    newdatepicker=YYYY-MM-DD - YYYY-MM-DD, yearOnly
 //   compta/resultat/balancesheet_horizontal.php / _vertical.php  table.bs-tbl  yearOnly
-//   compta/stats/byratecountry.php           table#excelPrint
+//   (Turnover invoiced by sale tax rate now reads compta/stats/fapi/byratecountry.php, see jsonReports.data.ts)
 // The classic statement pages print each statement twice (a screen copy and a hidden print copy); only the visible copy is read.
 
 export type PeriodMode = 'newdatepicker' | 'spaced' | 'daterange' | 'single' | 'post' | 'none'
@@ -50,21 +50,26 @@ export interface TableReportDef {
 
 export const TABLE_REPORTS: Record<string, TableReportDef> = {
   'stock-movement': { key: 'stock-movement', path: '/product/inventorysummary.php', table: '#inventoryMovementTable', title: 'Stock Movement', heading: 'List of stock movements', period: 'newdatepicker', initial: 'page', source: 'json' },
-  'best-products': { key: 'best-products', path: '/compta/resultat/best_product.php', table: '#withoutlastcolumn', title: 'Best Selling Products', heading: 'Best product', period: 'post', initial: 'page' },
-  'best-services': { key: 'best-services', path: '/compta/resultat/best_service.php', table: '#withoutlastcolumn', title: 'Best selling services', heading: 'Best services', period: 'none', initial: 'page' },
-  'turnover-third-parties': { key: 'turnover-third-parties', path: '/compta/stats/turnovertprepo.php', fixed: { modecompta: 'CREANCES-DETTES' }, table: '#example', title: 'Invoiced By Third Parties', heading: 'Turnover invoiced by third parties', period: 'none', initial: 'page' },
+  // Best Selling Products reads compta/resultat/fapi/best_product.php (jsonReports.data.ts); the classic page best_product.php is no longer read
+  'best-products': { key: 'best-products', path: '/compta/resultat/fapi/best_product.php', table: '', title: 'Best Selling Products', heading: 'Best product', period: 'none', initial: 'page', source: 'json' },
+  // Best selling services reads compta/resultat/fapi/best_service.php (jsonReports.data.ts); the classic page best_service.php is no longer read
+  'best-services': { key: 'best-services', path: '/compta/resultat/fapi/best_service.php', table: '', title: 'Best selling services', heading: 'Best services', period: 'none', initial: 'page', source: 'json' },
+  // Invoiced By Third Parties reads compta/stats/fapi/turnovertprepo.php (jsonReports.data.ts); the classic page turnovertprepo.php is no longer read
+  'turnover-third-parties': { key: 'turnover-third-parties', path: '/compta/stats/fapi/turnovertprepo.php', table: '', title: 'Invoiced By Third Parties', heading: 'Turnover invoiced by third parties', period: 'none', initial: 'page', source: 'json' },
+  // Purchase Turnover By vendor reads compta/stats/fapi/supplier_turnover_by_thirdparty.php (jsonReports.data.ts)
+  'purchase-turnover-vendors': { key: 'purchase-turnover-vendors', path: '/compta/stats/fapi/supplier_turnover_by_thirdparty.php', table: '', title: 'Purchase Turnover By vendor', heading: 'Purchase turnover by vendor', period: 'none', initial: 'page', source: 'json' },
+  // Invoiced By Internal User reads compta/stats/fapi/cabyuser.php (jsonReports.data.ts); the classic page cabyuser.php is no longer read
   'turnover-users': {
     key: 'turnover-users',
-    path: '/compta/stats/cabyuser.php',
-    fixed: { modecompta: 'CREANCES-DETTES' },
-    table: '#example',
+    path: '/compta/stats/fapi/cabyuser.php',
+    table: '',
     title: 'Invoiced By Internal User',
     heading: 'Turnover invoiced, by invoice author',
     period: 'newdatepicker',
     initial: 'page',
-    filters: [{ name: 'multicurrency_code', label: 'Currency', blank: '', skip: [''] }],
+    source: 'json',
   },
-  'turnover-products': { key: 'turnover-products', path: '/compta/stats/cabyprodserv.php', fixed: { modecompta: 'CREANCES-DETTES' }, table: '#example', title: 'By product and service', heading: 'Turnover invoiced, by product and service', period: 'none', initial: 'page' },
+  'turnover-products': { key: 'turnover-products', path: '/compta/stats/fapi/cabyprodserv.php', source: 'json', table: '', title: 'By product and service', heading: 'Turnover invoiced, by product and service', period: 'none', initial: 'page' },
   'terminal-stock': {
     key: 'terminal-stock',
     path: '/takeposnew/stock_movement_report.php',
@@ -75,7 +80,11 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
     initial: 'week',
     filters: [{ name: 'product_scope', label: 'Product scope', blank: '', skip: [''] }],
   },
-  'warehouse-summary': { key: 'warehouse-summary', path: '/product/stock/warehousesummaryreport.php', table: '#example', title: 'Warehouse Summary', heading: 'List of warehouses', period: 'spaced', initial: 'today' },
+  // Warehouse Summary reads product/stock/fapi/warehouses.php + warehouse.php?id= (jsonReports.data.ts); the classic page warehousesummaryreport.php is no longer read
+  'warehouse-summary': { key: 'warehouse-summary', path: '/product/stock/fapi/warehouses.php', table: '', title: 'Warehouse Summary', heading: 'List of warehouses', period: 'none', initial: 'page', source: 'json' },
+  // Non Movement Stock and Stocks by lot/serial read product/fapi/productnonmovement.php and custom/reports/fapi/batchwisestock.php (jsonReports.data.ts)
+  'non-movement-stock': { key: 'non-movement-stock', path: '/product/fapi/productnonmovement.php', table: '', title: 'Non Movement Stock', heading: 'Non Movement Stock', period: 'newdatepicker', initial: 'page', source: 'json', filters: [{ name: 'producttype', label: 'Product type', blank: 'Not-Sold Products', skip: ['', 'notsold'] }] },
+  'batchwise-stock': { key: 'batchwise-stock', path: '/custom/reports/fapi/batchwisestock.php', table: '', title: 'Stocks by lot/serial', heading: 'Stocks by lot/serial', period: 'none', initial: 'page', source: 'json', filters: [{ name: 'product', label: 'Product', blank: 'Select Predefined Product/services', skip: [''] }, { name: 'warehouse', label: 'Warehouse', blank: 'Select a warehouse', skip: ['', '-1'] }] },
   'stock-at-date': {
     key: 'stock-at-date',
     path: '/product/stock/stockatdate.php',
@@ -91,19 +100,17 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
       { name: 'search_fk_warehouse', label: 'Warehouse', blank: 'All', skip: ['', '-1'] },
     ],
   },
+  // List of expense reports reads expensereport/fapi/list.php (jsonReports.data.ts); the classic page expensereport.php is no longer read
   'expense-reports': {
     key: 'expense-reports',
-    path: '/expensereport/expensereport.php',
-    table: '#example',
+    path: '/expensereport/fapi/list.php',
+    table: '',
+    source: 'json',
     title: 'List of expense reports',
     heading: 'List of expense reports',
     period: 'spaced',
     initial: 'page',
-    filters: [
-      { name: 'expence_name', label: 'Category Name', blank: 'All Category', skip: ['', '-1'] },
-      { name: 'search_user', label: 'User Details', blank: 'Select a users', skip: ['', '-1'] },
-      { name: 'search_status', label: 'Status', blank: 'All', skip: ['', '-1'] },
-    ],
+    filters: [{ name: 'search_status', label: 'Status', blank: 'All', skip: ['', '-1'] }],
   },
   popularity: {
     key: 'popularity',
@@ -116,8 +123,11 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
     source: 'json',
     filters: [{ name: 'mode', label: 'List of products/services by popularity', blank: 'Customer invoices', skip: ['', 'facture'] }],
   },
-  // product/listreport.php?type=0: all 109 rows are in the page (Ref. with the product link, Label, Barcode, Selling price, Stock limit for alert, Physical Stock, Environment, Availability)
-  'product-list': { key: 'product-list', path: '/product/listreport.php', fixed: { type: '0' }, table: '#example', title: 'Product List', heading: 'Product list', period: 'none', initial: 'page' },
+  // Unpaid Customer List: the classic page custom/customersowed/view/customers_owed_report.php does not exist (404 on newecuenta and 5.10); due_payments.php lists the unpaid
+  // invoices with their ageing as of a date (jsonReports.data.ts)
+  'unpaid-customers': { key: 'unpaid-customers', path: '/compta/facture/fapi/due_payments.php', table: '', title: 'Unpaid Customer List', heading: 'Customers owed, with ageing', period: 'single', initial: 'today', source: 'json' },
+  // Product List and Service list read product/fapi/list.php (jsonReports.data.ts); the classic pages product/listreport.php and listreportservices.php are no longer read
+  'product-list': { key: 'product-list', path: '/product/fapi/list.php', table: '', title: 'Product List', heading: 'Product list', period: 'none', initial: 'page', source: 'json' },
   // Accountant (accountancy/fapi): the classic bookkeeping reports with their own columns
   'general-ledger': { key: 'general-ledger', path: '/accountancy/fapi/list.php', table: '', title: 'General Ledger', heading: 'Operations - View by accounting account (Ledger)', period: 'newdatepicker', initial: 'page', source: 'json' },
   'journal-purchase': { key: 'journal-purchase', path: '/accountancy/fapi/list.php', table: '', title: 'Purchase Journal', heading: 'Purchase - Journals', period: 'newdatepicker', initial: 'page', source: 'json' },
@@ -125,7 +135,11 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
   'journal-expense': { key: 'journal-expense', path: '/accountancy/fapi/list.php', table: '', title: 'Expenses Journal', heading: 'Expense - Journals', period: 'newdatepicker', initial: 'page', source: 'json' },
   'journal-finance': { key: 'journal-finance', path: '/accountancy/fapi/list.php', table: '', title: 'Finance Journal', heading: 'Finance - Journals', period: 'newdatepicker', initial: 'page', source: 'json' },
   'chart-of-accounts': { key: 'chart-of-accounts', path: '/accountancy/fapi/coa.php', table: '', title: 'List of the accounting accounts', heading: 'List of the accounting accounts', period: 'none', initial: 'page', source: 'json' },
-  'service-list': { key: 'service-list', path: '/product/listreportservices.php', fixed: { type: '1' }, table: '#example', title: 'Service list', heading: 'Service list', period: 'none', initial: 'page' },
+  'service-list': { key: 'service-list', path: '/product/fapi/list.php', table: '', title: 'Service list', heading: 'Service list', period: 'none', initial: 'page', source: 'json' },
+  // Tax Accounts (classic admin/dictreport.php?id=10, titled "Vat accounts") and Recurring Invoice Details (classic compta/facture/invoicetemplate_list.php, "Recurring invoices"):
+  // the same rows as accountancy/fapi/vat_accounts.php and compta/facture/fapi/recurring_invoices.php (jsonReports.data.ts, compared live 22 Nov 2026)
+  'tax-accounts': { key: 'tax-accounts', path: '/accountancy/fapi/vat_accounts.php', table: '', title: 'Tax Accounts', heading: 'Vat accounts', period: 'none', initial: 'page', source: 'json' },
+  'recurring-invoices': { key: 'recurring-invoices', path: '/compta/facture/fapi/recurring_invoices.php', table: '', title: 'Recurring Invoice Details', heading: 'Recurring invoices', period: 'none', initial: 'page', source: 'json' },
   'income-expenditure': { key: 'income-expenditure', path: '/compta/resultat/incomeexpense.php', table: 'table.table-hover', title: 'Income & expenditure statement', heading: 'Income & expenditure statement', period: 'post', initial: 'page' },
 }
 
@@ -240,6 +254,8 @@ export interface StatementDef {
   heading: string
   // profit-loss: newdatepicker "YYYY-MM-DD - YYYY-MM-DD" + yearOnly; balance sheets: yearOnly; the others: period by form post; none
   period: 'profitLoss' | 'year' | 'post' | 'none'
+  // 'json': the statement is built from a fapi answer (STATEMENT_LOADERS in jsonReports.data.ts), not read from the classic page
+  source?: 'json'
 }
 
 export const STATEMENTS: Record<string, StatementDef> = {
@@ -247,7 +263,8 @@ export const STATEMENTS: Record<string, StatementDef> = {
   'balance-horizontal': { key: 'balance-horizontal', path: '/compta/resultat/balancesheet_horizontal.php', table: 'table.bs-tbl', title: 'Horizontal Balance Sheet', heading: 'Balance sheet', period: 'year' },
   'balance-vertical': { key: 'balance-vertical', path: '/compta/resultat/balancesheet_vertical.php', table: 'table.bs-tbl', title: 'Vertical Balance Sheet', heading: 'Balance sheet', period: 'year' },
   'income-statement': { key: 'income-statement', path: '/compta/resultat/statementreport.php', table: 'table.table-hover', title: 'Income Statement', heading: 'Income statement', period: 'post' },
-  'turnover-tax-rate': { key: 'turnover-tax-rate', path: '/compta/stats/byratecountry.php', fixed: { modecompta: 'CREANCES-DETTES' }, table: 'table#excelPrint', title: 'Turnover invoiced by sale tax rate', heading: 'Turnover invoiced, by sale tax rate', period: 'none' },
+  // reads compta/stats/fapi/byratecountry.php (jsonReports.data.ts); the classic page byratecountry.php is no longer read
+  'turnover-tax-rate': { key: 'turnover-tax-rate', path: '/compta/stats/fapi/byratecountry.php', table: '', title: 'Turnover invoiced by sale tax rate', heading: 'Turnover invoiced, by sale tax rate', period: 'none', source: 'json' },
 }
 
 function readStatementTable(table: Element): StatementTable {
@@ -356,6 +373,7 @@ export function useStatement(def: StatementDef, period: ReportPeriod | null, yea
   return useQuery({
     queryKey: ['reports', 'classicReports', 'statement', def.key, query, usePost ? `${period?.start}|${period?.end}` : ''],
     queryFn: async () => {
+      if (def.source === 'json') return STATEMENT_LOADERS[def.key]()
       const doc = usePost && period ? await postPeriod(def, period) : await fetchLegacyDocument(def.path, new URLSearchParams(query))
       return readStatement(doc, def)
     },

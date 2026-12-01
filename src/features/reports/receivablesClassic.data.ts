@@ -8,12 +8,10 @@ import { usDate } from './reportFormat'
 // the way the Till Sales report is (tillClassic.data.ts). Read on newecuenta on 10-11 Nov 2026 (fixtures tests/fixtures/reports-classic-*.html). Every page
 // takes its filters from the query string, the period as `newdatepicker=MM/DD/YYYY-MM/DD/YYYY`:
 //   compta/resultat/creditnote_agingreport.php   table#example      Ref. | Receipt No | Invoice date | Age (Days) | Third-party | Payment Type | Payment Terms | Amount (inc. tax) | Author | Currency | Status, then tr.liste_total
-//   compta/resultat/commissionreport.php         table#examplee     Entity | Sales Amount | Expense Amount | Profit Amount
-//   compta/resultat/commission_det_report.php    table#excelPrint   sel_entity, sel_pay (expense | sales); headings, "Expense List" / "Sales List" blocks, tr.total, tr.all-total
-//   compta/facture/customerduelist.php           table#excelPrint   socid, typent_id, custcats[], userid, object_status; the header row is made of td cells
-//   compta/resultat/customer_report.php?type=c   table#example      user_cret (the creator)
-//   compta/resultat/aging_summary.php            table#example      user_cret (a customer id, "all"); last row is a tr of th cells (Total)
-//   compta/resultat/aging_details.php            table#example      user_cret (a customer id; -1 answers no row), convert_to_base=1
+//   (Combined Commission Report and Detailed now read compta/resultat/fapi/commissionreport.php and commission_det_report.php, see commissionReports.data.ts)
+//   (Due Customers now reads compta/facture/fapi/customerduelist.php, see dueCustomers.data.ts)
+//   (Customer Reports now reads compta/resultat/fapi/customer_report.php, see partyReports.data.ts)
+//   (Aging Summary / Aging Details now read compta/resultat/fapi/aging_summary.php and aging_details.php, see agingReports.data.ts)
 //   comm/propal/proposalreport.php, commande/listreport.php?type=salesorder   table#example   search_sale, search_user, search_product_category, search_categ_cus
 // The rows are read as text (avatars dropped), so a link or a badge prints the words the classic page shows.
 
@@ -152,15 +150,7 @@ export function useCreditNoteAging(start: string, end: string) {
   return useClassicPage('creditNoteAging', '/compta/resultat/creditnote_agingreport.php', creditNoteAgingParams(start, end), readCreditNoteAging)
 }
 
-// ---- Combined Commission Report (and detailed) -------------------------------------------------------------------------------------------------------
-
-export function readCommission(doc: Document): TablePage {
-  return { table: readClassicTable(tableOf(doc, 'table#examplee', 'commission table')), options: {} }
-}
-
-export function useCommission(start: string, end: string) {
-  return useClassicPage('commission', '/compta/resultat/commissionreport.php', new URLSearchParams({ newdatepicker: periodValue(start, end) }), readCommission)
-}
+// ---- Combined Commission Report (and detailed): read from compta/resultat/fapi/commissionreport.php and commission_det_report.php, see commissionReports.data.ts ----------------
 
 export type CommissionBlock =
   | { kind: 'title'; text: string }
@@ -170,127 +160,11 @@ export type CommissionBlock =
   | { kind: 'total'; cells: string[] }
   | { kind: 'grand'; cells: string[] }
 
-export interface CommissionDetailPage {
-  blocks: CommissionBlock[]
-  entities: ClassicOption[]
-  paymentTypes: ClassicOption[]
-}
+// ---- Due Customers: read from compta/facture/fapi/customerduelist.php, see dueCustomers.data.ts ------------------------------------------------------------------
 
-// The detailed report is one table whose rows are told apart by their markup: a one-cell title or section row, th cells for a header, tr.total for the
-// total of a list and tr.all-total for the grand total; the white spacer rows are skipped.
-export function readCommissionDetail(doc: Document): CommissionDetailPage {
-  const table = tableOf(doc, 'table#excelPrint', 'detailed commission table')
-  const blocks: CommissionBlock[] = []
-  for (const tr of Array.from(table.querySelectorAll('tr'))) {
-    const cells = Array.from(tr.children)
-    const texts = expandRow(tr)
-    if (cells.every((c) => !clean(c.textContent))) continue
-    if (cells.length === 1) {
-      // a heading row "For the period of ..." sits under the report title inside the same cell
-      const first = cells[0].querySelector('b')
-      const text = clean(first?.textContent ?? cells[0].textContent)
-      blocks.push({ kind: cells[0].classList.contains('main-title') ? 'title' : 'section', text })
-    } else if (cells.every((c) => c.tagName === 'TH')) blocks.push({ kind: 'header', cells: texts })
-    else if (tr.classList.contains('all-total')) blocks.push({ kind: 'grand', cells: texts })
-    else if (tr.classList.contains('total')) blocks.push({ kind: 'total', cells: texts })
-    else blocks.push({ kind: 'row', cells: texts })
-  }
-  return { blocks, entities: readOptions(doc, 'sel_entity'), paymentTypes: readOptions(doc, 'sel_pay') }
-}
+// ---- Customer Report: read from compta/resultat/fapi/customer_report.php, see partyReports.data.ts ------------------------------------------------------------------
 
-export function useCommissionDetail(start: string, end: string, entity: string, paymentType: string) {
-  const p = new URLSearchParams({ newdatepicker: periodValue(start, end) })
-  setIf(p, 'sel_entity', entity)
-  setIf(p, 'sel_pay', paymentType)
-  return useClassicPage('commissionDetail', '/compta/resultat/commission_det_report.php', p, readCommissionDetail)
-}
-
-// ---- Due Customers ----------------------------------------------------------------------------------------------------------------------------------
-
-export interface DueCustomersFilters {
-  start: string
-  end: string
-  customer: string
-  type: string
-  tags: string[]
-  user: string
-  status: string
-}
-
-export function dueCustomersParams(f: DueCustomersFilters): URLSearchParams {
-  // this page writes its period with spaces around the dash
-  const p = new URLSearchParams({ newdatepicker: periodValue(f.start, f.end, ' - ') })
-  setIf(p, 'socid', f.customer, ['', '-1'])
-  setIf(p, 'typent_id', f.type)
-  for (const tag of f.tags) p.append('custcats[]', tag)
-  setIf(p, 'userid', f.user, ['', '-1'])
-  setIf(p, 'object_status', f.status)
-  return p
-}
-
-export interface DueCustomersPage extends TablePage {
-  options: { customers: ClassicOption[]; types: ClassicOption[]; tags: ClassicOption[]; users: ClassicOption[]; statuses: ClassicOption[] } & Record<string, ClassicOption[]>
-}
-
-export function readDueCustomers(doc: Document): DueCustomersPage {
-  return {
-    table: readClassicTable(tableOf(doc, 'table#excelPrint', 'due customers table')),
-    options: {
-      customers: readOptions(doc, 'socid'),
-      types: readOptions(doc, 'typent_id'),
-      tags: readOptions(doc, 'custcats[]'),
-      users: readOptions(doc, 'userid'),
-      statuses: readOptions(doc, 'object_status'),
-    },
-  }
-}
-
-export function useDueCustomers(f: DueCustomersFilters) {
-  return useClassicPage('dueCustomers', '/compta/facture/customerduelist.php', dueCustomersParams(f), readDueCustomers)
-}
-
-// ---- Customer Report (the classic third-party list of the period) --------------------------------------------------------------------------------------
-
-export interface CustomerReportPage extends TablePage {
-  options: { creators: ClassicOption[] } & Record<string, ClassicOption[]>
-}
-
-export function readCustomerReport(doc: Document): CustomerReportPage {
-  return { table: readClassicTable(tableOf(doc, 'table#example', 'customer table')), options: { creators: readOptions(doc, 'user_cret') } }
-}
-
-// The classic page opens with no period applied (it lists every customer; the period filters on the creation date), so null sends none.
-export function useCustomerReport(period: { start: string; end: string } | null, creator: string) {
-  const p = new URLSearchParams({ type: 'c' })
-  if (period) p.set('newdatepicker', periodValue(period.start, period.end))
-  setIf(p, 'user_cret', creator)
-  return useClassicPage('customerReport', '/compta/resultat/customer_report.php', p, readCustomerReport)
-}
-
-// ---- Customer aging (the classic pages: the figures of the classic aging rule) ------------------------------------------------------------------------
-
-export interface AgingClassicPage extends TablePage {
-  options: { customers: ClassicOption[] } & Record<string, ClassicOption[]>
-}
-
-export function readAgingClassic(doc: Document): AgingClassicPage {
-  return { table: readClassicTable(tableOf(doc, 'table#example', 'aging table')), options: { customers: readOptions(doc, 'user_cret') } }
-}
-
-export function useAgingSummaryClassic(start: string, end: string, customer: string) {
-  const p = new URLSearchParams({ newdatepicker: periodValue(start, end) })
-  setIf(p, 'user_cret', customer, ['', 'all', '-1'])
-  return useClassicPage('agingSummary', '/compta/resultat/aging_summary.php', p, readAgingClassic)
-}
-
-// "Convert to Base": the classic page converts every foreign-currency balance to the base currency when it is ticked (on newecuenta that is the
-// 164.80 of the aging API; unticked the page prints 166.80).
-export function useAgingDetailsClassic(start: string, end: string, customer: string, convertToBase: boolean) {
-  const p = new URLSearchParams({ newdatepicker: periodValue(start, end) })
-  setIf(p, 'user_cret', customer, ['', '-1'])
-  if (convertToBase) p.set('convert_to_base', '1')
-  return useClassicPage('agingDetails', '/compta/resultat/aging_details.php', p, readAgingClassic)
-}
+// ---- Customer aging: read from compta/resultat/fapi/aging_summary.php and aging_details.php, see agingReports.data.ts ------------------------------------------------
 
 // ---- Proposal List and Sales Order List --------------------------------------------------------------------------------------------------------------
 

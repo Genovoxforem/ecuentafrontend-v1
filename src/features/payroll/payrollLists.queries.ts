@@ -63,10 +63,77 @@ export function payrollListQueryKey(key: PayrollListKey) {
   return ['payroll', 'list', key] as const
 }
 
+// The pages whose payroll/fapi/<file>.php exists on newecuenta (answers 401 without a key, checked 28 Nov 2026). Their answer is not
+// documented yet, so the list asks the fapi first and keeps the classic page as the fallback until the answer is confirmed:
+// docs/payroll-list-fapi-shape.md is the shape the backend is asked to return (the classic table's own columns, one row per record).
+const PAYROLL_LIST_FAPI: Partial<Record<PayrollListKey, string>> = {
+  award: 'award',
+  transfers: 'transfers',
+  resignations: 'resignations',
+  travel: 'travel',
+  complaints: 'complaints',
+  warnings: 'warnings',
+  terminations: 'terminations',
+  indicator: 'indicator',
+  appraisal: 'appraisal',
+  manageSalaryList: 'manage_salary_list',
+}
+
+type FapiCell = string | number | boolean | null | undefined
+interface FapiPayrollList {
+  columns?: unknown
+  items?: unknown
+  rows?: unknown
+}
+
+const cellText = (v: unknown): string => (v === null || v === undefined ? '' : typeof v === 'object' ? '' : String(v as FapiCell).trim())
+const humanize = (k: string) => k.replace(/_/g, ' ').replace(/(^|\s)\w/g, (c) => c.toUpperCase())
+
+// Turns a payroll/fapi list answer into the same table the classic page gives. Two forms are accepted:
+//   1. the asked-for one: {columns: string[], items: [{id, cells: string[]}]} (cells in column order, no Action column);
+//   2. a plain record list: {items: [{id, field: value, ...}]}: the field names become the columns.
+// Anything else returns null, and the caller reads the classic page instead of showing a wrong table.
+export function payrollListFromFapi(d: FapiPayrollList, withAction: boolean): PayrollLegacyTable | null {
+  const list = Array.isArray(d.items) ? d.items : Array.isArray(d.rows) ? d.rows : null
+  if (!list) return null
+  const idOf = (r: Record<string, unknown>) => {
+    const v = r.id ?? r.rowid
+    return v === null || v === undefined || v === '' ? null : String(v)
+  }
+  let headers: string[]
+  let rows: PayrollLegacyTable['rows']
+  if (Array.isArray(d.columns) && d.columns.every((c) => typeof c === 'string')) {
+    headers = (d.columns as string[]).filter((c) => !/^action$/i.test(c))
+    if (!list.every((r) => r && typeof r === 'object' && Array.isArray((r as { cells?: unknown }).cells))) return null
+    rows = (list as Array<Record<string, unknown>>).map((r) => ({ id: idOf(r), cells: (r.cells as unknown[]).slice(0, headers.length).map(cellText) }))
+  } else {
+    if (!list.every((r) => r && typeof r === 'object' && !Array.isArray(r))) return null
+    const keys = Array.from(new Set((list as Array<Record<string, unknown>>).flatMap((r) => Object.keys(r)))).filter((k) => k !== 'id' && k !== 'rowid')
+    headers = keys.map(humanize)
+    rows = (list as Array<Record<string, unknown>>).map((r) => ({ id: idOf(r), cells: keys.map((k) => cellText(r[k])) }))
+  }
+  if (withAction) {
+    headers = [...headers, 'Action']
+    rows = rows.map((r) => ({ ...r, cells: [...r.cells, ''] }))
+  }
+  return { headers, actionIndex: withAction ? headers.length - 1 : -1, rows }
+}
+
 export function usePayrollLegacyList(key: PayrollListKey) {
   return useQuery({
     queryKey: payrollListQueryKey(key),
-    queryFn: async (): Promise<PayrollLegacyTable> => parsePayrollTable(await fetchLegacyDocument(PAYROLL_LIST_PAGES[key].path)),
+    queryFn: async (): Promise<PayrollLegacyTable> => {
+      const file = PAYROLL_LIST_FAPI[key]
+      if (file) {
+        try {
+          const table = payrollListFromFapi(await hrmGet<FapiPayrollList>(file), !!PAYROLL_LIST_PAGES[key].deleteParam)
+          if (table) return table
+        } catch {
+          // the fapi refused or failed: the classic page below still gives the list
+        }
+      }
+      return parsePayrollTable(await fetchLegacyDocument(PAYROLL_LIST_PAGES[key].path))
+    },
     staleTime: 1000 * 30,
   })
 }

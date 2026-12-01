@@ -4,7 +4,8 @@ import { fetchLegacyDocument } from '../../../shared/legacyHtmlFetch'
 import { legacyAdminSend } from '../legacyAdminRequest'
 import { loadMailSettings, mailChanges, type MailPageKey, type MailSettingsForm } from './mailSettings.data'
 import { saveStoredSettings } from '../storedSettings.data'
-import { parseEmailTemplateEdit, parseEmailTemplatesPage, type EmailTemplateEdit, type EmailTemplatesPage } from './emailTemplatesParser'
+import { parseEmailTemplatesPage, type EmailTemplateEdit, type EmailTemplatesPage } from './emailTemplatesParser'
+import { loadEmailTemplateForEdit } from './emailTemplates.data'
 import { parseSenderProfileForm, parseSenderProfilesPage, type SenderProfileForm, type SenderProfileRow } from './senderProfilesParser'
 
 // Setup > Emails — outgoing emails and outgoing emails for Ticket are on the constants API (below); the templates and the sender profiles still read the classic pages
@@ -62,12 +63,11 @@ export function useEmailTemplates() {
   return useQuery({ queryKey: [...KEY, 'templates'], queryFn: fetchTemplates, staleTime: 1000 * 30 })
 }
 
-// The full row (with its content, which the list does not carry) for the pencil.
+// The full row (with its content, which the list does not carry) for the pencil: admin/fapi/mail_templates.php?id= (emailTemplates.data.ts).
 export function useEmailTemplateForEdit(rowId: string | null) {
   return useQuery({
     queryKey: [...KEY, 'templates', 'edit', rowId],
-    queryFn: async (): Promise<EmailTemplateEdit> =>
-      parseEmailTemplateEdit(await fetchLegacyDocument(`${TEMPLATES}?action=edit&rowid=${encodeURIComponent(rowId ?? '')}&id=${TEMPLATES_ID}`), rowId ?? ''),
+    queryFn: (): Promise<EmailTemplateEdit> => loadEmailTemplateForEdit(rowId ?? ''),
     enabled: rowId !== null,
     staleTime: 0,
     gcTime: 0,
@@ -175,21 +175,44 @@ const PROFILES = '/admin/mails_senderprofile_list.php'
 
 const fetchProfiles = async (): Promise<{ token: string; rows: SenderProfileRow[] }> => parseSenderProfilesPage(await fetchLegacyDocument(PROFILES))
 
-// admin/fapi/email_senderprofiles.php (13 Nov 2026, #407, key-authenticated, read-only): {items, pagination} (llx_c_email_senderprofile). newecuenta
-// has no profile, so the row fields are read under the classic column names (id, label, email, position, active / status) and not seen. Create, edit
-// and delete are still the classic form posts (they need the classic page's token, so they read the classic list).
+// admin/fapi/email_senderprofiles.php (#407) is key-authenticated and read-only.
+// Create, edit, and delete use the classic page's form token; use its list as a
+// fallback when the API returns no rows so the table matches the live admin page.
 type ApiProfile = Record<string, unknown>
+const profileText = (...values: unknown[]): string => {
+  const value = values.find((candidate) => candidate !== null && candidate !== undefined && candidate !== '')
+  if (value === undefined) return ''
+  if (typeof value === 'object' && value !== null) {
+    const record = value as Record<string, unknown>
+    return profileText(record.label, record.name, record.id)
+  }
+  return String(value)
+}
+
 async function fetchProfilesApi(): Promise<{ token: string; rows: SenderProfileRow[] }> {
   const rows: SenderProfileRow[] = []
   for (let page = 1; page <= 50; page++) {
     const d = await fapiGet<{ items: ApiProfile[]; pagination?: { pages?: number } }>('/admin/fapi/email_senderprofiles.php', { page, limit: 100 })
     for (const r of d.items) {
       const active = r.active ?? r.status
-      rows.push({ id: String(r.id ?? r.rowid ?? ''), label: String(r.label ?? ''), email: String(r.email ?? ''), position: String(r.position ?? ''), active: active === 1 || active === '1' || active === true })
+      rows.push({
+        id: String(r.id ?? r.rowid ?? ''),
+        environment: profileText(r.environment, r.entity_name, r.entity_label, r.entity),
+        label: String(r.label ?? ''),
+        email: String(r.email ?? ''),
+        user: profileText(r.user_name, r.username, r.user, r.fk_user),
+        position: String(r.position ?? ''),
+        creationDate: profileText(r.creation_date, r.datec, r.created_at, r.createdAt),
+        modificationDate: profileText(r.modification_date, r.tms, r.modified, r.updated_at, r.updatedAt),
+        active: active === 1 || active === '1' || active === true,
+      })
     }
     if (page >= (d.pagination?.pages ?? 1)) break
   }
-  return { token: '', rows }
+  if (rows.length > 0) return { token: '', rows }
+
+  const legacy = await fetchProfiles()
+  return legacy.rows.length > 0 ? legacy : { token: '', rows }
 }
 
 export function useSenderProfiles() {

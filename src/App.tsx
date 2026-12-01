@@ -34,6 +34,8 @@ import { purchasesRoutes } from './app/routes/purchasesRoutes'
 import { quotationsRoutes } from './app/routes/quotationsRoutes'
 import { salesOrdersRoutes } from './app/routes/salesOrdersRoutes'
 import { settingsRoutes } from './app/routes/settingsRoutes'
+import { salonRoutes } from './app/routes/salonRoutes'
+import { salonSuiteRoutes } from './app/routes/salonSuiteRoutes'
 import { ticketsRoutes } from './app/routes/ticketsRoutes'
 import { usersDashboardRoutes } from './app/routes/usersDashboardRoutes'
 import { warehousesRoutes } from './app/routes/warehousesRoutes'
@@ -356,6 +358,8 @@ function App() {
                       </Route>
                       {/* Standalone Pharmacy suite (custom/pharmacy/app.php): own sidebar/header, outside AppLayout like the Hotel Suite. */}
                       {pharmacyRoutes()}
+                      {/* Standalone Salon & Spa workspace (custom/salon/app.php): own sidebar/header, outside AppLayout like the Hotel and Pharmacy suites. */}
+                      {salonSuiteRoutes()}
                       <Route element={<AppLayout />}>
                         {bankingRoutes()}
                         {contractsRoutes()}
@@ -376,6 +380,7 @@ function App() {
                         {quotationsRoutes()}
                         {salesOrdersRoutes()}
                         {settingsRoutes()}
+                        {salonRoutes()}
                         {ticketsRoutes()}
                         {usersDashboardRoutes()}
                         {warehousesRoutes()}

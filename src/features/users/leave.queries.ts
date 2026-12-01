@@ -1,8 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '../../api/axios'
-import { fetchLegacyDocument, legacyMissingContentError, legacyRefusalMessages, looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
-import { toastMessages } from '../generalLedger/bindLines.queries'
-import { preferNewApi } from '../salesOrders/orderApi'
+import { fetchLegacyDocument, legacyMissingContentError } from '../../shared/legacyHtmlFetch'
 import { parseLeaveCard, type LeaveCard } from './leaveCardParser'
 import type { HolidayStats, HolidayRequestRow } from './holiday.types'
 import {
@@ -26,33 +23,16 @@ export type { LeaveCreateForm, LeaveFormOption, LeaveType, LeaveDayPortion, NewL
 // (leftmenu=leave_rqst_obj, "New leave request") and holiday/list.php
 // (leftmenu=corehr_object, "Holiday Management").
 
-interface LeaveTypesResponse {
-  success: boolean
-  types: { id: number; code: string; label: string; newByMonth: number }[]
-}
-
-async function fetchLegacyLeaveTypes(): Promise<LeaveType[]> {
-  const { data } = await api.get<LeaveTypesResponse>('/user/leave-types.php')
-  return (data.types ?? []).map((t) => ({
-    id: t.id,
-    code: t.code,
-    label: t.label,
-    balanceDays: Math.round(t.newByMonth * 12),
-  }))
-}
-
 async function fetchLeaveTypesFapi(): Promise<LeaveType[]> {
-  const form = await loadLeaveCreateForm()
-  if (form.leaveTypes.length > 0) return form.leaveTypes
-  return fetchLegacyLeaveTypes()
+  return (await loadLeaveCreateForm()).leaveTypes
 }
 
-// Fetches leave/holiday types from holiday/fapi/leave.php?action=form (#393), falling back to /api/user/leave-types.php.
+// Fetches leave/holiday types from holiday/fapi/leave.php?action=form (#393): the 5 types of the live instance equal the classic select.
 // Replaces the hardcoded LEAVE_TYPES array — the dictionary varies per install, so it must come from the backend.
 export function useLeaveTypes() {
   return useQuery({
     queryKey: ['users', 'leave-types'],
-    queryFn: () => preferNewApi('leaveTypes', fetchLeaveTypesFapi, fetchLegacyLeaveTypes),
+    queryFn: fetchLeaveTypesFapi,
     staleTime: 1000 * 60 * 10,
   })
 }
@@ -84,87 +64,26 @@ export function useHolidayRequests(input: HolidayListInput) {
   })
 }
 
-// ── New leave request: holiday/fapi/leave.php (#393) with legacy scrape fallback ─
-
-// The legacy page's markup is malformed enough that, once parsed, the form's controls
-// are not descendants of <form name="demandeCP"> — so everything is looked up on
-// the document (each name is unique on this page), never scoped to the form.
-function readOptions(doc: Document, name: string): LeaveFormOption[] {
-  const select = doc.querySelector<HTMLSelectElement>(`select[name="${name}"]`)
-  return Array.from(select?.options ?? [])
-    .filter((o) => o.value.trim() !== '' && o.value !== '-1')
-    .map((o) => ({ value: o.value, label: (o.textContent ?? '').replace(/\s+/g, ' ').trim() }))
-}
-
-async function fetchLeaveCreateFormLegacy(): Promise<LeaveCreateForm> {
-  const doc = await fetchLegacyDocument('/holiday/card.php', new URLSearchParams({ action: 'create' }))
-  if (!doc.querySelector('select[name="fuserid"]')) throw legacyMissingContentError(doc, 'The leave request form on this backend page was not recognised.')
-  const employees = readOptions(doc, 'fuserid')
-  const types = readOptions(doc, 'type')
-  const approvers = readOptions(doc, 'valideur')
-  return {
-    employees,
-    types,
-    approvers,
-    canCreate: true,
-    leaveTypes: [],
-    defaultEmployeeId: employees[0]?.value,
-  }
-}
+// ── New leave request: holiday/fapi/leave.php (#393), JSON only (the classic holiday/card.php scrape and POST were removed 20 Nov 2026: the endpoint answers on
+// newecuenta, form checked live). Known gap: employees lists the signed-in user only, where the classic select offers 5.
 
 // The leave create form: who a request can be made for, the leave
 // types (with the ids the backend expects), approvers, per-type balances, and permissions.
-// Served by holiday/fapi/leave.php?action=form (#393) or the legacy holiday/card.php scrape.
+// Served by holiday/fapi/leave.php?action=form (#393).
 export function useLeaveCreateForm() {
   return useQuery({
     queryKey: ['users', 'holiday', 'createForm'],
-    queryFn: () => preferNewApi('leaveCreateForm', loadLeaveCreateForm, fetchLeaveCreateFormLegacy),
+    queryFn: loadLeaveCreateForm,
     staleTime: 1000 * 60 * 5,
   })
 }
 
-async function createLeaveRequestLegacy(input: NewLeaveRequestInput): Promise<string> {
-  const createDoc = await fetchLegacyDocument('/holiday/card.php', new URLSearchParams({ action: 'create' }))
-  const token = createDoc.querySelector<HTMLInputElement>('input[name="token"]')?.value
-  if (!token) throw legacyMissingContentError(createDoc, 'Could not find a CSRF token on the leave request page.')
-
-  const body = new URLSearchParams({
-    token,
-    action: 'add',
-    fuserid: input.employeeId,
-    type: input.typeId,
-    leave_mode: input.mode,
-    date_debut_: input.startDate,
-    start_session_type: input.startSession,
-    date_fin_: input.mode === 'multi' ? input.endDate : '',
-    end_session_type: input.endSession,
-    valideur: input.approverId,
-    description: input.description,
-  })
-  const res = await fetch('/holiday/card.php', { method: 'POST', credentials: 'same-origin', body })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  const html = await res.text()
-  if (looksLikeLegacyLoginPageText(html)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-
-  const landed = new URL(res.url)
-  const createdId = landed.searchParams.get('id')
-  if (createdId && /^\d+$/.test(createdId)) return createdId
-  const refusal = toastMessages(html).find((t) => t.type === 'error')?.message ?? legacyRefusalMessages(html)[0]
-  if (refusal) throw new Error(refusal)
-  // No reason given: a redirect away from the form (to the list, say) still
-  // means it was created; being handed the form back means it was not.
-  if (!landed.pathname.endsWith('/holiday/card.php')) return ''
-  throw new Error('The backend did not create the leave request.')
-}
-
-// Submits a new leave request via holiday/fapi/leave.php?action=create (#393), which validates
-// via the Holiday ORM (create + validate, hierarchy-gated, overlap-guarded), falling back to
-// the classic holiday/card.php POST if the endpoint is not deployed.
+// Submits a new leave request via holiday/fapi/leave.php?action=create (#393), which validates via the Holiday ORM (create + validate, hierarchy-gated,
+// overlap-guarded). Not run live (a write).
 export function useCreateLeaveRequest() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (input: NewLeaveRequestInput) =>
-      preferNewApi('leaveCreate', () => createLeaveRequestFapi(input), () => createLeaveRequestLegacy(input)),
+    mutationFn: (input: NewLeaveRequestInput) => createLeaveRequestFapi(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users', 'holiday'] })
     },

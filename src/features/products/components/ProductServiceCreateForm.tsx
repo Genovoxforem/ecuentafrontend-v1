@@ -140,7 +140,7 @@ function ComboboxSelect({ value, onChange, options, placeholder }: { value: stri
   const [open, setOpen] = useState(false)
   const [openUpward, setOpenUpward] = useState(false)
   const boxRef = useRef<HTMLDivElement>(null)
-  const selected = options.find((o) => o.value === value)
+  const selected = options.find((o) => String(o.value) === String(value))
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
@@ -195,7 +195,7 @@ function ComboboxSelect({ value, onChange, options, placeholder }: { value: stri
                 setOpen(false)
                 setTerm('')
               }}
-              className={`block w-full text-left px-3 py-2 text-xs hover:bg-surface-hover ${o.value === value ? 'bg-brand/10 text-brand font-medium' : 'text-text'}`}
+              className={`block w-full text-left px-3 py-2 text-xs hover:bg-surface-hover ${String(o.value) === String(value) ? 'bg-brand/10 text-brand font-medium' : 'text-text'}`}
             >
               {o.label}
             </button>
@@ -341,15 +341,17 @@ export function CategoryMultiSelect({ value, onChange, options }: { value: strin
   )
 }
 
-// "hint" mirrors Field's — fields with no backing column on this backend's
-// /api/products/create-full/ endpoint are marked "demo only" right on their
-// own label instead of a separate full-width warning row, so the legacy
-// layout isn't missing pieces without burning a whole grid row per section
-// for the disclaimer.
-function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
+// "hint" mirrors Field's — fields the create endpoint does not save are marked
+// "not saved yet" right on their own label (and disabled) instead of a separate
+// full-width warning row. Tested live on newecuenta on 21 Nov 2026: a product
+// posted to /custom/zra/ajax_products.php with these fields filled saved only
+// the lot/serial setting; Public URL, RRP, Manufacture TPIN, Manufacturer item
+// code, Charge tax, In stock, the private note, Manufacturer, State/Province of
+// origin and the HS code all read back empty.
+function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
   return (
-    <div className="flex items-center gap-2 h-9">
-      <button type="button" onClick={() => onChange(!checked)} className={`w-9 h-5 rounded-full transition-colors shrink-0 ${checked ? 'bg-brand' : 'bg-surface-alt border border-border'}`}>
+    <div className={`flex items-center gap-2 h-9 ${disabled ? 'opacity-60' : ''}`}>
+      <button type="button" disabled={disabled} onClick={() => onChange(!checked)} className={`w-9 h-5 rounded-full transition-colors shrink-0 ${disabled ? 'cursor-not-allowed' : ''} ${checked ? 'bg-brand' : 'bg-surface-alt border border-border'}`}>
         <span className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
       </button>
       <span className="text-sm text-text">
@@ -502,6 +504,7 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
         statutBuy,
         finished,
         itemClassification: classificationLabel,
+        lotSerial: useLotSerial,
         countryId,
         warehouseId: warehouseId || undefined,
         stockAlertLimit: stockAlertLimit || undefined,
@@ -652,9 +655,9 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
               }}
             />
           </Field>
-          <Toggle checked={useLotSerial} onChange={setUseLotSerial} label="Use lot/serial number" hint="demo only" />
-          <Field label="Public URL" hint="demo only">
-            <input value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} className={inputCls} placeholder="https://…" />
+          <Toggle checked={useLotSerial} onChange={setUseLotSerial} label="Use lot/serial number" />
+          <Field label="Public URL" hint="not saved yet">
+            <input value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} placeholder="https://…" />
           </Field>
         </SectionCard>
       </>
@@ -697,25 +700,25 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
         <Field label="Excise tax category code">
           <Select value={exciseCategory} onChange={setExciseCategory} options={options?.exciseCategories ?? []} placeholder="Select Tax Category" />
         </Field>
-        <Field label="Manufacture TPIN" hint="demo only">
-          <input value={tpin} onChange={(e) => setTpin(e.target.value)} className={inputCls} />
+        <Field label="Manufacture TPIN" hint="not saved yet">
+          <input value={tpin} onChange={(e) => setTpin(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
         </Field>
-        <Field label="Manufacturer item code" hint="demo only">
-          <input value={manufacturerItemCode} onChange={(e) => setManufacturerItemCode(e.target.value)} className={inputCls} />
+        <Field label="Manufacturer item code" hint="not saved yet">
+          <input value={manufacturerItemCode} onChange={(e) => setManufacturerItemCode(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
         </Field>
-        <Field label="RRP" hint="demo only">
-          <input value={rrp} onChange={(e) => setRrp(e.target.value)} className={inputCls} />
+        <Field label="RRP" hint="not saved yet">
+          <input value={rrp} onChange={(e) => setRrp(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
         </Field>
         {/* Checkbox here (not Toggle) — matches the reference layout exactly, which uses a
             plain checkbox for this field but a switch for "In stock" below, not the same
             control for both. */}
-        <label className="flex items-center gap-2 h-9 cursor-pointer">
-          <input type="checkbox" checked={chargeTax} onChange={(e) => setChargeTax(e.target.checked)} className="rounded border-input-border text-brand focus:ring-brand/30" />
+        <label className="flex items-center gap-2 h-9 cursor-not-allowed opacity-60">
+          <input type="checkbox" checked={chargeTax} onChange={(e) => setChargeTax(e.target.checked)} disabled className="rounded border-input-border text-brand focus:ring-brand/30" />
           <span className="text-sm text-text">
-            Charge tax on this product<span className="ml-1 text-[10px] text-text-faint italic">(demo only)</span>
+            Charge tax on this product<span className="ml-1 text-[10px] text-text-faint italic">(not saved yet)</span>
           </span>
         </label>
-        <Toggle checked={inStock} onChange={setInStock} label="In stock" hint="demo only" />
+        <Toggle checked={inStock} onChange={setInStock} label="In stock" hint="not saved yet" disabled />
       </SectionCard>
     ),
     2: (
@@ -802,12 +805,13 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             )}
             {invTab === 'advanced' && (
               <div className="sm:col-span-2 xl:col-span-3">
-                <Field label="Note" hint="private, demo only">
+                <Field label="Note" hint="private, not saved yet">
                   <textarea
                     value={notePrivate}
                     onChange={(e) => setNotePrivate(e.target.value)}
                     rows={3}
-                    className={inputCls + ' h-auto py-2'}
+                    disabled
+                    className={inputCls + ' h-auto py-2 disabled:opacity-60 disabled:cursor-not-allowed'}
                     placeholder="Not visible on invoices, quotations…"
                   />
                 </Field>
@@ -833,11 +837,11 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             placeholder="Select…"
           />
         </Field>
-        <Field label="Manufacturer / Vendor" hint="demo only">
-          <input value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} className={inputCls} />
+        <Field label="Manufacturer / Vendor" hint="not saved yet">
+          <input value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
         </Field>
-        <Field label="State/Province of origin" hint="demo only">
-          <select value={stateProvince} onChange={(e) => setStateProvince(e.target.value)} disabled={!countryId} className={selectCls}>
+        <Field label="State/Province of origin" hint="not saved yet">
+          <select value={stateProvince} onChange={(e) => setStateProvince(e.target.value)} disabled className={selectCls + ' disabled:opacity-60 disabled:cursor-not-allowed'}>
             <option value="">{countryId ? 'Select…' : 'Select a country first'}</option>
             {stateOptions?.map((s) => (
               <option key={s.value} value={s.value}>
@@ -846,8 +850,8 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             ))}
           </select>
         </Field>
-        <Field label="Customs/Commodity/HS code" hint="demo only">
-          <input value={customsHsCode} onChange={(e) => setCustomsHsCode(e.target.value)} className={inputCls} />
+        <Field label="Customs/Commodity/HS code" hint="not saved yet">
+          <input value={customsHsCode} onChange={(e) => setCustomsHsCode(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
         </Field>
         <div className="sm:col-span-2 xl:col-span-4">
           <Field label="Tag/category">

@@ -1,140 +1,95 @@
-import { type ComponentType, type ReactNode } from 'react'
-import { Calculator, CalendarDays, FileText, ListChecks, Package, Percent, ReceiptText, RefreshCw, ShoppingCart } from 'lucide-react'
+import { useEffect, useState, type ComponentType } from 'react'
+import { Calculator, CalendarDays, CheckCheck, ExternalLink, FileText, ListChecks, Package, Percent, ReceiptText, RefreshCw, ShoppingCart, X } from 'lucide-react'
 import { formatMoney } from '../../../utils/format'
 import { useZraManualSync } from '../zraActions.queries'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { useZraServerStatus, type ZraSummary, type ZraSyncDetailRow, type ZraSyncStat } from '../zra.queries'
 
 // The backend prints a negative amount as "-ZMW 2,220.43".
 const fmt = (n: number) => `${n < 0 ? '-' : ''}ZMW ${formatMoney(Math.abs(n))}`
+const fmtCount = (n: number) => n.toLocaleString('en-US')
 
-// One accent per card, as on the backend dashboard: a coloured top edge, a
-// matching label, and a tinted icon tile. Built from the app's own theme
-// tokens (tokens.css) rather than Tailwind's stock color scale, so each
-// theme's own palette shows here too — the stock blue-600/cyan-600/etc
-// classes never changed with the theme, which is why this screen looked
-// visually disconnected from the rest of the app under blue-metal.
-const ACCENTS = {
-  blue: { edge: 'border-t-[var(--color-info-fg)]', label: 'text-[var(--color-info-fg)]', tile: 'bg-[var(--color-info-bg)] text-[var(--color-info-fg)]', meta: 'text-[var(--color-info-fg)]' },
-  cyan: {
-    edge: 'border-t-[var(--color-accent-cyan-2)]',
-    label: 'text-[var(--color-accent-cyan-2)]',
-    tile: 'bg-[color-mix(in_srgb,var(--color-accent-cyan-2)_16%,transparent)] text-[var(--color-accent-cyan-2)]',
-    meta: 'text-[var(--color-accent-cyan-2)]',
-  },
-  violet: {
-    edge: 'border-t-[var(--color-brand)]',
-    label: 'text-[var(--color-brand)]',
-    tile: 'bg-[color-mix(in_srgb,var(--color-brand)_14%,transparent)] text-[var(--color-brand)]',
-    meta: 'text-[var(--color-brand)]',
-  },
-  amber: { edge: 'border-t-[var(--color-warning-fg)]', label: 'text-[var(--color-warning-fg)]', tile: 'bg-[var(--color-warning-bg)] text-[var(--color-warning-fg)]', meta: 'text-[var(--color-warning-fg)]' },
-  green: { edge: 'border-t-[var(--color-success-fg)]', label: 'text-[var(--color-success-fg)]', tile: 'bg-[var(--color-success-bg)] text-[var(--color-success-fg)]', meta: 'text-[var(--color-success-fg)]' },
+// The "Verify Invoices" button of the backend dashboard opens the ZRA Smart Invoice Portal's verify page in a frame (zraindex.php, zraVerifyDialog).
+const ZRA_VERIFY_URL = 'https://siportal.zra.org.zm/basic/verify/indexInvoiceVerify'
+
+// The icon tint of each card / table row, built from the app's own theme tokens (tokens.css) so every theme's palette shows here.
+const TINT = {
+  blue: 'text-[var(--color-info-fg)]',
+  cyan: 'text-[var(--color-accent-cyan-2)]',
+  violet: 'text-[var(--color-brand)]',
+  amber: 'text-[var(--color-warning-fg)]',
+  green: 'text-[var(--color-success-fg)]',
 } as const
-type Accent = keyof typeof ACCENTS
+type Tint = keyof typeof TINT
 
-function StatCard({
-  label,
-  accent,
-  icon: Icon,
-  metaIcon: MetaIcon,
-  meta,
-  children,
-}: {
-  label: string
-  accent: Accent
-  icon: ComponentType<{ size?: number }>
-  metaIcon: ComponentType<{ size?: number }>
-  meta: string
-  children: React.ReactNode
-}) {
-  const a = ACCENTS[accent]
+// One card of the backend's "Sync Controls" panel: label, the succeeded amount, an "Unsynced: …" badge (or "✓ All synced"), a progress meter of the
+// succeeded share and a total line (zraindex.php setKpiCard: the meter is succeeded / total, 100% when the total is 0).
+function KpiCard({ label, icon: Icon, tint, value, badge, meter, note }: { label: string; icon: ComponentType<{ size?: number }>; tint: Tint; value: string; badge: { ok: boolean; text: string }; meter: number; note: string }) {
   return (
-    <div className={`flex min-w-0 flex-col rounded-xl border border-border border-t-[3px] ${a.edge} bg-surface-alt px-4 py-3 shadow-sm`}>
-      <div className="flex items-center justify-between gap-2">
-        <p className={`min-w-0 truncate text-xs font-bold uppercase tracking-wide ${a.label}`}>{label}</p>
-        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${a.tile}`}>
-          <Icon size={16} />
+    <div className="min-w-0 rounded-xl border border-border bg-surface-alt px-4 py-3">
+      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-text-muted">
+        <span className={TINT[tint]}>
+          <Icon size={13} />
         </span>
-      </div>
-      <div className="mt-2 space-y-1">{children}</div>
-      <p className={`mt-2 flex items-center gap-1.5 whitespace-nowrap border-t border-dashed border-border pt-2 text-xs font-semibold ${a.meta}`}>
-        <MetaIcon size={12} /> {meta}
+        {label}
       </p>
+      <p className="mt-1.5 truncate text-xl font-bold leading-7 text-text!">{value}</p>
+      <p className="mt-1">
+        <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.ok ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'}`}>{badge.text}</span>
+      </p>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border" role="meter" aria-label={`${label} synced`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(meter)}>
+        <span className="block h-full rounded-full bg-[var(--color-success-fg)]" style={{ width: `${meter}%` }} />
+      </div>
+      <p className="mt-1.5 text-xs text-text-faint">{note}</p>
     </div>
   )
 }
 
-function SyncStatCard({ label, stat, accent, icon, metaIcon, totalLabel = 'Total' }: { label: string; stat: ZraSyncStat; accent: Accent; icon: ComponentType<{ size?: number }>; metaIcon: ComponentType<{ size?: number }>; totalLabel?: string }) {
+function SyncKpiCard({ label, stat, icon, tint, totalLabel = 'Total' }: { label: string; stat: ZraSyncStat; icon: ComponentType<{ size?: number }>; tint: Tint; totalLabel?: string }) {
+  const total = stat.succeededAmount + stat.unsyncedAmount
+  const rate = total > 0 ? (stat.succeededAmount / total) * 100 : total === 0 ? 100 : 0
   return (
-    <StatCard label={label} accent={accent} icon={icon} metaIcon={metaIcon} meta={`${totalLabel}: ${fmt(stat.totalAmount)}`}>
-      <p className="flex items-baseline justify-between gap-1.5 whitespace-nowrap text-sm font-bold leading-5 text-text!">
-        {fmt(stat.succeededAmount)} <span className="text-xs text-success">✓ Succeeded</span>
-      </p>
-      <p className="flex items-baseline justify-between gap-1.5 whitespace-nowrap text-sm font-bold leading-5 text-text!">
-        {fmt(stat.unsyncedAmount)} <span className="text-xs font-semibold text-text-muted">Unsynced</span>
-      </p>
-    </StatCard>
-  )
-}
-
-// The combined card is set apart on the backend page: the succeeded amount is
-// the large green figure, the unsynced amount a lighter grey line.
-function IncomeCard({ stat }: { stat: ZraSyncStat }) {
-  return (
-    <StatCard label="Income" accent="violet" icon={Calculator} metaIcon={Calculator} meta={`Combined: ${fmt(stat.totalAmount)}`}>
-      <p className="flex items-baseline justify-between gap-1.5 whitespace-nowrap text-sm font-bold leading-5 text-success">
-        {fmt(stat.succeededAmount)} <span className="text-xs">✓ Succeeded</span>
-      </p>
-      <p className="flex items-baseline justify-between gap-1.5 whitespace-nowrap text-sm font-bold leading-5 text-text!">
-        {fmt(stat.unsyncedAmount)} <span className="text-xs font-semibold text-text-muted">Unsynced</span>
-      </p>
-    </StatCard>
-  )
-}
-
-function PurchaseAmountCard({ amount }: { amount: number }) {
-  return (
-    <StatCard label="Purchase Amount" accent="green" icon={ShoppingCart} metaIcon={ShoppingCart} meta="Supplier Invoices">
-      <p className="flex items-baseline justify-between gap-1.5 whitespace-nowrap text-sm font-bold leading-5 text-text!">
-        {fmt(amount)} <span className="text-xs text-success">✓ Complete</span>
-      </p>
-    </StatCard>
+    <KpiCard
+      label={label}
+      icon={icon}
+      tint={tint}
+      value={fmt(stat.succeededAmount)}
+      badge={stat.unsyncedAmount !== 0 ? { ok: false, text: `Unsynced: ${fmt(stat.unsyncedAmount)}` } : { ok: true, text: '✓ All synced' }}
+      meter={Math.max(0, Math.min(100, rate))}
+      note={`${totalLabel}: ${fmt(total)}`}
+    />
   )
 }
 
 const STATUS_BADGE: Record<ZraSyncDetailRow['status'], { label: string; cls: string; symbol: string }> = {
-  poor: { label: 'POOR', cls: 'bg-danger-bg text-danger-fg', symbol: '✗' },
-  fair: { label: 'FAIR', cls: 'bg-warning-bg text-warning-fg', symbol: '⚠' },
-  good: { label: 'GOOD', cls: 'bg-success-bg text-success-fg', symbol: '✓' },
-  complete: { label: 'COMPLETE', cls: 'bg-success-bg text-success-fg', symbol: '✓' },
+  poor: { label: 'Poor', cls: 'bg-danger-bg text-danger-fg', symbol: '✗' },
+  fair: { label: 'Fair', cls: 'bg-warning-bg text-warning-fg', symbol: '⚠' },
+  good: { label: 'Good', cls: 'bg-success-bg text-success-fg', symbol: '✓' },
+  complete: { label: 'Complete', cls: 'bg-success-bg text-success-fg', symbol: '✓' },
 }
 
-const ROW_ICONS: Record<string, { icon: ComponentType<{ size?: number }>; tile: string }> = {
-  'Sales Invoices': { icon: ReceiptText, tile: ACCENTS.blue.tile },
-  'Credit Notes': { icon: FileText, tile: ACCENTS.cyan.tile },
-  'Stock Items': { icon: Package, tile: ACCENTS.amber.tile },
-  'Purchase Amount': { icon: ShoppingCart, tile: ACCENTS.green.tile },
+const ROW_ICONS: Record<string, { icon: ComponentType<{ size?: number }>; tint: Tint }> = {
+  'Sales Invoices': { icon: ReceiptText, tint: 'blue' },
+  'Credit Notes': { icon: FileText, tint: 'cyan' },
+  'Stock Items': { icon: Package, tint: 'amber' },
+  'VAT Amount': { icon: Percent, tint: 'amber' },
+  'Purchase Amount': { icon: ShoppingCart, tint: 'green' },
 }
 
-const dash = (n: number | null) => (n === null ? '-' : String(n))
-
-// Years list matches zraindex.php's own generation exactly (current year
-// down to current year - 5) — the summary endpoint takes a `year` param and
+// Years list matches zraindex.php's own generation exactly (current year down to current year - 5); the summary endpoint takes a `year` param and
 // filters by it, so this is a live filter, not decorative.
 const CURRENT_YEAR = new Date().getFullYear()
 const FILTER_YEARS = Array.from({ length: 6 }, (_, i) => CURRENT_YEAR - i)
 
 function YearFilter({ value, onChange }: { value: number | null; onChange: (year: number | null) => void }) {
   return (
-    <label className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-text-muted">
-      <CalendarDays size={15} className="text-brand" />
-      <span>Year:</span>
+    <label className="flex items-center gap-1.5">
+      <span className="sr-only">Filter by year</span>
+      <CalendarDays size={15} className="text-brand" aria-hidden />
       <select
         value={value ?? 'all'}
         onChange={(e) => onChange(e.target.value === 'all' ? null : Number(e.target.value))}
-        className="min-w-32 rounded-md border border-input-border bg-input-bg px-2.5 py-0.5 text-sm font-normal normal-case tracking-normal text-text focus:outline-none focus:ring-2 focus:ring-brand/30"
+        className="min-w-28 rounded-md border border-input-border bg-input-bg px-2.5 py-1 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30"
       >
         <option value="all">All Years</option>
         {FILTER_YEARS.map((y) => (
@@ -147,8 +102,9 @@ function YearFilter({ value, onChange }: { value: number | null; onChange: (year
   )
 }
 
-// The dashboard's "Manual Sync": runs the full ZRA synchronization now
-// (custom/zra/zra_run_sync.php) and reports how long it took.
+const PRIMARY_BTN = 'flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60'
+
+// The dashboard's "Manual Sync": runs the full ZRA synchronization now (custom/zra/zra_run_sync.php) and reports how long it took.
 function ManualSyncButton() {
   const sync = useZraManualSync()
   const confirm = useConfirm()
@@ -166,149 +122,166 @@ function ManualSyncButton() {
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={run}
-        disabled={sync.isPending}
-        title="Run full ZRA synchronization now"
-        className="flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-60"
-      >
+    <>
+      <button type="button" onClick={run} disabled={sync.isPending} title="Run full ZRA synchronization now" className={PRIMARY_BTN}>
         <RefreshCw size={14} className={sync.isPending ? 'animate-spin' : ''} /> {sync.isPending ? 'Syncing…' : 'Manual Sync'}
       </button>
-      {sync.isPending && <span className="text-xs text-text-faint">Running ZRA sync…</span>}
-      {sync.isSuccess && <span className="text-xs font-medium text-success">✓ Sync completed ({sync.data.durationSec}s)</span>}
-      {sync.isError && <span className="max-w-64 text-xs font-medium text-danger">{sync.error instanceof Error ? sync.error.message : 'Sync failed'}</span>}
+      {sync.isSuccess && <span className="rounded-full bg-success-bg px-2.5 py-0.5 text-xs font-semibold text-success-fg">✓ Sync completed ({sync.data.durationSec}s)</span>}
+      {sync.isError && <span className="max-w-64 rounded-full bg-danger-bg px-2.5 py-0.5 text-xs font-semibold text-danger-fg">{sync.error instanceof Error ? sync.error.message : 'Sync failed'}</span>}
+    </>
+  )
+}
+
+// The "Verify Invoices" dialog: the ZRA Smart Invoice Portal's verify page in a frame (loaded only once opened), with a link to open it in its own tab.
+function VerifyInvoicesDialog({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Verify Invoices" className="w-[min(1200px,96vw)] overflow-hidden rounded-xl border border-border bg-surface shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
+          <p className="flex items-center gap-2 text-sm font-bold text-text">
+            <CheckCheck size={16} className="text-brand" /> Verify Invoices <span className="font-normal text-text-muted">ZRA Smart Invoice Portal</span>
+          </p>
+          <div className="flex items-center gap-1.5">
+            <a href={ZRA_VERIFY_URL} target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab" className="grid h-8 w-8 place-items-center rounded-md border border-border text-text-muted hover:bg-surface-hover">
+              <ExternalLink size={15} />
+            </a>
+            <button type="button" onClick={onClose} title="Close" aria-label="Close" className="grid h-8 w-8 place-items-center rounded-md border border-border text-text-muted hover:bg-surface-hover">
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+        <iframe src={ZRA_VERIFY_URL} title="ZRA invoice verification" className="block h-[76vh] w-full border-0" />
+      </div>
     </div>
   )
 }
 
-// The dashboard's "ZRA Server Synchronization Status": the backend asks the ZRA
-// gateway for the branch sync status (quicklinks_ajax.php, type=getzraresponse)
-// and prints the answer, e.g. "000 - It is succeeded" or "901 - It is not valid
-// device", with when it was checked. The refresh button asks again.
-function ZraStatusBox() {
+// The dashboard's "ZRA Server Synchronization Status": the backend asks the ZRA gateway for the branch sync status (quicklinks_ajax.php,
+// type=getzraresponse) and prints the answer, e.g. "000 - It is succeeded", with when it was checked and how long the answer took. The refresh button asks again.
+function ZraStatusBadge() {
   const { data, isFetching, isError, error, dataUpdatedAt, refetch } = useZraServerStatus()
-
-  const tone = data ? (data.ok ? 'border-success/40 bg-success-bg text-success-fg' : 'border-warning/40 bg-warning-bg text-warning-fg') : isError ? 'border-danger/40 bg-danger-bg text-danger-fg' : 'border-border bg-surface text-text-faint'
+  const tone = isError ? 'bg-danger-bg text-danger-fg' : 'bg-info-bg text-info-fg'
 
   return (
-    <div className="flex items-center gap-2 whitespace-nowrap">
-      <p className="hidden text-[11px] font-bold uppercase tracking-wider text-text-muted 2xl:block">ZRA Server Synchronization Status</p>
-      <div className="flex items-center gap-2">
-        <div className={`rounded-md border px-3 py-0.5 text-center text-sm font-medium leading-snug ${tone}`}>
-          {data ? (
-            <>
+    <>
+      <div className={`min-w-0 max-w-[34rem] rounded-lg px-3 py-1.5 text-xs font-semibold leading-snug ${tone}`} role="status">
+        {data ? (
+          <>
+            <span className="block break-words">
               {data.code ? `${data.code} - ` : ''}
               {data.message}
-              {dataUpdatedAt > 0 && !isFetching && (
-                <span className="ml-2 hidden text-[11px] font-normal text-success xl:inline">
-                  ✓ Live data - Last updated: {new Date(dataUpdatedAt).toLocaleTimeString()} ({data.responseTimeMs}ms)
-                </span>
-              )}
-            </>
-          ) : isError ? (
-            <>❌ {error instanceof Error ? error.message : 'Connection failed'}</>
-          ) : (
-            'Checking…'
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => refetch()}
-          disabled={isFetching}
-          title="Refresh ZRA Status"
-          className="grid h-7 w-7 place-items-center rounded-md border border-success/50 text-success hover:bg-success-bg disabled:opacity-50"
-        >
-          <RefreshCw size={15} className={isFetching ? 'animate-spin' : ''} />
-        </button>
+            </span>
+            {dataUpdatedAt > 0 && !isFetching && (
+              <span className="block text-[11px] font-normal">
+                Last checked: {new Date(dataUpdatedAt).toLocaleTimeString()} (Response: {data.responseTimeMs}ms)
+              </span>
+            )}
+          </>
+        ) : isError ? (
+          <>❌ {error instanceof Error ? error.message : 'Connection failed'}</>
+        ) : (
+          'Checking…'
+        )}
       </div>
-    </div>
+      <button type="button" onClick={() => refetch()} disabled={isFetching} title="Refresh ZRA status" aria-label="Refresh ZRA status" className="grid h-8 w-8 place-items-center rounded-md border border-border text-text-muted hover:bg-surface-hover disabled:opacity-50">
+        <RefreshCw size={15} className={isFetching ? 'animate-spin' : ''} />
+      </button>
+    </>
   )
 }
 
-function Banner({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface-alt px-5 py-4">{children}</div>
+function detailCell(row: ZraSyncDetailRow, v: number | null) {
+  if (v === null) return '-'
+  return row.money ? fmt(v) : fmtCount(v)
 }
 
-export function ZraOverview({
-  summary,
-  year,
-  onYearChange,
-  tabs,
-}: {
-  summary: ZraSummary
-  year: number | null
-  onYearChange: (year: number | null) => void
-  tabs?: ReactNode
-}) {
+export function ZraOverview({ summary, year, onYearChange }: { summary: ZraSummary; year: number | null; onYearChange: (year: number | null) => void }) {
+  const [verifyOpen, setVerifyOpen] = useState(false)
+
   return (
-    <div className="space-y-5">
-      {tabs && <div>{tabs}</div>}
-      <InBanner>
-        <ZraStatusBox />
-        <YearFilter value={year} onChange={onYearChange} />
-      </InBanner>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <SyncStatCard label="Sales Invoices" stat={summary.salesInvoices} accent="blue" icon={ReceiptText} metaIcon={ReceiptText} />
-        <SyncStatCard label="Credit Notes" stat={summary.creditNotes} accent="cyan" icon={FileText} metaIcon={FileText} />
-        <IncomeCard stat={summary.income} />
-        <SyncStatCard label="VAT Amount" stat={summary.vatAmount} accent="amber" icon={Percent} metaIcon={Percent} />
-        <PurchaseAmountCard amount={summary.purchaseAmount.amount} />
-      </div>
-
-      <Banner>
-        <h3 className="flex items-center gap-2.5 text-lg font-bold text-text!">
-          <ListChecks size={20} className="text-brand" /> ZRA Synchronization Details
-        </h3>
-        <div className="flex flex-wrap items-center gap-4">
-          <ManualSyncButton />
+    <div className="space-y-4">
+      <section className="rounded-xl border border-border bg-surface-alt">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-text!">
+            <RefreshCw size={15} className="text-brand" /> Sync Controls
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <ZraStatusBadge />
+            <YearFilter value={year} onChange={onYearChange} />
+            <button type="button" onClick={() => setVerifyOpen(true)} className={PRIMARY_BTN}>
+              <CheckCheck size={14} /> Verify Invoices
+            </button>
+            <ManualSyncButton />
+          </div>
         </div>
-      </Banner>
+        <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 xl:grid-cols-5">
+          <SyncKpiCard label="Sales Invoices" stat={summary.salesInvoices} icon={ReceiptText} tint="blue" />
+          <SyncKpiCard label="Credit Notes" stat={summary.creditNotes} icon={FileText} tint="cyan" />
+          <SyncKpiCard label="Income" stat={summary.income} icon={Calculator} tint="violet" totalLabel="Combined Total" />
+          <SyncKpiCard label="VAT Amount" stat={summary.vatAmount} icon={Percent} tint="amber" />
+          <KpiCard label="Purchase Amount" icon={ShoppingCart} tint="green" value={fmt(summary.purchaseAmount.amount)} badge={{ ok: true, text: 'Supplier Invoices' }} meter={100} note={`${fmtCount(summary.purchaseAmount.count)} invoices`} />
+        </div>
+      </section>
 
-      <div className="overflow-x-auto rounded-xl border border-border bg-surface-alt">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-xs font-bold text-text">
-              <th className="px-5 py-4 text-left">Category</th>
-              <th className="px-5 py-4 text-center">Total Count</th>
-              <th className="px-5 py-4 text-center">Succeeded</th>
-              <th className="px-5 py-4 text-center">Unsynced</th>
-              <th className="px-5 py-4 text-center">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {summary.details.map((row) => {
-              const badge = STATUS_BADGE[row.status]
-              const rowIcon = ROW_ICONS[row.category]
-              const RowIcon = rowIcon?.icon
-              return (
-                <tr key={row.category} className="border-t border-border">
-                  <td className="px-5 py-4">
-                    <span className="flex items-center gap-3 font-semibold text-brand">
-                      {RowIcon && (
-                        <span className={`grid h-8 w-8 place-items-center rounded-md ${rowIcon.tile}`}>
-                          <RowIcon size={15} />
-                        </span>
-                      )}
-                      {row.category}
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center font-semibold text-brand tabular-nums">{dash(row.totalCount)}</td>
-                  <td className="px-5 py-4 text-center font-bold text-success tabular-nums">{dash(row.succeeded)}</td>
-                  <td className="px-5 py-4 text-center font-bold text-danger tabular-nums">{dash(row.unsynced)}</td>
-                  <td className="px-5 py-4 text-center">
-                    <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${badge.cls}`}>
-                      {badge.symbol} {badge.label}
-                    </span>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+      <section className="rounded-xl border border-border bg-surface-alt">
+        <div className="border-b border-border px-5 py-3">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-text!">
+            <ListChecks size={15} className="text-brand" /> Synchronization Details
+          </h3>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-xs font-bold uppercase tracking-wide text-text-muted">
+                <th className="px-5 py-3 text-left">Category</th>
+                <th className="px-5 py-3 text-center">Total</th>
+                <th className="px-5 py-3 text-center">Succeeded</th>
+                <th className="px-5 py-3 text-center">Unsynced</th>
+                <th className="px-5 py-3 text-center">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.details.map((row) => {
+                const badge = STATUS_BADGE[row.status]
+                const rowIcon = ROW_ICONS[row.category]
+                const RowIcon = rowIcon?.icon
+                return (
+                  <tr key={row.category} className="border-t border-border">
+                    <td className="px-5 py-2.5">
+                      <span className="flex items-center gap-2.5 font-medium text-text">
+                        {RowIcon && (
+                          <span className={TINT[rowIcon.tint]}>
+                            <RowIcon size={15} />
+                          </span>
+                        )}
+                        {row.category}
+                      </span>
+                    </td>
+                    <td className="px-5 py-2.5 text-right tabular-nums text-text">{detailCell(row, row.totalCount)}</td>
+                    <td className="px-5 py-2.5 text-right font-bold tabular-nums text-success">{detailCell(row, row.succeeded)}</td>
+                    <td className="px-5 py-2.5 text-right font-bold tabular-nums text-danger">{detailCell(row, row.unsynced)}</td>
+                    <td className="px-5 py-2.5 text-center">
+                      <span className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-xs font-semibold ${badge.cls}`}>
+                        {badge.symbol} {badge.label}
+                      </span>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {verifyOpen && <VerifyInvoicesDialog onClose={() => setVerifyOpen(false)} />}
     </div>
   )
 }

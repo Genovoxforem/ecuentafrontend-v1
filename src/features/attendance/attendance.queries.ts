@@ -38,6 +38,9 @@ export function useAttendanceStatus() {
     },
     initialData: () => readSessionCache<AttendanceStatus>(CACHE_KEY),
     staleTime: Infinity,
+    // A refusal of this call is not transient: on newecuenta GET /api/attendance/ answers 500 "Unknown column 'pi.location_text'" (BUG-147), and three retries with back-off
+    // only repeat it four times (visible in the network tab) and keep the Clock In box loading for seconds. Fail once; the box then shows its normal state.
+    retry: false,
   })
 }
 

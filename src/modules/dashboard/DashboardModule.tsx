@@ -1,6 +1,6 @@
 import { Loader2, AlertCircle, RefreshCw } from 'lucide-react'
 import { useAuth } from '../../features/auth/AuthContext'
-import { fromLegacyDashboard, useFapiHomeDashboard, useLegacyHomeDashboard, withFapiHome, type FapiHomeDashboard } from '../../features/home/home.queries'
+import { useFapiHomeDashboard, withFapiHome, type FapiHomeDashboard } from '../../features/home/home.queries'
 import { useComputedHomeDashboard } from '../../features/home/homeDashboardFallback'
 import { HomeOverview } from '../../features/home/components/HomeOverview'
 import { useBankAccountsFirstPage, type BankAccountRow } from '../../features/banking/banking.queries'
@@ -44,15 +44,10 @@ function ComputedDashboard({ username, accounts, fapi }: { username: string; acc
 export function DashboardModule() {
   const { user } = useAuth()
   const username = user?.login || 'User'
-  const legacy = useLegacyHomeDashboard()
+  // Built from JSON only (API key, no session cookie): the invoice lists and core/fapi/home_dashboard.php. The classic page
+  // index.php?mainmenu=home is no longer read (it answered HTML and needed the legacy session; 26 Nov 2026). What that page alone
+  // showed (quotation tiles, ZRA warnings, low stock, the purchase-country map) waits on home_dashboard.php carrying it.
   const accounts = useBankAccountsFirstPage()
   const fapi = useFapiHomeDashboard()
-
-  // No legacy session (the cookie is only made at a sign-in submit) is not an error here: the dashboard is then built from
-  // the invoice lists and home_dashboard.php, which need only the API key.
-  const noSession = legacy.isError && legacy.error instanceof Error && legacy.error.message === NOT_SIGNED_IN_MESSAGE
-  if (legacy.isError && !noSession) return <LoadError error={legacy.error} onRetry={() => void legacy.refetch()} />
-  if (legacy.isPending) return <Loading />
-  if (noSession || !legacy.data) return <ComputedDashboard username={username} accounts={accounts.data} fapi={fapi.data} />
-  return <HomeOverview username={username} dashboard={withFapiHome(fromLegacyDashboard(legacy.data, accounts.data), fapi.data)} />
+  return <ComputedDashboard username={username} accounts={accounts.data} fapi={fapi.data} />
 }

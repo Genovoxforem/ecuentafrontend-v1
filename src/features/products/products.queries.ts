@@ -1,5 +1,4 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from '../../api/axios'
 import { resolveBackendAsset } from '../../api/backends'
 import { fapiGet } from '../../api/fapiEnvelope'
 import {
@@ -31,6 +30,8 @@ import {
   getProductUom,
   getProductVariants,
   getProductsSummary,
+  type ProductGetData,
+  type ProductListItem,
   isMissingEndpoint,
   listAllProducts,
   saveProductCompositionChild,
@@ -54,8 +55,6 @@ import {
 } from '../../api/products'
 import { formatMoney } from '../../utils/format'
 import { NATURE_OPTIONS } from './productConstants'
-import { BACKEND_ACTION_UNAVAILABLE_PREFIX } from '../../shared/components/BackendUnavailable'
-import { legacyJsonBody } from '../../shared/legacyHtmlFetch'
 import { loadBindableAccounts } from '../generalLedger/bindingFapi'
 import type { RichProductRow } from './productRich'
 import { parseListDate, richRowFromListItem } from './productListMapper'
@@ -130,7 +129,7 @@ export interface ServicesSummary {
   services: ProductRow[]
 }
 
-// GET /api/products/ response shape.
+// The fields of one product row; list.php and get.php items are both mapped into this shape.
 interface RawProduct {
   id: number | string
   ref: string
@@ -152,13 +151,6 @@ interface RawProduct {
   rrp?: number | string
   image_url?: string
   has_image?: number
-}
-
-interface ProductsResponse {
-  success: boolean
-  products: RawProduct[]
-  total_count: number
-  currency: string
 }
 
 export function toRow(raw: RawProduct): ProductRow {
@@ -187,19 +179,56 @@ export function toRow(raw: RawProduct): ProductRow {
   }
 }
 
-// GET /api/products/. Products and services share this one endpoint
-// (fk_product_type distinguishes them), so both hooks below query the same
-// cache key and split client-side rather than each making their own
-// request. `enabled` lets a picker that is only sometimes shown skip the
-// request until it opens.
+// One list row from product/fapi/list.php. The list carries the VAT rate and code separately, so the "16 (A)" display string is
+// rebuilt from them; the classification sits under zra; the photo is only needed on the detail card, so the row has none.
+export function rowFromListItem(i: ProductListItem): ProductRow {
+  const code = i.default_vat_code ?? ''
+  return toRow({
+    id: i.id,
+    ref: i.ref,
+    label: i.label,
+    price: i.price,
+    price_ttc: i.price_ttc,
+    tva_tx: code ? `${i.tva_tx} (${code})` : String(i.tva_tx ?? ''),
+    tva_rate: i.tva_tx,
+    vat_src_code: code,
+    fk_product_type: i.type,
+    stock: i.stock ?? 0,
+    barcode: i.barcode,
+    tosell: i.tosell,
+    itemclassification: i.zra?.classification ?? '',
+    price_base_type: i.price_base_type,
+    cost_price: i.cost_price,
+    finished: i.finished ?? 0,
+    tobuy: i.tobuy,
+    rrp: i.rrp,
+  })
+}
+
+// Currency of the catalogue, from product/fapi/summary.php; read through the cache the Product area already fills.
+async function loadAreaSummary(): Promise<ProductSummaryData | null> {
+  try {
+    return await getProductsSummary()
+  } catch (error) {
+    if (isMissingEndpoint(error)) return null
+    throw error
+  }
+}
+const AREA_SUMMARY_KEY = ['products', 'areaSummary']
+
+// product/fapi/list.php (every page). Products and services share this one list (type distinguishes them), so both hooks below
+// query the same cache key and split client-side rather than each making their own request. `enabled` lets a picker that is
+// only sometimes shown skip the request until it opens.
 export function useProductRows(enabled = true) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: ['products', 'all'],
     queryFn: async () => {
-      const { data } = await api.get<unknown>('/products/', { params: { limit: 250 } })
-      const body = legacyJsonBody<ProductsResponse>(data, 'Products API')
-      if (!Array.isArray(body.products)) throw new Error('Products API did not return product records.')
-      return { rows: body.products.map(toRow), currency: body.currency ?? '' }
+      const [items, summary] = await Promise.all([
+        listAllProducts(),
+        queryClient.fetchQuery({ queryKey: AREA_SUMMARY_KEY, queryFn: loadAreaSummary, staleTime: 1000 * 60 }).catch(() => null),
+      ])
+      return { rows: items.map(rowFromListItem), currency: summary?.currency ?? '' }
     },
     staleTime: 1000 * 60,
     enabled,
@@ -223,15 +252,8 @@ export function useProductsSummary() {
 // simply omits those tiles.
 export function useProductAreaSummary() {
   return useQuery({
-    queryKey: ['products', 'areaSummary'],
-    queryFn: async (): Promise<ProductSummaryData | null> => {
-      try {
-        return await getProductsSummary()
-      } catch (error) {
-        if (isMissingEndpoint(error)) return null
-        throw error
-      }
-    },
+    queryKey: AREA_SUMMARY_KEY,
+    queryFn: loadAreaSummary,
     staleTime: 1000 * 60,
     retry: false,
   })
@@ -271,8 +293,8 @@ export function useProductOptions(enabled = true) {
   return { data: data?.rows, ...rest }
 }
 
-// GET /api/products/?action=list&search= — same real endpoint as above, but
-// server-side filtered for search-as-you-type use (see ZRA Split Details'
+// product/fapi/search.php — server-side filtered
+// for search-as-you-type use (see ZRA Split Details'
 // product picker) instead of fetching the whole catalog client-side.
 export interface ProductSearchResult {
   id: string
@@ -283,23 +305,16 @@ export function useProductSearch(query: string) {
   return useQuery({
     queryKey: ['products', 'search', query],
     queryFn: async ({ signal }): Promise<ProductSearchResult[]> => {
-      try {
-        // product/fapi/search.php ranks exact ref / barcode / prefix matches first. A search the user has typed past is cancelled.
-        const found = await searchProducts(query.trim(), {}, signal)
-        return found.items.slice(0, 20).map((p) => ({ id: String(p.id), ref: p.ref, label: p.label }))
-      } catch (error) {
-        if (!isMissingEndpoint(error)) throw error
-      }
-      const { data } = await api.get<ProductsResponse>('/products/', { params: { action: 'list', search: query, limit: 20 }, signal })
-      return (data.products ?? []).map((p) => ({ id: String(p.id ?? ''), ref: p.ref ?? '', label: p.label ?? '' }))
+      // product/fapi/search.php ranks exact ref / barcode / prefix matches first. A search the user has typed past is cancelled.
+      const found = await searchProducts(query.trim(), {}, signal)
+      return found.items.slice(0, 20).map((p) => ({ id: String(p.id), ref: p.ref, label: p.label }))
     },
     enabled: query.trim().length > 1,
     staleTime: 1000 * 30,
   })
 }
 
-// The "All Products" report (product/allproducts.php) shows several columns
-// /api/products/ doesn't have (Category, Desired/Reserved/Physical stock
+// The "All Products" report (product/allproducts.php) shows several columns the plain rows do not have (Category, Desired/Reserved/Physical stock
 // breakdown, ZRA status, Classification, Country). They come from
 // product/fapi/list.php; a backend without that endpoint still answers through
 // Dolibarr's own DataTables AJAX endpoint (see productAjax.ts), which also
@@ -391,8 +406,7 @@ export function useServicesSummary() {
 // ProductDetail.tsx. Card/Stock/Statistics reuse hooks already defined
 // above; everything below is new for the remaining tabs.
 
-// GET /api/products/?action=detail&id=X (handleProductDetail() in
-// api/products/index.php). Full field set for the Card tab, plus
+// product/fapi/get.php. Full field set for the Card tab, plus
 // categories/note_public/note_private for their own tabs.
 export interface ProductDetail extends ProductRow {
   description: string
@@ -514,129 +528,122 @@ export function unitCode(v: number | string | null | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+// The card of one product from product/fapi/get.php: every field the Card tab shows is in that one answer.
+export function productDetailFromGet(d: ProductGetData): ProductDetail {
+  const x: Record<string, unknown> = d.product
+  const xs = (key: string): string => (typeof x[key] === 'string' ? (x[key] as string) : '')
+  const xn = (key: string): number | undefined => (x[key] === null || x[key] === undefined || x[key] === '' ? undefined : Number(x[key]))
+  const xr = (key: string): number | string | null | undefined => (x[key] === undefined ? undefined : (x[key] as number | string | null))
+  const created = parseListDate(xs('date_creation'))
+  const p: RawProductDetail = {
+    id: d.product.id,
+    ref: d.product.ref,
+    label: d.product.label,
+    price: xn('price') ?? 0,
+    price_ttc: xn('price_ttc') ?? 0,
+    // get.php sends the rate as a number and the "16 (A)" display string as tva_tx_label.
+    tva_tx: xs('tva_tx_label') || String(x.tva_tx ?? ''),
+    tva_rate: xn('tva_rate'),
+    vat_src_code: xs('vat_src_code'),
+    fk_product_type: Number(x.fk_product_type ?? x.type ?? 0),
+    stock: xn('stock_real') ?? 0,
+    barcode: xs('barcode'),
+    tosell: xn('tosell'),
+    itemclassification: xs('itemclassification') || d.zra.classification || '',
+    price_base_type: xs('price_base_type'),
+    cost_price: xn('cost_price'),
+    finished: xn('finished'),
+    tobuy: xn('tobuy'),
+    rrp: xn('rrp'),
+    image_url: xs('image_url'),
+    has_image: xn('has_image'),
+    description: xs('description'),
+    note_public: xs('note_public'),
+    note_private: xs('note_private'),
+    currency: xs('currency'),
+    zraid: d.zra.id,
+    zrastatus: d.zra.status,
+    tobatch: xn('tobatch'),
+    // "Public URL" of the card; the plain `url` field of get.php is the link to the product's own card page.
+    url: xs('public_url'),
+    price_min: xn('price_min'),
+    price_min_ttc: xn('price_min_ttc'),
+    accountancy_code_sell: xs('accountancy_code_sell'),
+    accountancy_code_sell_export: xs('accountancy_code_sell_export'),
+    accountancy_code_buy: xs('accountancy_code_buy'),
+    accountancy_code_buy_export: xs('accountancy_code_buy_export'),
+    base_unit: xs('base_unit'),
+    packing_unit: xs('packing_unit') ? `${xs('packing_unit')}${xn('packing') ? ` ×${xn('packing')}` : ''}` : '',
+    barcode_type: xs('barcode_type'),
+    manufacturer: xs('manufacturer'),
+    default_warehouse: xs('default_warehouse'),
+    total_sold_qty: xn('total_sold_qty'),
+    total_sold_amount: xn('total_sold_amount'),
+    weight: xr('weight'),
+    weight_units: xr('weight_units'),
+    length: xr('length'),
+    width: xr('width'),
+    height: xr('height'),
+    length_units: xr('length_units'),
+    surface: xr('surface'),
+    surface_units: xr('surface_units'),
+    volume: xr('volume'),
+    volume_units: xr('volume_units'),
+    customcode: xs('customcode'),
+    origin_country: xs('origin_country'),
+    origin_country_code: xs('origin_country_code') || xs('country_code'),
+    origin_state: xs('origin_state'),
+    created_at: xs('created_at') || (created.time ? new Date(created.time).toISOString() : ''),
+  }
+  return {
+    ...toRow(p),
+    description: p.description ?? '',
+    categories: d.categories.map((c) => ({ id: c.id, label: c.label })),
+    notePublic: p.note_public ?? '',
+    notePrivate: p.note_private ?? '',
+    currency: p.currency ?? '',
+    zraId: p.zraid ?? '',
+    zraStatus: p.zrastatus ?? '',
+    useLotSerial: (p.tobatch ?? 0) !== 0,
+    publicUrl: p.url ?? '',
+    priceMinExclTax: Number(p.price_min ?? 0) || 0,
+    priceMinInclTax: Number(p.price_min_ttc ?? 0) || 0,
+    accountancySell: p.accountancy_code_sell ?? '',
+    accountancySellExport: p.accountancy_code_sell_export ?? '',
+    accountancyBuy: p.accountancy_code_buy ?? '',
+    accountancyBuyExport: p.accountancy_code_buy_export ?? '',
+    baseUnit: p.base_unit ?? '',
+    packingUnit: p.packing_unit ?? '',
+    barcodeType: p.barcode_type ?? '',
+    manufacturer: p.manufacturer ?? '',
+    defaultWarehouse: p.default_warehouse ?? '',
+    totalSoldQty: Number(p.total_sold_qty ?? 0) || 0,
+    totalSoldAmount: Number(p.total_sold_amount ?? 0) || 0,
+    weight: p.weight === null || p.weight === undefined ? null : Number(p.weight),
+    weightUnits: unitCode(p.weight_units),
+    length: p.length === null || p.length === undefined ? null : Number(p.length),
+    width: p.width === null || p.width === undefined ? null : Number(p.width),
+    height: p.height === null || p.height === undefined ? null : Number(p.height),
+    lengthUnits: unitCode(p.length_units),
+    surface: p.surface === null || p.surface === undefined ? null : Number(p.surface),
+    surfaceUnits: unitCode(p.surface_units),
+    volume: p.volume === null || p.volume === undefined ? null : Number(p.volume),
+    volumeUnits: unitCode(p.volume_units),
+    customCode: p.customcode ?? '',
+    originCountry: p.origin_country ?? '',
+    originCountryCode: p.origin_country_code ?? '',
+    originState: p.origin_state ?? '',
+    createdAt: p.created_at ?? '',
+  }
+}
+
 export function useProductDetail(id: string | undefined) {
   return useQuery({
     queryKey: ['products', 'detail', id],
-    queryFn: async (): Promise<ProductDetail> => {
-      // product/fapi/get.php carries what /api/products/?action=detail leaves out (creation date, origin country
-      // code, categories, ZRA id and status). Best-effort: a failed call leaves those fields empty.
-      const [{ data }, extra] = await Promise.all([
-        api.get<{ success: boolean; product: RawProductDetail }>('/products/', { params: { action: 'detail', id } }),
-        getProduct(id!, { withStock: false, withPrices: false }).catch(() => null),
-      ])
-      // /api/products/?action=detail leaves out several columns on current backends (item code, base and packing unit, nature,
-      // "for purchase", origin, custom code, units); product/fapi/get.php has them, so it fills whatever the first call left empty.
-      const x: Record<string, unknown> = extra?.product ?? {}
-      const xs = (key: string): string => (typeof x[key] === 'string' ? (x[key] as string) : '')
-      const xn = (key: string): number | undefined => (x[key] === null || x[key] === undefined || x[key] === '' ? undefined : Number(x[key]))
-      const xr = (key: string): number | string | null | undefined => (x[key] === undefined ? undefined : (x[key] as number | string | null))
-      const xPackingUnit = xs('packing_unit') ? `${xs('packing_unit')}${xn('packing') ? ` ×${xn('packing')}` : ''}` : ''
-      const p: RawProductDetail = {
-        ...data.product,
-        finished: data.product.finished ?? xn('finished'),
-        tobuy: data.product.tobuy ?? xn('tobuy'),
-        itemclassification: data.product.itemclassification || xs('itemclassification'),
-        image_url: data.product.image_url || xs('image_url'),
-        has_image: data.product.has_image ?? xn('has_image'),
-        // Weight, size, area and volume (with their unit codes): the older call leaves them out, get.php has them.
-        weight: data.product.weight ?? xr('weight'),
-        weight_units: data.product.weight_units ?? xr('weight_units'),
-        length: data.product.length ?? xr('length'),
-        width: data.product.width ?? xr('width'),
-        height: data.product.height ?? xr('height'),
-        length_units: data.product.length_units ?? xr('length_units'),
-        surface: data.product.surface ?? xr('surface'),
-        surface_units: data.product.surface_units ?? xr('surface_units'),
-        volume: data.product.volume ?? xr('volume'),
-        volume_units: data.product.volume_units ?? xr('volume_units'),
-        // "Total Sold Qty / Amount" of the card: /api/products/?action=detail does not send them, get.php does.
-        total_sold_qty: data.product.total_sold_qty ?? xn('total_sold_qty'),
-        total_sold_amount: data.product.total_sold_amount ?? xn('total_sold_amount'),
-      }
-      const fapiCreated = parseListDate(typeof extra?.product.date_creation === 'string' ? extra.product.date_creation : '')
-      const fapiCountryCode = typeof extra?.product.country_code === 'string' ? extra.product.country_code : ''
-
-      return {
-        ...toRow(p),
-        description: p.description ?? '',
-        categories: p.categories?.length ? p.categories : (extra?.categories ?? []).map((c) => ({ id: c.id, label: c.label })),
-        notePublic: p.note_public ?? '',
-        notePrivate: p.note_private ?? '',
-        currency: p.currency ?? '',
-        zraId: p.zraid || extra?.zra.id || '',
-        zraStatus: p.zrastatus || extra?.zra.status || '',
-        useLotSerial: (p.tobatch ?? 0) !== 0,
-        publicUrl: p.url ?? '',
-        priceMinExclTax: Number(p.price_min ?? 0) || 0,
-        priceMinInclTax: Number(p.price_min_ttc ?? 0) || 0,
-        accountancySell: p.accountancy_code_sell || xs('accountancy_code_sell'),
-        accountancySellExport: p.accountancy_code_sell_export || xs('accountancy_code_sell_export'),
-        accountancyBuy: p.accountancy_code_buy || xs('accountancy_code_buy'),
-        accountancyBuyExport: p.accountancy_code_buy_export || xs('accountancy_code_buy_export'),
-        baseUnit: p.base_unit || xs('base_unit'),
-        packingUnit: p.packing_unit || xPackingUnit,
-        barcodeType: p.barcode_type || xs('barcode_type'),
-        manufacturer: p.manufacturer || xs('manufacturer'),
-        defaultWarehouse: p.default_warehouse || xs('default_warehouse'),
-        totalSoldQty: Number(p.total_sold_qty ?? 0) || 0,
-        totalSoldAmount: Number(p.total_sold_amount ?? 0) || 0,
-        weight: p.weight === null || p.weight === undefined ? null : Number(p.weight),
-        weightUnits: unitCode(p.weight_units),
-        length: p.length === null || p.length === undefined ? null : Number(p.length),
-        width: p.width === null || p.width === undefined ? null : Number(p.width),
-        height: p.height === null || p.height === undefined ? null : Number(p.height),
-        lengthUnits: unitCode(p.length_units),
-        surface: p.surface === null || p.surface === undefined ? null : Number(p.surface),
-        surfaceUnits: unitCode(p.surface_units),
-        volume: p.volume === null || p.volume === undefined ? null : Number(p.volume),
-        volumeUnits: unitCode(p.volume_units),
-        customCode: p.customcode || xs('customcode'),
-        originCountry: p.origin_country || xs('origin_country'),
-        originCountryCode: p.origin_country_code || xs('origin_country_code') || fapiCountryCode,
-        originState: p.origin_state || xs('origin_state'),
-        createdAt: p.created_at || (fapiCreated.time ? new Date(fapiCreated.time).toISOString() : ''),
-      }
-    },
+    queryFn: async (): Promise<ProductDetail> => productDetailFromGet(await getProduct(id!, { withStock: false, withPrices: false })),
     enabled: !!id,
     staleTime: 1000 * 30,
   })
-}
-
-// Shared shape for the simple REST-backed detail tabs below (Referers) —
-// same real custom endpoint (api/products/index.php), differing only by
-// `action` and response key.
-function useProductDetailAction<T>(action: string, id: string | undefined, responseKey: string) {
-  return useQuery({
-    queryKey: ['products', 'detail', action, id],
-    queryFn: async (): Promise<T> => {
-      const { data } = await api.get<Record<string, unknown>>('/products/', { params: { action, id } })
-      // Same unrouted-action fallthrough as useUpdateProductNote above —
-      // some backends answer combinations/associations/referers/events with
-      // 200 {success:true, products:[...]} and no key matching `responseKey`
-      // at all. Defaulting that to [] would look identical to "this product
-      // has none" instead of "this backend doesn't support this action" —
-      // throw instead so the tab can show the distinction.
-      if (!(responseKey in data)) throw new Error(`${BACKEND_ACTION_UNAVAILABLE_PREFIX}${action}`)
-      return (data[responseKey] ?? []) as T
-    },
-    enabled: !!id,
-    staleTime: 1000 * 30,
-  })
-}
-
-export interface ProductReferer {
-  invoiceId: number
-  ref: string
-  date: string
-  paid: boolean
-  status: number
-  customerId: number
-  customerName: string
-  totalHt: number
-  qty: number
-}
-export function useProductReferers(id: string | undefined) {
-  return useProductDetailAction<ProductReferer[]>('referers', id, 'referers')
 }
 
 // Margins tab (margin/tabs/productMargins.php) — per-invoice

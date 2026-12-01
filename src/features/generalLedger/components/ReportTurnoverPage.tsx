@@ -34,18 +34,20 @@ function exportCsv(d: TurnoverReport) {
 // compta/stats/index.php — the real "Turnover invoiced" report (see
 // turnoverInvoiced.types.ts). Read-only: period and accounting basis are the
 // backend page's own parameters.
-export function ReportTurnoverPage() {
-  // The Reports Center entries open this page with the basis of the classic link (?basis=CREANCES-DETTES for Turnover Invoices, RECETTES-DEPENSES for Turnover collected).
+export function ReportTurnoverPage({ basis }: { basis?: string } = {}) {
+  // The Reports Center entries show this page inside the Reports Center with the basis of the classic link (CREANCES-DETTES for Turnover Invoices, RECETTES-DEPENSES for
+  // Turnover collected); a ?basis= in the address does the same on the ledger route.
   const [search] = useSearchParams()
-  const asked = search.get('basis') ?? ''
-  const [applied, setApplied] = useState<TurnoverFilters>({ start: '', end: '', basis: TURNOVER_BASIS_OPTIONS.some((o) => o.value === asked) ? asked : 'BOOKKEEPING' })
+  const asked = basis ?? search.get('basis') ?? ''
+  const purchases = search.get('source') === 'purchases'
+  const [applied, setApplied] = useState<TurnoverFilters>({ start: '', end: '', basis: TURNOVER_BASIS_OPTIONS.some((o) => o.value === asked) ? asked : 'BOOKKEEPING', purchases })
   const [draft, setDraft] = useState<TurnoverFilters | null>(null)
   const { data, isLoading, isFetching, isError, error, refetch } = useTurnoverInvoiced(applied)
 
   if (isLoading) return <LegacyLoadingCard label="Loading report…" />
   if (isError || !data) return <LegacyErrorCard title="Couldn't load the report" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
 
-  const form = draft ?? { start: data.start, end: data.end, basis: applied.basis }
+  const form = draft ?? { start: data.start, end: data.end, basis: applied.basis, purchases: applied.purchases }
   const patch = (p: Partial<TurnoverFilters>) => setDraft({ ...form, ...p })
   const cols = data.groups.reduce((n, g) => n + g.labels.length, 0)
 

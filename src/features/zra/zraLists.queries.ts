@@ -1,9 +1,8 @@
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import axios from 'axios'
 import { fapiGet } from '../../api/fapiEnvelope'
-import { preferNewApi } from '../salesOrders/orderApi'
 import { parseVendorInvoiceListRow, type RawVendorInvoiceListRow } from '../vendorInvoices/vendorInvoiceListParser'
-import { parsePendingSalesRow, type RawPendingSalesRow, type PendingSalesRow } from './pendingSalesParser'
+import type { LegacyTooltip } from '../../shared/legacyTooltip'
 import { parseAutomaticPurchaseRow, type RawAutomaticPurchaseRow } from './automaticPurchaseParser'
 import { parseUnuploadedProductRow, type RawUnuploadedProductRow } from './unuploadedProductsParser'
 
@@ -165,6 +164,41 @@ function initialsOfName(name: string): string {
   return ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? words[0]?.[1] ?? '')).toUpperCase()
 }
 
+// One row of the ZRA pending sales list (custom/zra/fapi/sales_list.php). The tooltip fields stay null: the JSON has no tooltip.
+export interface PendingSalesRow {
+  id: number | null
+  ref: string
+  // The second line under the ref ("ref: POS1-0"), empty when there is none.
+  refNote: string
+  refHref: string | null
+  refTip: LegacyTooltip | null
+  invoiceDate: string
+  dueDate: string | null
+  thirdParty: string
+  thirdPartyHref: string | null
+  thirdPartyInitials: string
+  // From the third-party tooltip ("Customer Code: CU2412-00001"); the cell itself does not print it.
+  thirdPartyCode: string
+  thirdPartyTip: LegacyTooltip | null
+  city: string | null
+  paymentType: string | null
+  paymentTerms: string | null
+  amountExclTax: number
+  vat: number
+  amountInclTax: number
+  author: string
+  authorHref: string | null
+  authorInitials: string
+  authorTip: LegacyTooltip | null
+  status: string
+  // "ZMW", from the status cell's "Currency: ZMW" line.
+  currency: string
+  zraSucceeded: boolean
+  zraStatusMessage: string
+  // The ref the status cell's own refresh button passes to fnupdatezrainvoice(ref), when the backend prints one.
+  zraRefreshRef: string | null
+}
+
 export function fapiSalesToPendingRow(item: FapiSalesItem): PendingSalesRow {
   const ht = Number(item.total_ht) || 0
   const ttc = Number(item.total_ttc) || 0
@@ -217,42 +251,24 @@ export function fapiSalesToPendingRow(item: FapiSalesItem): PendingSalesRow {
   }
 }
 
-// custom/zra/fapi/sales_list.php — JSON list of pending sales invoices (AN-172: carries due_date, city,
-// payment_type, payment_terms and author). Falls back to compta/facture/invoice_ajax_list.php when unrouted.
-export type { PendingSalesRow as PendingSalesInvoiceRow } from './pendingSalesParser'
+// custom/zra/fapi/sales_list.php — JSON list of pending sales invoices (AN-172: carries due_date, city, payment_type, payment_terms and author).
+// The only source since 21 Nov 2026: the classic compta/facture/invoice_ajax_list.php fallback and its HTML row parser were removed (the
+// endpoint answered live that day, newest IN-V-26-0091 first; 69 pending rows on 18 Nov).
+export type { PendingSalesRow as PendingSalesInvoiceRow }
 export function usePendingSalesList(params: ListParams) {
   return useQuery({
     queryKey: ['zra', 'pending-sales', params],
     queryFn: async () => {
-      return preferNewApi(
-        'zra-pending-sales-list',
-        async () => {
-          const d = await fapiGet<FapiSalesListResponse>('/custom/zra/fapi/sales_list.php', {
-            page: params.page,
-            limit: params.perPage,
-            search: params.search || undefined,
-          })
-          const items: PendingSalesRow[] = (d.items ?? []).map(fapiSalesToPendingRow)
-          return { items, total: Number(d.pagination?.total) || items.length }
-        },
-        async () => {
-          const body = new URLSearchParams({
-            draw: '1',
-            start: String((params.page - 1) * params.perPage),
-            length: String(params.perPage),
-            invtype: 'pending',
-            // Newest invoice date first, as the classic list opens (column 2 = Invoice Date).
-            'order[0][column]': '2',
-            'order[0][dir]': 'desc',
-          })
-          if (params.search) body.set('search[value]', params.search)
-          const { data } = await axios.post<{ iTotalRecords: number; iTotalDisplayRecords?: number; aaData: RawPendingSalesRow[] }>(
-            '/compta/facture/invoice_ajax_list.php',
-            body,
-          )
-          return { items: (data.aaData ?? []).map(parsePendingSalesRow), total: Number(data.iTotalDisplayRecords ?? data.iTotalRecords) || 0 }
-        },
-      )
+      const d = await fapiGet<FapiSalesListResponse>('/custom/zra/fapi/sales_list.php', {
+        page: params.page,
+        limit: params.perPage,
+        search: params.search || undefined,
+        // The same switch the classic handler takes (invtype=pending): without it the endpoint lists every sales invoice, the 39 already
+        // uploaded to ZRA included (newecuenta, 18 Nov 2026: 128 rows; with it 69, none of them uploaded).
+        invtype: 'pending',
+      })
+      const items: PendingSalesRow[] = (d.items ?? []).map(fapiSalesToPendingRow)
+      return { items, total: Number(d.pagination?.total) || items.length }
     },
     placeholderData: keepPreviousData,
     staleTime: 1000 * 30,

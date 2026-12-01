@@ -106,3 +106,13 @@ export function useMemberTables(path: string) {
     staleTime: 1000 * 30,
   })
 }
+
+// One bar per year of the classic "Subscriptions / Year" block: a row whose first cell is a 4-digit year, with the number printed in `amountColumn`
+// (the Total row is not a year). Text that is not a number gives no bar.
+export function subscriptionYearBars(table: MemberTable | undefined, amountColumn: number): { year: string; amount: number }[] {
+  if (!table || amountColumn < 1) return []
+  return table.rows
+    .filter((r) => /^\d{4}$/.test(String(r[0]).trim()))
+    .map((r) => ({ year: String(r[0]).trim(), amount: Number(String(r[amountColumn]).replace(/[^0-9.-]/g, '')) }))
+    .filter((b) => Number.isFinite(b.amount))
+}

@@ -124,8 +124,9 @@ export function useCustomerGroupsSummary() {
   return { data: { groups: query.data ?? [] }, isError: query.isError, error: query.error, isLoading: query.isLoading }
 }
 
+// The classic Customer Group list prints "Percentage - 10%" (societe/assets/js/customer-groups.js, checked 30 Nov 2026).
 export function formatDiscountMethod(row: Pick<CustomerGroupRow, 'discountMethod' | 'discount'>) {
-  if (row.discountMethod === 1) return `Percentage -${row.discount}%`
+  if (row.discountMethod === 1) return `Percentage - ${row.discount}%`
   if (row.discountMethod === 2) return 'Product Price'
   return '—'
 }

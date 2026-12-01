@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     LayoutGrid, Tag, Search, ScanBarcode, Layers, Plus, Moon, Sun, LogOut, ChevronDown, X, Settings,
-    Trash2, ArrowLeftRight, Home, FileText, Undo2, UtensilsCrossed, Monitor, RefreshCw, Power, ChevronRight, ConciergeBell, Coins, ArrowUpDown,
+    Trash2, ArrowLeftRight, Home, FileText, FileMinus, Undo2, UtensilsCrossed, Monitor, RefreshCw, Power, ChevronRight, ConciergeBell, Coins, ArrowUpDown,
 } from "lucide-react";
 import "../pos/index.css";
 import { useTheme } from "../context/ThemeContext";
@@ -102,6 +102,7 @@ function PosV2() {
     const [reportsOpen, setReportsOpen] = useState(false);
     const [syncing, setSyncing] = useState(false);
     const [creditOpen, setCreditOpen] = useState(false);
+    const [debitOpen, setDebitOpen] = useState(false);
     const [syncAsk, setSyncAsk] = useState(false);
     const [heldQuery, setHeldQuery] = useState("");
     const [sort, setSort] = useState("default");
@@ -360,6 +361,8 @@ function PosV2() {
                                 <div className="space-y-0.5 pt-2">
                                     <MenuItem icon={FileText} onClick={() => { setMenu(null); setReportsOpen(true); }}>Invoice history &amp; reports</MenuItem>
                                     <MenuItem icon={Undo2} onClick={() => { setMenu(null); setCreditOpen(true); }}>Credit note</MenuItem>
+                                    <MenuItem icon={Coins} onClick={() => go(ROUTES.rebateInvoiceCreate)}>Value credit note</MenuItem>
+                                    <MenuItem icon={FileMinus} onClick={() => { setMenu(null); setDebitOpen(true); }}>Debit note</MenuItem>
                                     <MenuItem icon={UtensilsCrossed} onClick={() => go(ROUTES.posWaiter)}>Kitchen orders (KOT)</MenuItem>
                                     <MenuItem icon={Monitor} onClick={() => { setMenu(null); const display = window.open(`${ROUTES.posCustomerDisplay}?place=${activePlace}&terminal=${terminal}`, "pos_customer_display", "width=1100,height=700"); if (display) display.opener = null; }}>Customer display</MenuItem>
                                     <MenuItem icon={RefreshCw} onClick={() => { setMenu(null); setSyncAsk(true); }} disabled={syncing}>{syncing ? "Syncing…" : "Sync products & customers"}</MenuItem>
@@ -543,7 +546,8 @@ function PosV2() {
                         onLogout={logout}
                     />
                 )}
-                {creditOpen && <CreditNoteModalV2 onClose={() => setCreditOpen(false)} />}
+                {creditOpen && <CreditNoteModalV2 kind="credit" onClose={() => setCreditOpen(false)} />}
+                {debitOpen && <CreditNoteModalV2 kind="debit" onClose={() => setDebitOpen(false)} />}
                 {reportsOpen && <InvoiceHistory onClose={() => setReportsOpen(false)} />}
             </Suspense>
             <SyncConfirm open={syncAsk} onNo={() => setSyncAsk(false)} onYes={() => { setSyncAsk(false); sync(); }} />

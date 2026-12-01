@@ -1,4 +1,5 @@
 import { useEffect, useState, useImperativeHandle, forwardRef } from 'react'
+import { resolveBackendUrl } from '../../../api/backends'
 import { LoaderCircle } from 'lucide-react'
 import { RealToggle } from '../../settings/components/RealToggle'
 import { useReceiptSetup, useSaveReceiptSetup, useSetPrintMethod, type PrintMethod } from '../receiptSetup.queries'
@@ -78,7 +79,7 @@ export const ReceiptSetupTab = forwardRef<TabHandle>(function ReceiptSetupTab(_p
                     {m.setupHref && (
                       <>
                         {' '}
-                        <a href={m.setupHref} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                        <a href={resolveBackendUrl(m.setupHref)} target="_blank" rel="noreferrer" className="text-brand hover:underline">
                           Setup
                         </a>
                       </>

@@ -8,7 +8,7 @@ import { fmtDate, money } from '../../fixedAsset/assetModels'
 import { ROUTES } from '../../../routes'
 import { useDeletePlan, usePlanAction, usePlanDetail, useReversePayment } from '../installments.data'
 import { openInstallmentPdf } from '../installmentService'
-import { apiFailure, invoicePath, paymentName, payPath, receiptPath } from '../installmentHelpers'
+import { apiFailure, invoicePath, paymentName, payPath, planTabPath, receiptPath } from '../installmentHelpers'
 import { InstallmentHeading, Meter, QueryStates, StatusBadge } from './InstallmentUi'
 
 const TABS: Array<[string, string]> = [
@@ -24,9 +24,12 @@ const TABS: Array<[string, string]> = [
 // One installment plan (classic installment/details.php): KPI tiles, the actions (record payment, validate, delete draft, cancel, print) and the
 // seven tabs, from installment/api/plans.php?action=get&id=. Every write is one of the classic page's own actions.
 export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: number; className?: string }> }) {
-  const id = Number(useParams().id)
-  const [sp, setSp] = useSearchParams()
-  const tab = TABS.some(([k]) => k === sp.get('tab')) ? (sp.get('tab') as string) : 'overview'
+  const params = useParams()
+  const id = Number(params.id)
+  // The tab is the last path segment (/installments/view/11/history); the older ?tab=history link still opens the same tab.
+  const [sp] = useSearchParams()
+  const wanted = params.tab ?? sp.get('tab')
+  const tab = TABS.some(([k]) => k === wanted) ? (wanted as string) : 'overview'
   const navigate = useNavigate()
   const q = usePlanDetail(id)
   const act = usePlanAction(id)
@@ -129,7 +132,7 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
             {TABS.map(([key, label]) => {
               const n = key === 'schedule' ? d.schedule.length : key === 'payments' ? d.payments.length : null
               return (
-                <button key={key} type="button" aria-current={tab === key ? 'page' : undefined} onClick={() => setSp({ tab: key })} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === key ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
+                <button key={key} type="button" aria-current={tab === key ? 'page' : undefined} onClick={() => navigate(planTabPath(id, key))} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === key ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
                   {label}
                   {n !== null ? ` (${n})` : ''}
                 </button>

@@ -81,6 +81,8 @@ const prefetchMap: Record<string, () => Promise<unknown>> = {
   // Settings
   '/settings/setup': () => import('../modules/settings/SetupLandingModule').then((m) => ({ default: m.SetupLandingModule })),
   '/settings/company': () => import('../modules/settings/CompanyOrganizationModule').then((m) => ({ default: m.CompanyOrganizationModule })),
+  '/settings/application-update': () =>
+    import('../modules/settings/ApplicationUpdateSettingsModule').then((m) => ({ default: m.ApplicationUpdateSettingsModule })),
 
   // Reports
   '/reports': () => import('../modules/reports/ReportsModule').then((m) => ({ default: m.ReportsModule })),

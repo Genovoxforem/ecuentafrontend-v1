@@ -50,6 +50,7 @@ import {
   sameOriginPath,
   type Tab,
 } from './ProductDetailShared'
+import { OfferBanner30 } from '../../offer/OfferBanner30'
 
 // Non-default tabs (Selling Prices, Stock, UOM, Supplier Prices, Variants,
 // Composition, Statistics, Invoice Stats, Notes, Documents, Events)
@@ -353,6 +354,14 @@ export function ProductDetail() {
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-6 py-4 space-y-4 no-scrollbar">
         {actionError && <p className="text-sm text-danger mt-2">{actionError}</p>}
 
+        {/* 30% offer card — shown on the Product Card tab only, below the hero */}
+        {tab === 'Product Card' && (
+          <OfferBanner30
+            variant="card"
+            originalPrice={product.priceInclTax > 0 ? product.priceInclTax : undefined}
+          />
+        )}
+
         {/* Content is its own section now, separate from the hero+tab-bar
             card above (space-y-4 on the parent gives the real visible gap
             between them) rather than packed into the same card.
@@ -643,7 +652,7 @@ function ActivityTimeline({ id, onViewAll }: { id: string | undefined; onViewAll
             </div>
           )}
           {/* Real destination: the Related Items tab is this same product's full
-              invoice history (useProductReferers), the closest genuine "see
+              invoice history (product/fapi/stats.php), the closest genuine "see
               everything" target - no dedicated standalone activity page exists. */}
           <button type="button" onClick={onViewAll} className="mt-2 text-xs font-medium text-brand hover:underline">
             View all activities →

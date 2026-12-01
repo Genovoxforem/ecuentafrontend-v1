@@ -3,8 +3,9 @@ import { Heart, Info, Minus, Plus, Image as ImageIcon } from "lucide-react";
 import { formatAmount } from "../pos/utils/currency";
 import useFavourites from "./favourites";
 
+// NOTE: font sizes are written text-[length:Npx], not text-[Npx]: index.css remaps the latter (text-[10.5px] measures 8.33px, text-[13px] 10.32px).
 // Product tile shared by the POS and waiter screens (mirrors the takeposnew waiter order card): info button top-left, "Stock: N"
-// top-right, tall photo, name + price, then a round − (left) and a round green + (right).
+// top-right ON the photo, name (a fixed two-line area) + price (sizes measured on the classic card: 168x238 for every card, 8px padding, 112px photo, name 13.5px/600, price 15px/700), then a round − (left) and a round green + (right).
 export default function ProductTile({ product, categoryLabel, inCartQty, onAdd, onRemove }) {
     const [imgFailed, setImgFailed] = useState(false);
     const [infoOpen, setInfoOpen] = useState(false);
@@ -12,27 +13,8 @@ export default function ProductTile({ product, categoryLabel, inCartQty, onAdd, 
     const toggleFav = useFavourites((s) => s.toggle);
     const stock = product.stock === null || product.stock === undefined || product.stock === "" ? null : Number(product.stock);
     return (
-        <div className="relative flex flex-col rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:shadow-md dark:border-slate-700/80 dark:bg-[#0f1b2d]">
-            <div className="flex h-6 items-start justify-between">
-                <button
-                    type="button"
-                    aria-label="Product details"
-                    aria-expanded={infoOpen}
-                    onClick={() => setInfoOpen((o) => !o)}
-                    className="grid h-5 w-5 place-items-center rounded-full bg-slate-500 text-white hover:bg-slate-600"
-                >
-                    <Info size={12} />
-                </button>
-                {stock !== null && !Number.isNaN(stock) && <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400">Stock: {stock}</span>}
-            </div>
-            {infoOpen && (
-                <div className="absolute left-2 top-9 z-10 w-[85%] rounded-lg bg-slate-800 p-2 text-[13px] leading-[18px] text-white shadow-lg" onClick={() => setInfoOpen(false)}>
-                    <p className="font-bold">{product.name}</p>
-                    <p className="text-slate-300">Ref: {product.ref || "—"}</p>
-                    {categoryLabel && <p className="text-slate-300">Category: {categoryLabel}</p>}
-                </div>
-            )}
-            <div className="relative mt-1 h-[150px] w-full overflow-hidden rounded-xl bg-white">
+        <div className="relative flex flex-col rounded-2xl border border-slate-200 bg-white p-2 shadow-sm transition hover:shadow-md dark:border-slate-700/80 dark:bg-[#0f1b2d]">
+            <div className="relative h-[112px] w-full overflow-hidden rounded-xl bg-white">
                 {product.image && !imgFailed ? (
                     <img src={product.image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain object-center" onError={() => setImgFailed(true)} />
                 ) : (
@@ -40,18 +22,35 @@ export default function ProductTile({ product, categoryLabel, inCartQty, onAdd, 
                 )}
                 <button
                     type="button"
+                    aria-label="Product details"
+                    aria-expanded={infoOpen}
+                    onClick={() => setInfoOpen((o) => !o)}
+                    className="absolute left-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-slate-500 text-white hover:bg-slate-600"
+                >
+                    <Info size={12} />
+                </button>
+                {stock !== null && !Number.isNaN(stock) && <span className="absolute right-1 top-1 rounded-full bg-white/90 px-1.5 py-0.5 text-[length:10.5px] font-semibold leading-none text-slate-600 shadow-sm ring-1 ring-slate-200">Stock: {stock}</span>}
+                <button
+                    type="button"
                     aria-label={isFav ? "Remove from favourites" : "Add to favourites"}
                     aria-pressed={isFav}
                     title={isFav ? "Remove from favourites" : "Add to favourites"}
                     onClick={() => toggleFav(product.id)}
-                    className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full bg-white/90 text-slate-400 shadow-sm ring-1 ring-slate-200 transition hover:text-rose-500 active:scale-90"
+                    className="absolute bottom-1 right-1 grid h-7 w-7 place-items-center rounded-full bg-white/90 text-slate-400 shadow-sm ring-1 ring-slate-200 transition hover:text-rose-500 active:scale-90"
                 >
-                    <Heart size={17} className={isFav ? "fill-rose-500 text-rose-500" : ""} />
+                    <Heart size={15} className={isFav ? "fill-rose-500 text-rose-500" : ""} />
                 </button>
             </div>
-            <p className="mt-1.5 line-clamp-2 min-h-[30px] text-[15px] font-bold uppercase leading-[19px] text-slate-900 dark:text-slate-50" title={product.name}>{product.name}</p>
-            <p className="mt-0.5 text-[16px] font-semibold tabular-nums text-blue-900 dark:text-blue-300">{formatAmount(product.price)} ZMW</p>
-            <div className="mt-auto flex items-center justify-between pt-1.5">
+            {infoOpen && (
+                <div className="absolute left-2 top-8 z-10 w-[85%] rounded-lg bg-slate-800 p-2 text-[13px] leading-[18px] text-white shadow-lg" onClick={() => setInfoOpen(false)}>
+                    <p className="font-bold">{product.name}</p>
+                    <p className="text-slate-300">Ref: {product.ref || "—"}</p>
+                    {categoryLabel && <p className="text-slate-300">Category: {categoryLabel}</p>}
+                </div>
+            )}
+            <p className="mt-1.5 line-clamp-2 min-h-[34px] text-[13.5px] font-semibold uppercase leading-[17px] text-slate-900 dark:text-slate-50" title={product.name}>{product.name}</p>
+            <p className="mt-0.5 text-[15px] font-bold tabular-nums text-blue-900 dark:text-blue-300">{formatAmount(product.price)} <span className="text-[length:10.5px] font-semibold text-slate-500 dark:text-slate-400">ZMW</span></p>
+            <div className="mt-auto flex items-center justify-between pt-2">
                 <button
                     type="button"
                     aria-label="Remove one"

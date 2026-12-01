@@ -134,7 +134,7 @@ function ComboboxSelect({ value, onChange, options, placeholder }: { value: stri
   const [open, setOpen] = useState(false)
   const [openUpward, setOpenUpward] = useState(false)
   const boxRef = useRef<HTMLDivElement>(null)
-  const selected = options.find((o) => o.value === value)
+  const selected = options.find((o) => String(o.value) === String(value))
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
@@ -189,7 +189,7 @@ function ComboboxSelect({ value, onChange, options, placeholder }: { value: stri
                 setOpen(false)
                 setTerm('')
               }}
-              className={`block w-full text-left px-3 py-2 text-xs hover:bg-surface-hover ${o.value === value ? 'bg-brand/10 text-brand font-medium' : 'text-text'}`}
+              className={`block w-full text-left px-3 py-2 text-xs hover:bg-surface-hover ${String(o.value) === String(value) ? 'bg-brand/10 text-brand font-medium' : 'text-text'}`}
             >
               {o.label}
             </button>

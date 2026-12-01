@@ -14,6 +14,7 @@ import { ProductAvatar } from './ProductAvatar'
 import { ProductFilterModal } from './ProductFilterModal'
 import { ProductDetailPanel } from './ProductDetailPanel'
 import { DEFAULT_PRODUCT_FILTERS, activeFilterCount, matchesProductFilters, type ProductFilters } from '../productFilters'
+import { OfferBanner30 } from '../../offer/OfferBanner30'
 
 type SortKey = 'product' | 'category' | 'nature' | 'vatCode' | 'price' | 'stock' | 'classification' | 'zraStatus' | 'lotStatus' | 'country' | 'created'
 
@@ -166,6 +167,9 @@ export function ProductsList({ summary }: { summary: ProductsSummary }) {
         </Link>
       </InBanner>
 
+      {/* 30% offer banner — full-width, dismissible, sits above the product list */}
+      <OfferBanner30 variant="banner" />
+
       <div className="flex-1 flex flex-col min-h-0 space-y-2 px-6 py-2">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Card className="!p-2 !flex-row items-center justify-between gap-3">
@@ -285,7 +289,12 @@ export function ProductsList({ summary }: { summary: ProductsSummary }) {
                           <RichCell value={rich?.vatCode} />
                         </td>
                         <td className="px-4 py-3 text-text! tabular-nums whitespace-nowrap">
-                          {rich ? `${formatMoney(Number(rich.price))} ${priceSuffix(rich.priceBaseType)}` : <span className="text-text-faint">—</span>}
+                          {rich ? (
+                            <span className="inline-flex flex-col gap-0.5">
+                              <span>{`${formatMoney(Number(rich.price))} ${priceSuffix(rich.priceBaseType)}`}</span>
+                              <OfferBanner30 variant="row" originalPrice={Number(rich.price)} />
+                            </span>
+                          ) : <span className="text-text-faint">—</span>}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           {rich ? (

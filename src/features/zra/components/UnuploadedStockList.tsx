@@ -2,15 +2,15 @@ import { useState } from 'react'
 import { Boxes, Loader2, UploadCloud } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
-import { LegacyListPage } from '../../generalLedger/components/LegacyListPage'
+import { JsonListPage } from '../../generalLedger/components/JsonListPage'
+import { loadUnuploadedMovements } from '../unuploadedStock.data'
 import { useUploadStockMovements } from '../zraActions.queries'
 
 const idOf = (href: string | null) => new URLSearchParams((href ?? '').split('?')[1] ?? '').get('id') ?? ''
 
-// product/stock/movement_listunuploaded.php — the real list of stock movements
-// the ZRA gateway has not accepted yet (each row's ZRA Status is the backend's
-// own), with the page's own warehouse / movement-type / reference filters and
-// paging. Product and warehouse cells open the native pages.
+// product/stock/fapi/movement_listunuploaded.php — the real list of stock movements
+// the ZRA gateway has not accepted yet (unuploadedStock.data.ts), with the warehouse and
+// lot filters and paging. Product and warehouse cells open the native pages.
 //
 // Tick movements and press "Upload TO ZRA": that posts the ticked ids to
 // product/stock/zraallupdatestock.php, which sends them to the live ZRA gateway
@@ -52,11 +52,11 @@ export function UnuploadedStockList() {
           {upload.error instanceof Error ? upload.error.message : 'The upload failed.'}
         </div>
       )}
-      <LegacyListPage
+      <JsonListPage
         icon={Boxes}
         title="Un-uploaded Stock Movements"
-        path="/product/stock/movement_listunuploaded.php"
-        firstHeader={/^REF/}
+        load={loadUnuploadedMovements}
+        queryKey="/product/stock/fapi/movement_listunuploaded.php"
         emptyText="No un-uploaded stock movements."
         rowSelect={{ selected, onChange: setSelected }}
         toolbar={

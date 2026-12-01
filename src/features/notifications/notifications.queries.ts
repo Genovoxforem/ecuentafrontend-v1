@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { fapiGet } from '../../api/fapiEnvelope'
 import { fetchLegacyText } from '../../shared/legacyHtmlFetch'
 import { useAuth } from '../auth/AuthContext'
 import { readSessionCache, writeSessionCache } from '../../utils/sessionCache'
@@ -20,7 +21,8 @@ async function post(path: string, fields: Record<string, string>): Promise<strin
   return fetchLegacyText(path, { method: 'POST', body: new URLSearchParams(fields) })
 }
 
-// notification_count_ajax.php — the number on the bell, as plain text. Asked once per sign-in (kept for the browser
+// core/fapi/notification_count.php (built by the backend 26 Nov 2026 from notification_count_ajax.php; key authenticated, so it also works from the deployed
+// origin): the number on the bell, {count}. Checked live on newecuenta, 26 Nov 2026: 0, as the classic count for the same user. Asked once per sign-in (kept for the browser
 // session), not on a timer and not on every page; opening the bell panel loads the real list.
 export function useNotificationCount() {
   const { user } = useAuth()
@@ -28,8 +30,8 @@ export function useNotificationCount() {
   return useQuery({
     queryKey: ['notifications', 'count', user?.id],
     queryFn: async (): Promise<number> => {
-      const text = await post('/notification_count_ajax.php', { action: 'getNotificationcount', user_id: String(user?.id ?? '') })
-      const n = Number(text.trim())
+      const d = await fapiGet<{ count: number | string }>('/core/fapi/notification_count.php')
+      const n = Number(d.count)
       const count = Number.isFinite(n) ? n : 0
       writeSessionCache(cacheKey, count)
       return count

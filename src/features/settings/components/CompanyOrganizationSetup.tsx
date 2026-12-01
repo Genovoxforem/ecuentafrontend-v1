@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Wrench, ImageUp } from 'lucide-react'
+import { Image, ImageUp, Trash2, Wrench } from 'lucide-react'
+import { resolveBackendAsset } from '../../../api/backends'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useGeneralSettings, useEntities, useCompanyAccountDetails } from '../settings.queries'
 import { useCurrencyDictionary } from '../currencyDictionary.data'
@@ -9,7 +10,7 @@ import { SetupShell } from './SetupShell'
 function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className={`block text-sm mb-1 ${required ? 'text-danger' : 'text-text-muted'}`}>
+      <label className={`block text-xs font-medium mb-1 ${required ? 'text-danger' : 'text-text-muted'}`}>
         {label}
         {required && '*'}
         {hint && <span className="ml-1 text-[10px] font-normal text-text-faint italic">({hint})</span>}
@@ -19,15 +20,21 @@ function Field({ label, required, hint, children }: { label: string; required?: 
   )
 }
 
-const inputCls = 'w-full h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
+const inputCls = 'w-full h-7 px-2.5 rounded-md border border-input-border bg-input-bg text-text text-xs outline-none focus:ring-2 focus:ring-brand/30'
 const selectCls = inputCls + ' appearance-none'
 
 function SectionPill({ children }: { children: React.ReactNode }) {
-  return <div className="inline-block rounded-md bg-brand/10 text-brand text-sm font-semibold px-4 py-2 mb-4">{children}</div>
+  return (
+    <div className="mb-4 flex items-center gap-3">
+      <span className="h-px flex-1 bg-border" />
+      <span className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text">{children}</span>
+      <span className="h-px flex-1 bg-border" />
+    </div>
+  )
 }
 
 function SectionGrid({ children }: { children: React.ReactNode }) {
-  return <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-3 items-start">{children}</div>
+  return <div className="grid grid-cols-1 items-start gap-x-3 gap-y-2.5 sm:grid-cols-2 xl:grid-cols-3">{children}</div>
 }
 
 // The currency select lists the 127 currencies of accountancy/fapi/currency.php?action=dictionary (currencyDictionary.data.ts), as the classic
@@ -58,28 +65,71 @@ function SocialIcon({ platform }: { platform: string }) {
   )
 }
 
-function LogoUpload({ label }: { label: string }) {
+function LogoUpload({ label, imageUrl }: { label: string; imageUrl?: string }) {
   const [preview, setPreview] = useState<string | null>(null)
+  const [fileName, setFileName] = useState('')
+  const displayedUrl = preview ?? (imageUrl ? resolveBackendAsset(imageUrl) : null)
+
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview)
+    }
+  }, [preview])
+
   return (
-    <div>
-      <label className="block text-sm mb-1 text-text-muted">{label}</label>
-      <div className="w-40 h-28 rounded-md border border-dashed border-border flex items-center justify-center bg-surface overflow-hidden">
-        {preview ? <img src={preview} alt={label} className="max-w-full max-h-full object-contain" /> : <span className="text-[10px] text-text-faint text-center px-2">No image available</span>}
+    <div className="min-w-0">
+      <label className="mb-1 block text-xs font-medium text-text-muted">{label}</label>
+      <div className="overflow-hidden rounded-md border border-input-border bg-input-bg">
+        <div className="flex h-[4.5rem] items-start p-1">
+          {displayedUrl ? (
+            <img src={displayedUrl} alt={label} className="h-16 w-16 object-contain" />
+          ) : (
+            <div className="flex h-14 w-12 flex-col items-center justify-center bg-surface text-[7px] font-semibold leading-tight text-text-faint">
+              <Image size={20} strokeWidth={1.5} />
+              <span className="mt-0.5 text-center">NO IMAGE<br />AVAILABLE</span>
+            </div>
+          )}
+        </div>
+        <div className="flex h-7 items-center border-t border-input-border bg-surface text-xs">
+          <label className="flex h-full cursor-pointer items-center border-r border-input-border px-2 text-text hover:bg-surface-hover">
+            <ImageUp size={12} className="mr-1.5" /> Choose File
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (!file) return
+                setPreview(URL.createObjectURL(file))
+                setFileName(file.name)
+              }}
+            />
+          </label>
+          <span className="min-w-0 flex-1 truncate px-2 text-text-faint">{fileName || 'No file chosen'}</span>
+          {preview && (
+            <button
+              type="button"
+              aria-label={`Remove ${label.toLowerCase()}`}
+              onClick={() => {
+                setPreview(null)
+                setFileName('')
+              }}
+              className="px-2 text-text-faint hover:text-danger"
+            >
+              <Trash2 size={12} />
+            </button>
+          )}
+        </div>
       </div>
-      <label className="mt-2 flex items-center gap-1.5 w-fit text-xs text-text-muted border border-input-border rounded px-2 py-1 cursor-pointer hover:bg-surface-hover">
-        <ImageUp size={12} /> Choose File
-        <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && setPreview(URL.createObjectURL(e.target.files[0]))} />
-      </label>
-      <p className="text-[10px] text-text-faint mt-1">Preview only — no upload endpoint exists yet.</p>
     </div>
   )
 }
 
 export function CompanyOrganizationSetup() {
-  const { data: settings, isLoading } = useGeneralSettings()
+  const { data: settings, isLoading, isError: settingsError, error: settingsQueryError, refetch: refetchSettings } = useGeneralSettings()
   // /api/general/ no longer carries the country, TPIN and branch code; core/fapi/company.php does (live: Zambia 239, 1003222835, 001).
-  const { data: company } = useCompanyAccountDetails()
-  const { data: formOptions } = useProductFormOptions()
+  const { data: company, isError: companyError, error: companyQueryError, refetch: refetchCompany } = useCompanyAccountDetails()
+  const { data: formOptions, isError: formOptionsError, error: formOptionsQueryError, refetch: refetchFormOptions } = useProductFormOptions()
   const { data: entities } = useEntities()
 
   const [tab, setTab] = useState<Tab>('Company')
@@ -114,6 +164,12 @@ export function CompanyOrganizationSetup() {
     if (!currencyCode || list.some((c) => c.code === currencyCode)) return list
     return [...list, { code: currencyCode, label: currencyCode }]
   }, [currencyCode, currencyDictionary])
+  const countryLabelFromSettings = settings?.country?.split(':').slice(2).join(':') || company?.country || ''
+  const countryOptions = useMemo(() => {
+    const options = formOptions?.countries ?? []
+    if (!countryId || options.some((option) => option.value === countryId)) return options
+    return [...options, { value: countryId, label: countryLabelFromSettings || `Country ${countryId}` }]
+  }, [countryId, countryLabelFromSettings, formOptions?.countries])
 
   // Local-only fields (no backend column — see comment above).
   const [address, setAddress] = useState('')
@@ -210,6 +266,18 @@ export function CompanyOrganizationSetup() {
     if (company) setBranchCode((cur) => cur || company.branchCode)
   }, [company])
 
+  // The contact fields core/fapi/company.php returns (empty on newecuenta, as on the classic Company page).
+  useEffect(() => {
+    if (!company) return
+    setAddress((cur) => cur || company.address)
+    setZip((cur) => cur || company.zip)
+    setTown((cur) => cur || company.town)
+    setPhone((cur) => cur || company.phone)
+    setEmail((cur) => cur || company.email)
+    setVrn((cur) => cur || company.vrn)
+    setVatId((cur) => cur || company.vatId)
+  }, [company])
+
   const [saved, setSaved] = useState(false)
 
   // Nothing on this page has a save endpoint wired: the old handler only edited the cached settings, so the page said "Saved" and the next reload brought the old
@@ -223,7 +291,6 @@ export function CompanyOrganizationSetup() {
     <SetupShell
       icon={Wrench}
       title="Company/Organization"
-      description='Edit the information of your company/organization. Click on "Save" when done.'
       tabs={TABS.map((t) => (
         <button
           key={t}
@@ -242,25 +309,46 @@ export function CompanyOrganizationSetup() {
 
       {tab === 'Company' ? (
         <>
-          <Card className="!h-auto">
+          <div className="rounded-lg border border-info/30 bg-info-bg px-3 py-2 text-xs text-info-fg">
+            Company name, country, currency, TPIN, branch details, address, phone, email and VRN load from the backend. The remaining fields and logo uploads are local previews; this page has no save endpoint yet.
+          </div>
+          {settingsError && (
+            <p role="alert" className="rounded-md border border-danger/30 bg-danger-bg px-3 py-2 text-xs text-danger-fg">
+              Couldn’t load live company settings: {settingsQueryError instanceof Error ? settingsQueryError.message : 'Unknown error.'}{' '}
+              <button type="button" onClick={() => void refetchSettings()} className="font-semibold underline">Retry</button>
+            </p>
+          )}
+          {companyError && (
+            <p role="alert" className="rounded-md border border-danger/30 bg-danger-bg px-3 py-2 text-xs text-danger-fg">
+              Couldn’t load company tax details: {companyQueryError instanceof Error ? companyQueryError.message : 'Unknown error.'}{' '}
+              <button type="button" onClick={() => void refetchCompany()} className="font-semibold underline">Retry</button>
+            </p>
+          )}
+          {formOptionsError && (
+            <p role="alert" className="rounded-md border border-danger/30 bg-danger-bg px-3 py-2 text-xs text-danger-fg">
+              Couldn’t load country options: {formOptionsQueryError instanceof Error ? formOptionsQueryError.message : 'Unknown error.'}{' '}
+              <button type="button" onClick={() => void refetchFormOptions()} className="font-semibold underline">Retry</button>
+            </p>
+          )}
+          <Card className="!h-auto !p-1">
             <SectionPill>Company/Organization</SectionPill>
             <SectionGrid>
-              <Field label="Name" required>
+              <Field label="Company name" required>
                 <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} disabled={isLoading} />
               </Field>
-              <Field label="Address" hint="demo only">
+              <Field label="Address">
                 <input value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} />
               </Field>
-              <Field label="Zip" hint="demo only">
+              <Field label="Zip">
                 <input value={zip} onChange={(e) => setZip(e.target.value)} className={inputCls} />
               </Field>
-              <Field label="Town" hint="demo only">
+              <Field label="Town">
                 <input value={town} onChange={(e) => setTown(e.target.value)} className={inputCls} />
               </Field>
               <Field label="Country" required>
                 <select value={countryId} onChange={(e) => setCountryId(e.target.value)} className={selectCls} disabled={isLoading}>
                   <option value="">Select…</option>
-                  {(formOptions?.countries ?? []).map((c) => (
+                  {countryOptions.map((c) => (
                     <option key={c.value} value={c.value}>
                       {c.label}
                     </option>
@@ -279,13 +367,13 @@ export function CompanyOrganizationSetup() {
                   ))}
                 </select>
               </Field>
-              <Field label="Phone" hint="demo only">
+              <Field label="Phone">
                 <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} />
               </Field>
               <Field label="Fax" hint="demo only">
                 <input value={fax} onChange={(e) => setFax(e.target.value)} className={inputCls} />
               </Field>
-              <Field label="EMail" hint="demo only">
+              <Field label="EMail">
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
               </Field>
               <Field label="Web" hint="demo only">
@@ -298,16 +386,16 @@ export function CompanyOrganizationSetup() {
                 <input value={barcode} onChange={(e) => setBarcode(e.target.value)} className={inputCls} />
               </Field>
               <Field label="Note" hint="demo only">
-                <input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} />
+                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={1} className={`${inputCls} min-h-7 resize-y py-1.5`} />
               </Field>
             </SectionGrid>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mt-5">
-              <LogoUpload label="Logo" />
-              <LogoUpload label="Logo (squarred)" />
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <LogoUpload label="Logo" imageUrl={settings?.company_logo} />
+              <LogoUpload label="Logo (squared)" />
             </div>
           </Card>
 
-          <Card className="!h-auto">
+          <Card className="!h-auto !p-1">
             <SectionPill>Account Details</SectionPill>
             <SectionGrid>
               <Field label="Manager(s) name (CEO, director, president...)" hint="demo only">
@@ -332,7 +420,7 @@ export function CompanyOrganizationSetup() {
               <Field label="Tpin">
                 <input value={tpin} onChange={(e) => setTpin(e.target.value)} className={inputCls} disabled={isLoading} />
               </Field>
-              <Field label="VRN Number" hint="demo only">
+              <Field label="VRN Number">
                 <input value={vrn} onChange={(e) => setVrn(e.target.value)} className={inputCls} />
               </Field>
               <Field label="Tracking Id" hint="demo only">
@@ -353,7 +441,7 @@ export function CompanyOrganizationSetup() {
               <Field label="Invoice Back Date" hint="demo only">
                 <input value={invoiceBackDate} onChange={(e) => setInvoiceBackDate(e.target.value)} className={inputCls} />
               </Field>
-              <Field label="VAT ID" hint="demo only">
+              <Field label="VAT ID">
                 <input value={vatId} onChange={(e) => setVatId(e.target.value)} className={inputCls} />
               </Field>
               <Field label="Object of the company" hint="demo only">

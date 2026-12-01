@@ -35,7 +35,7 @@ function initials(name: string) {
 
 const PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100]
 
-type SortKey = 'ref' | 'refVendor' | 'invoiceDate' | 'dueDate' | 'thirdParty' | 'paymentType' | 'amountExclTax' | 'status' | 'zraStatus'
+type SortKey = 'ref' | 'refVendor' | 'invoiceDate' | 'dueDate' | 'thirdParty' | 'paymentType' | 'amountInclTax' | 'status' | 'zraStatus'
 
 const COLUMNS: { label: string; key: SortKey }[] = [
   { label: 'Ref', key: 'ref' },
@@ -44,7 +44,7 @@ const COLUMNS: { label: string; key: SortKey }[] = [
   { label: 'Due Date', key: 'dueDate' },
   { label: 'Third-party', key: 'thirdParty' },
   { label: 'Payment Type', key: 'paymentType' },
-  { label: 'Amount (excl. tax)', key: 'amountExclTax' },
+  { label: 'Amount (incl. tax)', key: 'amountInclTax' },
   { label: 'Status', key: 'status' },
   { label: 'Zra Status', key: 'zraStatus' },
 ]
@@ -64,8 +64,8 @@ function sortValue(row: PendingPurchaseInvoiceRow, key: SortKey): string | numbe
       return row.thirdParty
     case 'paymentType':
       return row.paymentType ?? ''
-    case 'amountExclTax':
-      return row.amountExclTax
+    case 'amountInclTax':
+      return row.amountInclTax
     case 'status':
       return row.status
     case 'zraStatus':
@@ -94,7 +94,7 @@ export function PendingPurchaseInvoicesList() {
         row.dueDate ?? '',
         row.thirdParty,
         row.paymentType ?? '',
-        formatMoney(row.amountExclTax),
+        formatMoney(row.amountInclTax),
         row.status,
         row.zraStatusMessage,
       ]),

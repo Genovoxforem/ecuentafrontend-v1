@@ -27,16 +27,20 @@ export const api = axios.create({
   withCredentials: false,
 })
 
+// The sign-in call carries no credentials of its own. A token left in the browser (an earlier session) would add X-API-Key to it, and the sign-in preflight of
+// api/login/ does not allow that header (checked live 30 Nov 2026: "Request header field x-api-key is not allowed by Access-Control-Allow-Headers"), so the
+// browser blocks the sign-in with "Unable to reach the server".
+const isSignIn = (url?: string) => /(^|\/)login\/?(\?.*)?$/.test(url ?? '')
+
 api.interceptors.request.use((config) => {
   const token = getStoredToken()
-  if (token) {
-    // Authorization is always allowed by backend CORS preflight for /api/*.
+  if (token && !isSignIn(config.url)) {
+    // Both headers on every call. Checked from the deployed origin on 18 Nov 2026 against the six /api endpoints this client calls
+    // (attendance, products, user/leave-types.php, general, entities, languages): with Authorization alone attendance, products and
+    // leave-types answer 401 (which the 401 handler below turns into a logout right after sign-in); with both headers all six answer
+    // normally and none is blocked by CORS. Skipping X-API-Key cross-origin was the mistake.
     config.headers['Authorization'] = token
-    // X-API-Key is blocked by backend CORS Access-Control-Allow-Headers on cross-origin
-    // production deployments — only send it on same-origin (local dev / Vite proxy).
-    if (!crossOrigin) {
-      config.headers['X-API-Key'] = token
-    }
+    config.headers['X-API-Key'] = token
   }
   return config
 })
@@ -68,8 +72,7 @@ axios.interceptors.request.use((config) => {
   const token = getStoredToken()
   if (token) {
     if (!config.headers['Authorization']) config.headers['Authorization'] = token
-    // X-API-Key blocked by backend CORS preflight on cross-origin — only send same-origin
-    if (!isCrossOrigin && !config.headers['X-API-Key']) config.headers['X-API-Key'] = token
+    if (!config.headers['X-API-Key']) config.headers['X-API-Key'] = token
   }
   return config
 })
