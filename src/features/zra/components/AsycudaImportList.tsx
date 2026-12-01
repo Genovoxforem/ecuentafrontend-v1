@@ -177,8 +177,6 @@ export function AsycudaImportList() {
   const [splitRow, setSplitRow] = useState<AsycudaImportRow | null>(null)
   const [cancelItem, setCancelItem] = useState<AsycudaUpdateItem | null>(null)
   const [suggestionsRow, setSuggestionsRow] = useState<AsycudaImportRow | null>(null)
-  // The note also opens as a dialog every time the page is opened (the inline box below has its own show / hide).
-  const [noteModalOpen, setNoteModalOpen] = useState(true)
   const [notesOpen, setNotesOpenState] = useState(initialNoteOpen)
   const setNotesOpen = (next: boolean | ((v: boolean) => boolean)) =>
     setNotesOpenState((cur) => {
@@ -278,33 +276,6 @@ export function AsycudaImportList() {
             </div>
           </InBanner>
         </div>
-
-        {noteModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-16" onClick={() => setNoteModalOpen(false)}>
-            <div role="dialog" aria-modal="true" aria-label="Note" className="w-full max-w-2xl rounded-xl border border-border bg-surface p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-              <div className="mb-3 flex items-center justify-between">
-                <h3 className="flex items-center gap-2 font-semibold text-text!">
-                  <Info size={16} className="text-brand" /> Note
-                </h3>
-                <button type="button" onClick={() => setNoteModalOpen(false)} aria-label="Close" className="text-text-faint hover:text-text">
-                  <XCircle size={16} />
-                </button>
-              </div>
-              <ul className="list-disc space-y-1.5 pl-5 text-sm text-text-muted">
-                {NOTES.map((note) => (
-                  <li key={note}>
-                    <NoteLine text={note} />
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-4 flex justify-end">
-                <button type="button" onClick={() => setNoteModalOpen(false)} className="rounded-md bg-brand px-4 py-1.5 text-sm font-medium text-white hover:opacity-90">
-                  OK
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {notesOpen && (
           <div className="relative flex gap-3 rounded-lg border border-border bg-surface-alt px-4 py-3 text-sm text-text-muted">

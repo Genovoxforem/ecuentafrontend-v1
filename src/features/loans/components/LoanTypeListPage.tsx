@@ -35,13 +35,11 @@ function matchesSearch(t: LoanTypeRow, query: string) {
   return t.name.toLowerCase().includes(q)
 }
 
-// Real via categories/tag-sidebarlist-ajax.php?type_id=23 — the real "Loan
-// Type" menu leaf points at categories/loans.php, Dolibarr's generic
-// category system (type='loans' => 23, confirmed in
-// categories/class/categorie.class.php), the very same one loan_product.php
-// itself queries (`SELECT * FROM llx_categorie WHERE type = 23`) for its own
-// Loan Type dropdown. Mirrors AgendaCategoriesPage.tsx/TagsList.tsx's exact
-// pattern for the same real endpoint family, just for the Loans type.
+// The "Loan Type" menu leaf points at categories/loans.php, Dolibarr's generic
+// category system (type='loans' => 23), the same category table the loan
+// product form queries for its Loan Type dropdown. Rows come from the
+// authenticated categories/fapi/list.php endpoint; creation still uses the
+// classic category form.
 export function LoanTypeListPage() {
   const { data: types, isLoading, isError, error } = useLoanTypesList()
   const [showAddType, setShowAddType] = useState(false)

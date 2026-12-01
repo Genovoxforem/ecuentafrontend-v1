@@ -1,24 +1,17 @@
 import { fapiGet } from '../../api/fapiEnvelope'
 import type { LegacyCell, LegacyFilter, LegacyTable } from '../generalLedger/legacyTable'
 
-// Un-uploaded Stock Movements (ZRA) from product/stock/fapi/movement_listunuploaded.php (built by the backend 30 Nov 2026, "part 5/5"): the read-only list of the movements
-// ZRA has not accepted (m.zrastatus IS NULL), with warehouse_id / product_id / batch / date_from / date_to filters and page / limit. The "Upload TO ZRA" write stays on the
-// classic product/stock/zraallupdatestock.php (zraActions.queries.ts).
-// Answers { items: [{ movement_id, product_id, product_ref, product_label, product_type, warehouse_id, warehouse_ref, warehouse_location, qty (signed), type_mouvement, datem,
-// inventorycode, batch, lotid, eatby, sellby, price, author_id, author_login, author_name, zrastatus }], pagination: { page, limit, total, pages }, totals: { movements, qty }, filters, basis }.
-// Compared on newecuenta on 30 Nov 2026 with the classic page (28 movements): the same 28 ids in the same order, the same signed quantities, type words, lots, inventory codes
-// and warehouse. Differences, for the backend (written in the md):
-//   - the classic table also has "Label of movement" ("Stock correction for product 1010", "Initial stock (copied from ...)") and "Origin" columns; the endpoint carries neither, so
-//     the two columns are not drawn here (they are not invented);
-//   - every classic row prints ZRA Status "Error" while the endpoint's `zrastatus` is null (the list is "zrastatus IS NULL"), so a null status is shown as "Error", as classic does;
-//   - the date filter: `date_from=2026-11-26&date_to=2026-11-26` answers 0 rows although movement 57 is dated 2026-11-26 08:00:29 (the end day looks cut at midnight); the classic
-//     page's own date filter answered 0 rows for every range tried, so it could not be compared and the date filter is not drawn here.
+// Un-uploaded Stock Movements (ZRA) from product/stock/fapi/movement_listunuploaded.php (API #445), with warehouse, batch, date, product-ref, product-label and movement-label
+// filters. The "Upload TO ZRA" write stays on the classic product/stock/zraallupdatestock.php (zraActions.queries.ts).
+// Answers include the classic movement label, nullable origin {type,id,ref}, and display-ready zra_status_label in addition to the signed stock movement fields.
 
 interface FapiUnuploadedMovement {
   movement_id: number
   product_id: number
   product_ref: string
   product_label: string
+  label: string | null
+  origin: { type: string | null; id: number | null; ref: string | null } | null
   warehouse_id: number
   warehouse_ref: string
   qty: number
@@ -27,6 +20,7 @@ interface FapiUnuploadedMovement {
   inventorycode?: string | null
   batch?: string | null
   zrastatus?: string | null
+  zra_status_label: string
 }
 
 export interface FapiUnuploadedMovements {
@@ -55,14 +49,18 @@ export function usDateTime(iso: string | null | undefined): string {
   return `${mo}/${d}/${y} ${String(hour % 12 || 12).padStart(2, '0')}:${mi} ${hour < 12 ? 'AM' : 'PM'}`
 }
 
-const HEADERS = ['REF', 'Date', 'Product ref.', 'Product label', 'Lot/Serial', 'Warehouse', 'Inv./Mov. code', 'Type of movement', 'Qty', 'ZRA Status']
+const HEADERS = ['REF', 'Date', 'Product ref.', 'Product label', 'Lot/Serial', 'Warehouse', 'Inv./Mov. code', 'Label of movement', 'Type of movement', 'Origin', 'Qty', 'ZRA Status']
 
 export function mapUnuploadedMovements(d: FapiUnuploadedMovements, params: Record<string, string> = {}, warehouses: Array<{ value: string; label: string }> = []): LegacyTable {
   const text = (name: string): LegacyFilter => ({ name, kind: 'text', value: params[name] ?? '', options: [] })
   const select: LegacyFilter = { name: 'warehouse_id', kind: 'select', value: params.warehouse_id ?? '', options: [{ value: '', label: 'Select a warehouse' }, ...warehouses] }
+  const originText = (origin: FapiUnuploadedMovement['origin']) => {
+    if (!origin) return ''
+    return [origin.type, origin.ref ?? (origin.id === null ? '' : String(origin.id))].filter(Boolean).join(' ')
+  }
   return {
     headers: HEADERS,
-    filters: [null, null, null, null, text('batch'), select, null, null, null, null],
+    filters: [null, null, text('product_ref'), text('product_label'), text('batch'), select, null, text('label'), null, null, null, null],
     rows: d.items.map((m) => [
       cell(m.movement_id, null, String(m.movement_id)),
       cell(usDateTime(m.datem)),
@@ -71,9 +69,11 @@ export function mapUnuploadedMovements(d: FapiUnuploadedMovements, params: Recor
       cell(m.batch),
       cell(m.warehouse_ref, `/product/stock/card.php?id=${m.warehouse_id}`),
       cell(m.inventorycode),
+      cell(m.label),
       cell(MOVEMENT_TYPES[m.type_mouvement] ?? String(m.type_mouvement)),
+      cell(originText(m.origin)),
       cell(m.qty > 0 ? `+${m.qty}` : String(m.qty)),
-      cell(m.zrastatus || 'Error'),
+      cell(m.zra_status_label || m.zrastatus || 'Error'),
     ]),
     totals: [],
     fields: {},
@@ -98,6 +98,11 @@ export async function loadUnuploadedMovements(p: Record<string, string>): Promis
       limit: Number(p.limit ?? 25),
       warehouse_id: p.warehouse_id ? Number(p.warehouse_id) : undefined,
       batch: p.batch || undefined,
+      date_from: p.date_from || undefined,
+      date_to: p.date_to || undefined,
+      product_ref: p.product_ref || undefined,
+      product_label: p.product_label || undefined,
+      label: p.label || undefined,
     }),
     loadWarehouses(),
   ])

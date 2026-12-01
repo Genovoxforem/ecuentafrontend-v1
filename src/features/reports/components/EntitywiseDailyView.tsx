@@ -3,13 +3,13 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { FileText } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { useEntities } from '../../settings/settings.queries'
 import { fmt, isoDate, num } from '../reportFormat'
 import {
   breakdown,
   ENTITYWISE_TABS,
   groupByCategory,
   useEntitywise,
+  useEntitywiseEntities,
   type Debtors,
   type DailySales,
   type EntitywiseFilters,
@@ -225,7 +225,7 @@ function StockPositionTab({ f }: { f: EntitywiseFilters }) {
   if (q.isError) return <ReportError error={q.error} onRetry={() => q.refetch()} />
   const wh = q.data!.warehouses
   const groups = groupByCategory(q.data!.products)
-  const qty = (p: StockPosition['products'][number], id: string) => num(p.stock[id])
+  const qty = (p: StockPosition['products'][number], id: number) => num(p.stock[String(id)])
   const dash = (n: number) => (n > 0 ? fmt(n) : '-')
   return (
     <Section
@@ -289,7 +289,7 @@ function DailySalesTab({ f }: { f: EntitywiseFilters }) {
       title={`Daily Sales - ${day}`}
       exportRows={() => ({
         headers: ['Code', 'Description', ...d.entities.flatMap((e) => [`${e.label} Qty`, `${e.label} Amount`]), 'Qty (Bags)', 'Sale Value', 'Value of Stock'],
-        rows: groups.flatMap((g) => g.items.map((p) => [p.ref, p.label, ...d.entities.flatMap((e) => [p.sales[e.rowid]?.qty ?? '-', p.sales[e.rowid]?.amount ? fmt(p.sales[e.rowid].amount) : '-']), String(d.entities.reduce((a, e) => a + num(p.sales[e.rowid]?.qty), 0)), fmt(d.entities.reduce((a, e) => a + num(p.sales[e.rowid]?.amount), 0)), fmt(p.stock_value)])),
+        rows: groups.flatMap((g) => g.items.map((p) => [p.ref, p.label, ...d.entities.flatMap((e) => [String(p.sales[e.rowid]?.qty ?? '-'), p.sales[e.rowid]?.amount ? fmt(p.sales[e.rowid].amount) : '-']), String(d.entities.reduce((a, e) => a + num(p.sales[e.rowid]?.qty), 0)), fmt(d.entities.reduce((a, e) => a + num(p.sales[e.rowid]?.amount), 0)), fmt(p.stock_value)])),
       })}
     >
       <Table
@@ -358,8 +358,8 @@ function SaleMonthTab({ f }: { f: EntitywiseFilters }) {
   const d = q.data!
   const groups = groupByCategory(d.products)
   // The classic page prints the entity's opening and closing value of stock as the entity's share of the product's sales times the product's stock value.
-  const share = (p: SaleMonth['products'][number], id: string) => {
-    const a = num(p.by_entity[id]?.amount)
+  const share = (p: SaleMonth['products'][number], id: number) => {
+    const a = num(p.by_entity[String(id)]?.amount)
     return a ? (a / (num(p.total_amount) || 1)) * num(p.stock_value) : 0
   }
   return (
@@ -367,7 +367,7 @@ function SaleMonthTab({ f }: { f: EntitywiseFilters }) {
       title={`Sales In ${d.month_label}`}
       exportRows={() => ({
         headers: ['Codes', 'Description', ...d.entities.flatMap((e) => [`${e.label} Value of Stock`, `${e.label} Qty`, `${e.label} Amount`, `${e.label} Value of Stock`]), 'Qty (Mts)', 'Sale Value', 'Value of Stock'],
-        rows: groups.flatMap((g) => g.items.map((p) => [p.ref, p.label, ...d.entities.flatMap((e) => [fmt(share(p, e.rowid)), p.by_entity[e.rowid]?.qty ?? '-', p.by_entity[e.rowid]?.amount ? fmt(p.by_entity[e.rowid].amount) : '-', fmt(share(p, e.rowid))]), String(p.qty_mts ?? '-'), fmt(p.total_amount), fmt(p.stock_value)])),
+        rows: groups.flatMap((g) => g.items.map((p) => [p.ref, p.label, ...d.entities.flatMap((e) => [fmt(share(p, e.rowid)), String(p.by_entity[e.rowid]?.qty ?? '-'), p.by_entity[e.rowid]?.amount ? fmt(p.by_entity[e.rowid].amount) : '-', fmt(share(p, e.rowid))]), String(p.qty_mts), fmt(p.total_amount), fmt(p.stock_value)])),
       })}
     >
       <Table
@@ -418,7 +418,7 @@ function SaleMonthTab({ f }: { f: EntitywiseFilters }) {
                 const cell = (k: string, c: ReactNode) => <td key={`${e.rowid}${k}`} className={`${td} text-right`}>{c}</td>
                 return [cell('o', v > 0 ? fmt(v) : '-'), cell('q', p.by_entity[e.rowid]?.qty || '-'), cell('a', p.by_entity[e.rowid]?.amount ? fmt(p.by_entity[e.rowid].amount) : '-'), cell('c', v > 0 ? fmt(v) : '-')]
               })}
-              <td className={`${td} text-right font-bold text-text`}>{p.qty_mts !== '' && p.qty_mts !== undefined ? p.qty_mts : '-'}</td>
+              <td className={`${td} text-right font-bold text-text`}>{p.qty_mts}</td>
               <td className={`${td} text-right font-bold text-text`}>{fmt(p.total_amount)}</td>
               <td className={`${td} text-right font-bold text-text`}>{fmt(p.stock_value)}</td>
             </tr>
@@ -433,12 +433,12 @@ function SupplierStockTab({ f }: { f: EntitywiseFilters }) {
   const q = useEntitywise<SupplierStock>('supplier_stock_value', f)
   if (q.isLoading) return <ReportLoading label="Loading…" />
   if (q.isError) return <ReportError error={q.error} onRetry={() => q.refetch()} />
-  const data = q.data!.data ?? []
+  const data = q.data!.items ?? []
   const grand = data.reduce((a, s) => a + num(s.total), 0)
   return (
     <Section
       title="Supplierwise Stock Value"
-      exportRows={() => ({ headers: ['Supplier', 'Category', 'Code', 'Description', 'Qty', 'Unit Price', 'Value'], rows: data.flatMap((s) => s.categories.flatMap((c) => c.products.map((p) => [s.supplier, c.category, p.ref, p.label, p.qty, fmt(p.unit_price), fmt(p.value)]))) })}
+      exportRows={() => ({ headers: ['Supplier', 'Category', 'Code', 'Description', 'Qty', 'Unit Price', 'Value'], rows: data.flatMap((s) => s.categories.flatMap((c) => c.products.map((p) => [s.supplier, c.category, p.ref, p.label, String(p.qty), fmt(p.unit_price), fmt(p.value)]))) })}
     >
       <Table
         head={
@@ -500,14 +500,13 @@ function DebtorsTab({ f }: { f: EntitywiseFilters }) {
   if (q.isLoading) return <ReportLoading label="Loading…" />
   if (q.isError) return <ReportError error={q.error} onRetry={() => q.refetch()} />
   const d = q.data!
-  const badge = (age: string) => {
-    const n = parseInt(age, 10) || 0
-    return n > 90 ? 'bg-danger-bg text-danger-fg' : n > 30 ? 'bg-warning-bg text-warning-fg' : 'bg-success-bg text-success-fg'
+  const badge = (ageDays: number) => {
+    return ageDays > 90 ? 'bg-danger-bg text-danger-fg' : ageDays > 30 ? 'bg-warning-bg text-warning-fg' : 'bg-success-bg text-success-fg'
   }
   return (
     <Section
       title="Customer-Debtors"
-      exportRows={() => ({ headers: ['Customer Name', 'Product', 'Total Sales', 'Amount Received', 'Balance', 'Last Payment', 'Credit Age'], rows: d.debtors.map((r) => [r.customer, r.product, fmt(r.total_sales), fmt(r.received), fmt(r.balance), r.last_payment, r.credit_age]) })}
+      exportRows={() => ({ headers: ['Customer Name', 'Product', 'Total Sales', 'Amount Received', 'Balance', 'Last Payment', 'Credit Age (Days)'], rows: d.debtors.map((r) => [r.customer, r.product, fmt(r.total_sales), fmt(r.received), fmt(r.balance), r.last_payment_date ?? r.last_payment, String(r.credit_age_days)]) })}
     >
       <Table
         head={
@@ -537,9 +536,9 @@ function DebtorsTab({ f }: { f: EntitywiseFilters }) {
             <td className={`${td} text-right`}><Money v={r.total_sales} /></td>
             <td className={`${td} text-right`}><Money v={r.received} /></td>
             <td className={`${td} text-right font-bold text-danger-fg`}><Money v={r.balance} /></td>
-            <td className={td}>{r.last_payment}</td>
+            <td className={td} title={r.last_payment_date ?? undefined}>{r.last_payment}</td>
             <td className={`${td} text-right`}>
-              <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${badge(r.credit_age)}`}>{r.credit_age}</span>
+              <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${badge(r.credit_age_days)}`}>{r.credit_age_days} Days</span>
             </td>
           </tr>
         ))}
@@ -557,15 +556,15 @@ const TAB_VIEW: Record<EntitywiseTab, (p: { f: EntitywiseFilters }) => ReactNode
   customer_debtors: (p) => <DebtorsTab {...p} />,
 }
 
-// "Entitywise Daily Report" of the Reports Center (classic custom/reports/entitywise_daily_report.php): Date Range and Entity with Apply, and the six tabs
-// Sales Summary, Stock Position, Daily Sales, Sale In A Month, Supplierwise Stock Value and Customer-Debtors. It opens on today for all entities, like the
-// classic page. Data: entitywiseDaily.data.ts.
+// Entitywise Daily Report keeps the classic six-tab layout and date/entity filters;
+// all seven reads, including the entity selector, use the key-authenticated FAPI.
+// It opens on today for all entities, like the classic page.
 export function EntitywiseDailyView() {
   const today = isoDate(new Date())
   const [range, setRange] = useState({ start: today, end: today })
   const [entity, setEntity] = useState('0')
   const [tab, setTab] = useState<EntitywiseTab>('sales_summary')
-  const entities = useEntities()
+  const entities = useEntitywiseEntities()
   const f: EntitywiseFilters = { from: range.start, to: range.end, entity }
   return (
     <div className="space-y-4">
@@ -575,16 +574,17 @@ export function EntitywiseDailyView() {
       <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Date Range" buttonLabel="Apply" onApply={(start, end) => setRange({ start, end })}>
         <label className="text-sm font-medium text-text">
           <span className="mb-1 block">Entity</span>
-          <select value={entity} onChange={(e) => setEntity(e.target.value)} className={`${inputCls} min-w-44`} aria-label="Entity">
+          <select value={entity} onChange={(e) => setEntity(e.target.value)} className={`${inputCls} min-w-44`} aria-label="Entity" disabled={entities.isLoading}>
             <option value="0">All Entities</option>
-            {(entities.data ?? []).map((e) => (
-              <option key={e.id} value={String(e.id)}>
+            {(entities.data?.entities ?? []).map((e) => (
+              <option key={e.rowid} value={String(e.rowid)}>
                 {e.label}
               </option>
             ))}
           </select>
         </label>
       </RangeBar>
+      {entities.isError && <ReportError error={entities.error} onRetry={() => entities.refetch()} />}
       <TabBar tabs={ENTITYWISE_TABS} value={tab} onChange={setTab} />
       {TAB_VIEW[tab]({ f })}
     </div>

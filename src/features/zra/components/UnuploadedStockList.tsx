@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { Boxes, Loader2, UploadCloud } from 'lucide-react'
 import { ROUTES } from '../../../routes'
+import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { JsonListPage } from '../../generalLedger/components/JsonListPage'
 import { loadUnuploadedMovements } from '../unuploadedStock.data'
 import { useUploadStockMovements } from '../zraActions.queries'
 
 const idOf = (href: string | null) => new URLSearchParams((href ?? '').split('?')[1] ?? '').get('id') ?? ''
+const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 
-// product/stock/fapi/movement_listunuploaded.php — the real list of stock movements
-// the ZRA gateway has not accepted yet (unuploadedStock.data.ts), with the warehouse and
-// lot filters and paging. Product and warehouse cells open the native pages.
+// product/stock/fapi/movement_listunuploaded.php — stock movements the ZRA gateway has not accepted (unuploadedStock.data.ts), with date, warehouse, lot and text filters.
+// Product and warehouse cells open the native pages.
 //
 // Tick movements and press "Upload TO ZRA": that posts the ticked ids to
 // product/stock/zraallupdatestock.php, which sends them to the live ZRA gateway
@@ -18,8 +19,11 @@ const idOf = (href: string | null) => new URLSearchParams((href ?? '').split('?'
 export function UnuploadedStockList() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [result, setResult] = useState<string | null>(null)
+  const [dateDraft, setDateDraft] = useState({ date_from: '', date_to: '' })
+  const [dates, setDates] = useState({ date_from: '', date_to: '' })
   const upload = useUploadStockMovements()
   const confirm = useConfirm()
+  const invalidDateRange = Boolean(dateDraft.date_from && dateDraft.date_to && dateDraft.date_from > dateDraft.date_to)
 
   const send = async () => {
     setResult(null)
@@ -52,11 +56,47 @@ export function UnuploadedStockList() {
           {upload.error instanceof Error ? upload.error.message : 'The upload failed.'}
         </div>
       )}
+      <Card className="!h-auto">
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (invalidDateRange) return
+            setSelected(new Set())
+            setDates(dateDraft)
+          }}
+        >
+          <label className="text-sm font-medium text-text">
+            <span className="mb-1 block">From</span>
+            <input type="date" value={dateDraft.date_from} onChange={(e) => setDateDraft((current) => ({ ...current, date_from: e.target.value }))} className={inputCls} />
+          </label>
+          <label className="text-sm font-medium text-text">
+            <span className="mb-1 block">To</span>
+            <input type="date" value={dateDraft.date_to} onChange={(e) => setDateDraft((current) => ({ ...current, date_to: e.target.value }))} className={inputCls} />
+          </label>
+          <button type="submit" disabled={invalidDateRange} className="h-9 rounded-md bg-brand px-4 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">Apply dates</button>
+          <button
+            type="button"
+            onClick={() => {
+              const cleared = { date_from: '', date_to: '' }
+              setDateDraft(cleared)
+              setDates(cleared)
+              setSelected(new Set())
+            }}
+            className="h-9 rounded-md border border-border px-4 text-sm text-text hover:bg-surface-hover"
+          >
+            Clear dates
+          </button>
+        </form>
+        {invalidDateRange && <p className="mt-2 text-xs text-danger-fg">The start date is after the end date.</p>}
+      </Card>
       <JsonListPage
         icon={Boxes}
         title="Un-uploaded Stock Movements"
         load={loadUnuploadedMovements}
         queryKey="/product/stock/fapi/movement_listunuploaded.php"
+        key={`${dates.date_from}|${dates.date_to}`}
+        fixedParams={dates}
         emptyText="No un-uploaded stock movements."
         rowSelect={{ selected, onChange: setSelected }}
         toolbar={

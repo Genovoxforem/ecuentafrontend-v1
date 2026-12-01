@@ -5,6 +5,7 @@ import { ROUTES } from '../../routes'
 import { loadAllAccounts } from '../generalLedger/accountList.data'
 import { formatDateTimeAmPm } from '../../utils/format'
 import { usDate } from './reportFormat'
+import { loadTerminalStockReport, terminalStockTable } from './terminalStockReport.data'
 import { EXPENSE_REPORT_STATUS_OPTIONS, mapClassicExpenseItem, type FapiClassicExpenseItem } from '../expenseReports/expenseReportsList.queries'
 import type { ClassicOption } from './receivablesClassic.data'
 import type { ReportPeriod, StatementCell, StatementTable, TableReportPage } from './classicReports.data'
@@ -797,6 +798,10 @@ export async function loadExpenseReports(period: ReportPeriod | null, filters: R
 // The JSON loaders of the Reports Center pages, by report key (see TABLE_REPORTS).
 export const JSON_LOADERS: Record<string, (period: ReportPeriod | null, filters: Record<string, string>) => Promise<TableReportPage>> = {
   'stock-movement': (period) => loadStockMovements(period),
+  'terminal-stock': async (period, filters) => {
+    if (!period) throw new Error('Choose a date range for Terminal Wise Stock.')
+    return terminalStockTable(await loadTerminalStockReport(period, filters))
+  },
   'stock-at-date': (period, filters) => loadStockAtDate(period, filters),
   'warehouse-summary': () => loadWarehouseSummary(),
   popularity: (_period, filters) => loadPopularity(filters),

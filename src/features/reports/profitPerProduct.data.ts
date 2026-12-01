@@ -81,31 +81,37 @@ export function useProfitPerProduct(id: string) {
   })
 }
 
-// ---- Profit per Service (compta/resultat/fapi/profitper_service.php, AN-203, built by the backend 30 Nov 2026) -----------------------------------------------------
-// Same query with fk_product_type = 1; answers { product: { id, ref, label, is_service }, items: [{ customer, socid, invoice_id, invoice_ref, invoice_date, sold, unit_cost,
-// cost_price, selling_price, profit }], totals: { invoices, sold, cost, profit }, currency, basis }. Checked on newecuenta on 30 Nov 2026 for PW-SVC-INST (id 549) against the
-// classic page's own form post: the 24 rows are equal in invoice, order, sold, unit price, selling price and profit. Differences, all on the backend side (written in the md):
-//   - the classic date cell carries the time ("2026-11-10 13:14:20"), the endpoint has the date only;
-//   - the classic cost cell is blank, the endpoint has 0;
-//   - `totals.cost` (164,720) is the classic table's SELLING total (classic prints cost 0.00, selling 164,720.00, profit 164,720.00) and there is no `selling`: the footer takes
-//     the selling total from `selling` when it exists, otherwise from `cost` (the only figure that equals the classic selling total), and leaves the cost total blank.
+// ---- Profit per Service (compta/resultat/fapi/profitper_service.php) -----------------------------------------------------
+// This endpoint includes the classic invoice datetime and separates the cost and selling totals. A null cost price represents a blank
+// classic cost cell, so preserve it as blank rather than displaying 0.00.
 export const PROFIT_PER_SERVICE_HEADERS = ['Vendor ID', 'Service Id', 'Invoice Date', 'Sold', 'Unit price', 'Cost price', 'Selling price', 'Profit($) (selling price - cost price)']
 
-interface FapiProfitServiceItem extends Omit<FapiProfitItem, 'unit_price_avg'> {
+interface FapiProfitServiceItem extends Omit<FapiProfitItem, 'unit_price_avg' | 'invoice_date' | 'cost_price'> {
   unit_cost: number
+  invoice_date?: string | null
+  invoice_datetime?: string | null
+  cost_price: number | string | null
 }
 
 interface FapiProfitPerService {
   items: FapiProfitServiceItem[]
-  totals?: { invoices?: number; sold: number; cost?: number; selling?: number; profit: number }
+  totals?: { invoices: number; sold: number; unit_price_avg: number | string; cost: number | string; selling: number | string; profit: number | string }
 }
 
 export function profitPerServiceTable(a: FapiProfitPerService): ClassicTable {
   const items = a.items ?? []
-  const selling = a.totals?.selling ?? a.totals?.cost ?? 0
   return {
     headers: PROFIT_PER_SERVICE_HEADERS,
-    rows: items.map((i) => [i.customer, i.invoice_ref, i.invoice_date, String(i.sold), formatMoney(i.unit_cost), formatMoney(i.cost_price), formatMoney(i.selling_price), formatMoney(i.profit)]),
+    rows: items.map((i) => [
+      i.customer,
+      i.invoice_ref,
+      i.invoice_datetime ?? i.invoice_date ?? '',
+      String(i.sold),
+      formatMoney(i.unit_cost),
+      i.cost_price == null ? '' : formatMoney(i.cost_price),
+      formatMoney(i.selling_price),
+      formatMoney(i.profit),
+    ]),
     links: items.map((i) => [
       i.socid ? ROUTES.customerDetail.replace(':id', String(i.socid)) : null,
       i.invoice_id ? ROUTES.invoiceDetail.replace(':id', String(i.invoice_id)) : null,
@@ -116,7 +122,9 @@ export function profitPerServiceTable(a: FapiProfitPerService): ClassicTable {
       null,
       null,
     ]),
-    footers: a.totals && items.length > 0 ? [['Total Profit', '', '', String(a.totals.sold), '', '', formatMoney(selling), formatMoney(a.totals.profit)]] : [],
+    footers: a.totals && items.length > 0
+      ? [['Total Profit', '', '', String(a.totals.sold), formatMoney(a.totals.unit_price_avg), formatMoney(a.totals.cost), formatMoney(a.totals.selling), formatMoney(a.totals.profit)]]
+      : [],
   }
 }
 

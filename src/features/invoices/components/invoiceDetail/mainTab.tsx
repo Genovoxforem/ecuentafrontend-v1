@@ -131,9 +131,6 @@ function RecordPaymentModal({ data, onCancel }: { data: SalesInvoiceData; onCanc
   )
 }
 
-// Real contract: POST compta/sales/api/zra.php, action=selectinvoice,
-// facid — read verbatim from the inline ZRAOffcanvas script on the real
-// page (see salesInvoiceTabs.queries.ts).
 // The classic card's "Delete Payment" dialog (confirmDeletePayment / executeDeletePayment): the backend first says what goes with
 // the payment (ledger and bank entries), then the payment is deleted, optionally with its bank entry and ledger entry.
 function DeletePaymentModal({ facid, payment, onClose }: { facid: string; payment: { rowid: string; ref: string }; onClose: () => void }) {
@@ -897,7 +894,10 @@ function ItemTableCard({ data }: { data: SalesInvoiceData }) {
                   )}
                   {l.product_ref && <div className="text-xs text-text-faint">Ref: {l.product_ref}</div>}
                 </td>
-                <td className="px-4 py-2.5 text-text-muted">{l.lot_number || '—'}</td>
+                <td className="px-4 py-2.5 text-text-muted">
+                  {l.lot_number || '—'}
+                  {(l.expiry_date || l.lot_eatby) && <div className="text-xs text-text-faint">Exp: {l.expiry_date || l.lot_eatby}</div>}
+                </td>
                 <td className="px-4 py-2.5 text-text-muted">
                   {Number(l.tva_tx)}%{l.vat_src_code ? ` (${l.vat_src_code})` : ''}
                 </td>

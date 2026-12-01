@@ -4,6 +4,7 @@ import { fapi } from '../../api/axios'
 // Customer groups (pricing groups) on societe/fapi/customer_group.php (fapi only; the old /api/customer/group.php answers 404 on newecuenta).
 //   GET    ?action=list[&search&page&limit]      groups
 //   GET    ?action=get&id=N                      one group + its prices[] + customers_assigned
+//   GET    ?action=assigned&id=N&offset&limit    one page of assigned third parties
 //   GET    ?action=products&id=N[&search&offset&limit]   the Product Price grid
 //   GET    ?action=check_label&label=X[&id=N]    label availability
 //   POST   {action:'create', ...}                create
@@ -64,6 +65,19 @@ export interface GroupProductRow {
   groupPrice: number | null
 }
 
+export interface AssignedThirdPartyRow {
+  name: string
+  roles: string[]
+}
+
+export interface AssignedThirdPartiesPage {
+  rows: AssignedThirdPartyRow[]
+  total: number
+  offset: number
+  limit: number
+  hasMore: boolean
+}
+
 interface RawGroup {
   id: number | string
   label: string | null
@@ -79,6 +93,18 @@ interface ApiEnvelope {
   success: boolean
   error?: string
   message?: string
+}
+
+export interface AssignedThirdPartiesResponse extends ApiEnvelope {
+  group_id?: number | string
+  group_label?: string
+  data?: AssignedThirdPartyRow[]
+  rows?: AssignedThirdPartyRow[]
+  count?: number | string
+  total?: number | string
+  offset?: number | string
+  limit?: number | string
+  hasMore?: boolean
 }
 
 const QUERY_KEY = ['customerGroups', 'list'] as const
@@ -122,6 +148,45 @@ async function fetchCustomerGroupList(): Promise<CustomerGroupListRow[]> {
 export function useCustomerGroupsSummary() {
   const query = useQuery({ queryKey: QUERY_KEY, queryFn: fetchCustomerGroupList, staleTime: 1000 * 30 })
   return { data: { groups: query.data ?? [] }, isError: query.isError, error: query.error, isLoading: query.isLoading }
+}
+
+export const ASSIGNED_THIRD_PARTIES_PAGE_SIZE = 25
+
+export function normalizeAssignedThirdPartiesPage(data: AssignedThirdPartiesResponse): AssignedThirdPartiesPage {
+  if (!data.success) throw new Error(data.error || data.message || 'Could not load assigned third parties.')
+  if (!Array.isArray(data.rows)) throw new Error('The server returned an invalid assigned third parties response.')
+
+  const total = Number(data.total)
+  const offset = Number(data.offset)
+  const limit = Number(data.limit)
+  if (!Number.isInteger(total) || total < 0 || !Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || typeof data.hasMore !== 'boolean') {
+    throw new Error('The server returned invalid assigned third parties paging data.')
+  }
+
+  return { rows: data.rows, total, offset, limit, hasMore: data.hasMore }
+}
+
+export async function fetchGroupAssignedThirdParties(groupId: number, offset: number, limit = ASSIGNED_THIRD_PARTIES_PAGE_SIZE): Promise<AssignedThirdPartiesPage> {
+  if (!Number.isInteger(groupId) || groupId < 1) throw new Error('A valid customer group ID is required.')
+  if (!Number.isInteger(offset) || offset < 0) throw new Error('A valid assigned third parties offset is required.')
+  if (!Number.isInteger(limit) || limit < 1) throw new Error('A valid assigned third parties page size is required.')
+
+  try {
+    const { data } = await fapi.get<AssignedThirdPartiesResponse>(FAPI_ENDPOINT, {
+      params: { action: 'assigned', id: groupId, offset, limit },
+    })
+    return normalizeAssignedThirdPartiesPage(data)
+  } catch (err) {
+    throw apiError(err, 'Could not load assigned third parties.')
+  }
+}
+
+export function useGroupAssignedThirdParties(groupId: number, offset: number) {
+  return useQuery({
+    queryKey: ['customerGroups', 'assigned', groupId, offset, ASSIGNED_THIRD_PARTIES_PAGE_SIZE],
+    queryFn: () => fetchGroupAssignedThirdParties(groupId, offset),
+    enabled: Number.isInteger(groupId) && groupId > 0,
+  })
 }
 
 // The classic Customer Group list prints "Percentage - 10%" (societe/assets/js/customer-groups.js, checked 30 Nov 2026).

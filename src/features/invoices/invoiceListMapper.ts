@@ -72,6 +72,8 @@ export function fapiInvoiceToRow(item: FapiInvoiceRow, lookups: InvoiceListLooku
 
   return {
     id: item.id,
+    invoiceType: item.type,
+    invoiceStatus: item.fk_statut,
     ref: item.ref,
     invoiceNo,
     invoiceDate: item.invoice_date?.slice(0, 10) ?? '',
@@ -92,6 +94,7 @@ export function fapiInvoiceToRow(item: FapiInvoiceRow, lookups: InvoiceListLooku
     statusLabel,
     currency: item.multicurrency_code ?? '',
     zraStatus: item.zra_upload_error === '000' ? 'Succeeded' : 'Error',
+    zraUploadError: item.zra_upload_error,
     zraQrUrl: zra.qrCodeUrl ?? '',
     // Only invoices that still owe money can take a payment.
     canRecordPayment: status === 'Unpaid',

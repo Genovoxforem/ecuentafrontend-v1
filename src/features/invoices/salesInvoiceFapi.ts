@@ -17,6 +17,17 @@ const num = (v: unknown) => Number(v) || 0
 const money = (v: unknown) => num(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 
+const INVOICE_TYPE_LABELS: Record<string, string> = {
+  '0': 'Standard',
+  '2': 'Credit note',
+  '8': 'Debit note',
+  '9': 'Commercial invoice',
+  '10': 'Provisional invoice',
+  '11': 'Final invoice',
+  '12': 'Final credit note',
+  '13': 'Final combined invoice',
+}
+
 function paymentBadgeClass(code: string): string {
   switch (code) {
     case 'paid':
@@ -72,6 +83,7 @@ function mapLine(l: Raw, seq: number): SalesInvoiceLine {
     lot_number: str(l.lot_number),
     lot_eatby: str(l.lot_eatby),
     lot_sellby: str(l.lot_sellby),
+    expiry_date: str(l.expiry_date),
     fk_unit: num(l.fk_unit),
     packing_unit_label: str(l.packing_unit_label),
     packing_factor: num(l.packing_factor),
@@ -116,7 +128,7 @@ export function fapiToSalesInvoice(d: Raw): SalesInvoiceData {
       payment_status: str(d.payment_status),
       payment_status_class: paymentBadgeClass(str(d.payment_status_code)),
       type: str(d.type),
-      type_label: str(d.type_label),
+      type_label: str(d.type_label) || INVOICE_TYPE_LABELS[str(d.type)] || '',
       socid: str(d.socid ?? d.fk_soc),
       date: usDate(d.invoice_date),
       date_due: usDate(d.due_date),

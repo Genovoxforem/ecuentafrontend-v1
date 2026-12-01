@@ -2,23 +2,16 @@ import { useMemo } from 'react'
 import { useInvoicesSummary, type InvoiceRow } from '../invoices/invoices.queries'
 import { useVendorInvoices, type VendorInvoiceRow } from '../vendorInvoices/vendorInvoices.queries'
 import { useSalesOrdersTotal } from '../salesOrders/orderCount.data'
-import { useZraSummary } from '../zra/zra.queries'
 import { useContractsSummary } from '../contracts/contracts.queries'
 import { useCustomersSummary } from '../customers/customers.queries'
 import { useUnreconciledEntriesTotal, type BankAccountRow } from '../banking/banking.queries'
+import { ROUTES } from '../../routes'
 import { homeBanks, QUICK_ACTIONS, type HomeDashboard } from './home.queries'
 import type { DashAttention, DashCountry, DashInvoiceRow, DashKpi, DashPeriodSeries, DashSide } from './mainDashboardParser'
 
-// The dashboard for a user the backend shows no dashboard page to (index.php
-// sends everyone but a super-admin to userdashboard.php or the POS — see
-// fetchLegacyHomeDashboard). Worked out from the same invoice lists the Sales
-// and Purchase Invoices pages read, with the classic page's definitions where
-// the lists carry what they need: today's sales = validated or paid standard
-// invoices dated today, unpaid = validated standard invoices not yet paid,
-// Completed/Started/Draft = paid/validated/draft. The lists have no invoice
-// type column; a credit note is told apart by its negative total. Figures the
-// lists cannot give (quotations, ZRA warnings, low stock, purchase countries)
-// are left out rather than guessed.
+// Dashboard figures are computed from the same invoice and banking FAPI rows
+// used by the React lists. Sales KPIs use standard invoices only (type 0);
+// invoice-status donut counts intentionally include all invoice types.
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const CURRENCY = 'ZMW'
@@ -28,10 +21,14 @@ const localIso = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pa
 interface Movement {
   id: number
   ref: string
+  invoiceType: number | null
   date: string
   party: string
   partyId: number | null
   amount: number
+  zraUploadError: string | null
+  // Keep the API's actual fk_statut separately from the normalized row badge status.
+  dashboardStatus: number
   // Dolibarr fk_statut: 0 draft, 1 validated (not paid / started), 2 paid, 3 abandoned.
   statut: number
   statusLabel: string
@@ -43,10 +40,13 @@ function fromInvoice(r: InvoiceRow): Movement {
   return {
     id: r.id,
     ref: r.ref,
+    invoiceType: r.invoiceType,
     date: r.invoiceDate,
     party: r.thirdParty,
     partyId: r.socid,
     amount: r.amountInclTax,
+    zraUploadError: r.zraUploadError,
+    dashboardStatus: r.invoiceStatus,
     statut: r.rawStatut,
     statusLabel: r.statusLabel || r.status,
     href: `/compta/facture/card.php?facid=${r.id}`,
@@ -60,10 +60,13 @@ function fromVendorInvoice(r: VendorInvoiceRow): Movement | null {
   return {
     id: r.id,
     ref: r.ref,
+    invoiceType: null,
     date: r.invoiceDate ?? '',
     party: r.thirdPartyName ?? '',
     partyId: r.thirdPartyId,
     amount: r.amountTtc,
+    zraUploadError: null,
+    dashboardStatus: r.statusCode,
     statut: r.statusCode,
     statusLabel: VENDOR_STATUS[r.statusCode] ?? '',
     href: `/fourn/facture/card.php?facid=${r.id}`,
@@ -71,8 +74,12 @@ function fromVendorInvoice(r: VendorInvoiceRow): Movement | null {
 }
 
 const sum = (rows: Movement[]) => rows.reduce((total, r) => total + r.amount, 0)
-const isStandard = (r: Movement) => r.amount >= 0
 const isValidated = (r: Movement) => r.statut === 1 || r.statut === 2
+export const isStandardSalesInvoice = (r: { invoiceType: number | null }) => r.invoiceType === 0
+export function isZraSyncWarning(errorCode: string | null): boolean {
+  const code = errorCode?.trim()
+  return Boolean(code && code !== '000')
+}
 
 // Badge number of the classic status badge, for the status colour.
 function badgeCode(r: Movement): number {
@@ -92,7 +99,7 @@ function dailySeries(rows: Movement[], days: number): DashPeriodSeries {
     series.income.push(sum(dayRows))
     series.sales.push(dayRows.length)
     series.orders.push(0)
-    series.customers.push(0)
+    series.customers.push(new Set(dayRows.flatMap((r) => (r.partyId === null ? [] : [r.partyId]))).size)
   }
   return series
 }
@@ -105,16 +112,16 @@ function yearSeries(rows: Movement[], year: number): DashPeriodSeries {
     series.income.push(sum(monthRows))
     series.sales.push(monthRows.length)
     series.orders.push(0)
-    series.customers.push(0)
+    series.customers.push(new Set(monthRows.flatMap((r) => (r.partyId === null ? [] : [r.partyId]))).size)
   })
   return series
 }
 
 function donut(rows: Movement[]): DashSide['donut'] {
   const slices = [
-    { label: 'Completed', count: rows.filter((r) => r.statut === 2).length },
-    { label: 'Started', count: rows.filter((r) => r.statut === 1).length },
-    { label: 'Draft', count: rows.filter((r) => r.statut === 0).length },
+    { label: 'Completed', count: rows.filter((r) => r.dashboardStatus === 2).length },
+    { label: 'Started', count: rows.filter((r) => r.dashboardStatus === 1).length },
+    { label: 'Draft', count: rows.filter((r) => r.dashboardStatus === 0).length },
   ]
   const total = Math.max(1, slices.reduce((t, s) => t + s.count, 0))
   return slices.map((s) => ({ ...s, percent: Math.round((s.count / total) * 100) }))
@@ -165,7 +172,6 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
   const salesOrders = useSalesOrdersTotal()
   const invoices = useInvoicesSummary()
   const vendorInvoices = useVendorInvoices('all')
-  const zra = useZraSummary()
   const contracts = useContractsSummary()
   const customers = useCustomersSummary()
   const unmatched = useUnreconciledEntriesTotal()
@@ -175,11 +181,13 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
     const year = new Date().getFullYear()
     const sales = invoices.data.rows.map(fromInvoice)
     const purchases = vendorInvoices.data.items.map(fromVendorInvoice).filter((r): r is Movement => r !== null)
-    const validatedSales = sales.filter((r) => isStandard(r) && isValidated(r))
-    const validatedPurchases = purchases.filter((r) => isStandard(r) && isValidated(r))
+    const standardSales = sales.filter(isStandardSalesInvoice)
+    const validatedSales = standardSales.filter(isValidated)
+    const validatedPurchases = purchases.filter(isValidated)
     const salesYear = yearSeries(validatedSales, year)
     const purchaseYear = yearSeries(validatedPurchases, year)
-    const unpaid = sales.filter((r) => isStandard(r) && r.statut === 1)
+    const unpaid = standardSales.filter((r) => r.statut === 1)
+    const zraWarnings = standardSales.filter((r) => isZraSyncWarning(r.zraUploadError))
 
     // Sales by country: each validated invoice of the year under its customer's country.
     const countryOf = new Map((customers.data?.customers ?? []).flatMap((c) => (c.id === null ? [] : [[c.id, { name: c.country, code: c.countryCode ?? '' }] as const])))
@@ -196,7 +204,7 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
     const countriesTotal = countries.reduce((t, c) => t + c.amount, 0)
     for (const c of countries) c.percent = countriesTotal > 0 ? Math.round((c.amount / countriesTotal) * 100) : 0
 
-    const zraSigned = zra.data?.details.find((d) => d.category === 'Sales Invoices')?.succeeded
+    const zraSigned = invoices.data.zraSignedStandardInvoices
     const attention: DashAttention[] = []
     if (unpaid.length > 0) {
       attention.push({
@@ -204,6 +212,15 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
         sub: `${CURRENCY} ${sum(unpaid).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} outstanding`,
         count: unpaid.length,
         href: '/compta/facture/list.php?search_status=1',
+        variant: 'warning',
+      })
+    }
+    if (zraWarnings.length > 0) {
+      attention.push({
+        title: `${zraWarnings.length} ZRA sync warnings`,
+        sub: 'Invoices with unsuccessful ZRA response codes',
+        count: zraWarnings.length,
+        href: ROUTES.zraPendingSales,
         variant: 'warning',
       })
     }
@@ -218,7 +235,6 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
     }
 
     return {
-      source: 'computed',
       cashSession: null,
       kpis: {
         todaySales: todayKpi('todaySales', "Today's Sales", validatedSales),
@@ -245,6 +261,12 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
         summary: [
           { label: 'Income', value: salesYear.income.reduce((t, v) => t + v, 0), currency: CURRENCY, trend: null },
           { label: 'Sales', value: salesYear.sales.reduce((t, v) => t + v, 0), currency: '', trend: null },
+          {
+            label: 'Customers',
+            value: new Set(validatedSales.flatMap((r) => (r.date.startsWith(String(year)) && r.partyId !== null ? [r.partyId] : []))).size,
+            currency: '',
+            trend: null,
+          },
         ],
         periods: { week: dailySeries(validatedSales, 7), month: dailySeries(validatedSales, 30), year: salesYear },
         last7: last7(sales),
@@ -258,6 +280,7 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
         summary: [
           { label: 'Expenses', value: purchaseYear.income.reduce((t, v) => t + v, 0), currency: CURRENCY, trend: null },
           { label: 'Purchases', value: purchaseYear.sales.reduce((t, v) => t + v, 0), currency: '', trend: null },
+          { label: 'Vendors', value: vendorInvoices.data.summary.suppliers, currency: '', trend: null },
         ],
         periods: { week: dailySeries(validatedPurchases, 7), month: dailySeries(validatedPurchases, 30), year: purchaseYear },
         last7: last7(purchases),
@@ -269,7 +292,7 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
       attention,
       quickActions: QUICK_ACTIONS,
     }
-  }, [invoices.data, vendorInvoices.data, salesOrders.data, zra.data, contracts.data, customers.data, unmatched.data, accounts])
+  }, [invoices.data, vendorInvoices.data, salesOrders.data, contracts.data, customers.data, unmatched.data, accounts])
 
   return { data, isError: invoices.isError || vendorInvoices.isError, error: invoices.error ?? vendorInvoices.error }
 }

@@ -26,7 +26,9 @@ export function toThirdPartyRow(item: FapiThirdPartyRow): ThirdPartyRow {
   return {
     id: item.id,
     name: item.name || '(unnamed)',
+    partyCode: item.code_fournisseur || item.code_client || '',
     country: item.country || '',
+    currency: item.currency || '',
     outstandingBalance: item.outstanding_balance ?? 0,
     tpin: item.tpin ?? '',
     salesRep: item.sales_rep || '',

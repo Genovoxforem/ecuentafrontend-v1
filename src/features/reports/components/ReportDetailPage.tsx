@@ -32,6 +32,7 @@ import { LoansReportView } from './LoansReportView'
 import { CreditNoteListView, RefundHistoryView } from './RefundReportViews'
 import { TrialBalanceView } from './TrialBalanceView'
 import { TillSalesReportView, TillSessionsReportView } from './TillClassicViews'
+import { TerminalStockReportView } from './TerminalStockReportView'
 import { AccountBalancePage } from '../../generalLedger/components/AccountBalancePage'
 import { ReportingAreaPage } from '../../generalLedger/components/ReportingAreaPage'
 import { hasInlinePage, InlineModulePage } from './InlineModulePages'
@@ -112,6 +113,7 @@ export function ReportDetailPage() {
   if (found.report.real === 'loans-report') return <LoansReportView />
   if (found.report.real === 'till-sales') return <TillSalesReportView />
   if (found.report.real === 'till-sessions') return <TillSessionsReportView />
+  if (found.report.real === 'classic:terminal-stock') return <TerminalStockReportView />
   // the pages read from the classic page (classicReports.data.ts)
   if (found.report.real?.startsWith('classic:')) return <ClassicReportView reportKey={found.report.real.slice('classic:'.length)} />
   // the same data as a page this app already has

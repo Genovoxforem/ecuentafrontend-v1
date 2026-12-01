@@ -5,9 +5,10 @@ import { useTableSelection } from "../hooks/useTableSelection";
 import { STATUS_META } from "../statusMeta";
 import useTableStore from "../stores/tableStore";
 
-// The restaurant floors and their tables from takepos/fapi/tables.php: a table is Occupied while it has an open (unpaid) POS invoice,
-// otherwise Available. Those are the only two states the backend knows, so those are the only two shown (the old Reserved / Billing /
-// Disabled / Maintenance states and the "Edit table statuses" mode had no backend, and saving always failed).
+const TABLE_WIDTH = 124;
+const TABLE_HEIGHT = 112;
+
+// The API's occupied flag controls order resuming; its status label is shown independently.
 function TablesModal({ open, onClose }) {
     const [plan, setPlan] = useState({ floors: [], tables: [] });
     const [floor, setFloor] = useState(null);
@@ -43,9 +44,90 @@ function TablesModal({ open, onClose }) {
 
     const shown = plan.tables.filter((table) => String(table.floor) === String(floor));
     const occupiedCount = shown.filter((table) => table.occupied).length;
+    const hasPositions = shown.length > 0 && shown.every((table) => Number.isFinite(table.leftPosition) && Number.isFinite(table.topPosition));
+    const floorPlanSize = hasPositions
+        ? {
+              width: Math.max(TABLE_WIDTH, ...shown.map((table) => table.leftPosition + TABLE_WIDTH)),
+              height: Math.max(TABLE_HEIGHT, ...shown.map((table) => table.topPosition + TABLE_HEIGHT)),
+          }
+        : null;
 
     const handleSelectTable = async (table) => {
         if (await select(table)) onClose();
+    };
+
+    const renderTable = (table) => {
+        const meta = table.occupied ? STATUS_META.occupied : STATUS_META.available;
+        const statusLabel = table.status || meta.label;
+        const StatusIcon = meta.icon;
+        const isSelected = selectedTable?.id === table.id;
+        const isResuming = resumingId === table.id;
+        const kitchenCounts = [
+            { label: "Ordered", shortLabel: "O", count: table.orderedCount },
+            { label: "Preparing", shortLabel: "P", count: table.preparingCount },
+            { label: "Ready", shortLabel: "R", count: table.readyCount },
+            { label: "Served", shortLabel: "S", count: table.servedCount },
+        ];
+        const hasKitchenCounts = kitchenCounts.some(({ count }) => count !== null);
+        const kitchenSummary = kitchenCounts
+            .map(({ label, count }) => `${label}: ${count ?? "—"}`)
+            .join(", ");
+        const titleParts = [table.label, statusLabel];
+        if (table.invoiceRef) titleParts.push(`open order ${table.invoiceRef}`);
+        if (table.itemCount !== null) titleParts.push(`${table.itemCount} items`);
+        if (hasKitchenCounts) titleParts.push(kitchenSummary);
+
+        return (
+            <button
+                key={table.id}
+                type="button"
+                disabled={!!resumingId}
+                onClick={() => handleSelectTable(table)}
+                title={titleParts.join(" — ")}
+                style={
+                    hasPositions
+                        ? {
+                              position: "absolute",
+                              left: `${table.leftPosition}px`,
+                              top: `${table.topPosition}px`,
+                              width: TABLE_WIDTH,
+                              height: TABLE_HEIGHT,
+                          }
+                        : undefined
+                }
+                className={`relative flex flex-col items-center justify-center gap-1.5 ${
+                    hasPositions ? "" : "aspect-square"
+                } rounded-2xl bg-white dark:bg-slate-800 border-[3px] shadow-md transition-all cursor-pointer hover:-translate-y-1 hover:shadow-xl ${meta.border} ${meta.glow} ${
+                    isSelected ? "ring-2 ring-[#2f6fe4] ring-offset-2 ring-offset-blue-50 dark:ring-offset-slate-900" : ""
+                } ${resumingId && !isResuming ? "opacity-50" : ""}`}
+            >
+                {isResuming ? (
+                    <Loader2 size={16} className="animate-spin text-gray-500 dark:text-slate-400" />
+                ) : isSelected ? (
+                    <span className="w-6 h-6 flex items-center justify-center rounded-full bg-[#2f6fe4] text-white">
+                        <Check size={13} />
+                    </span>
+                ) : StatusIcon ? (
+                    <StatusIcon size={16} className="text-gray-500 dark:text-slate-400" />
+                ) : null}
+                <span className="font-bold uppercase tracking-wide text-xs text-gray-800 dark:text-slate-100">
+                    {table.label}
+                </span>
+                <span className={`text-[8px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full text-white ${meta.badge}`}>
+                    {statusLabel}
+                </span>
+                {table.occupied && table.itemCount !== null && (
+                    <span className="text-[9px] font-semibold text-gray-600 dark:text-slate-300">
+                        {table.itemCount} item{table.itemCount === 1 ? "" : "s"}
+                    </span>
+                )}
+                {table.occupied && hasKitchenCounts && (
+                    <span className="text-[8px] font-medium text-gray-500 dark:text-slate-400">
+                        {kitchenCounts.map(({ shortLabel, count }) => `${shortLabel} ${count ?? "—"}`).join(" · ")}
+                    </span>
+                )}
+            </button>
+        );
     };
 
     return (
@@ -110,44 +192,16 @@ function TablesModal({ open, onClose }) {
                                 </span>
                             </div>
 
-                            <div className="rounded-2xl border border-gray-200 dark:border-slate-700 bg-gradient-to-br from-slate-50 to-blue-50 dark:from-slate-800 dark:to-slate-900 p-4">
-                                <div className="grid grid-cols-7 gap-3">
-                                    {shown.map((table) => {
-                                        const meta = table.occupied ? STATUS_META.occupied : STATUS_META.available;
-                                        const StatusIcon = meta.icon;
-                                        const isSelected = selectedTable?.id === table.id;
-                                        const isResuming = resumingId === table.id;
-
-                                        return (
-                                            <button
-                                                key={table.id}
-                                                type="button"
-                                                disabled={!!resumingId}
-                                                onClick={() => handleSelectTable(table)}
-                                                title={table.occupied && table.invoiceRef ? `${table.label} — open order ${table.invoiceRef}` : table.label}
-                                                className={`relative flex flex-col items-center justify-center gap-1.5 aspect-square rounded-2xl bg-white dark:bg-slate-800 border-[3px] shadow-md transition-all cursor-pointer hover:-translate-y-1 hover:shadow-xl ${meta.border} ${meta.glow} ${
-                                                    isSelected ? "ring-2 ring-[#2f6fe4] ring-offset-2 ring-offset-blue-50 dark:ring-offset-slate-900" : ""
-                                                } ${resumingId && !isResuming ? "opacity-50" : ""}`}
-                                            >
-                                                {isResuming ? (
-                                                    <Loader2 size={16} className="animate-spin text-gray-500 dark:text-slate-400" />
-                                                ) : isSelected ? (
-                                                    <span className="w-6 h-6 flex items-center justify-center rounded-full bg-[#2f6fe4] text-white">
-                                                        <Check size={13} />
-                                                    </span>
-                                                ) : StatusIcon ? (
-                                                    <StatusIcon size={16} className="text-gray-500 dark:text-slate-400" />
-                                                ) : null}
-                                                <span className="font-bold uppercase tracking-wide text-xs text-gray-800 dark:text-slate-100">
-                                                    {table.label}
-                                                </span>
-                                                <span className={`text-[8px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-full text-white ${meta.badge}`}>
-                                                    {meta.label}
-                                                </span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
+                            <div className="overflow-auto rounded-2xl border border-gray-200 dark:border-slate-700 bg-gradient-to-br from-slate-50 to-blue-50 dark:from-slate-800 dark:to-slate-900 p-4">
+                                {hasPositions ? (
+                                    <div className="relative" style={floorPlanSize}>
+                                        {shown.map(renderTable)}
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-7 gap-3">
+                                        {shown.map(renderTable)}
+                                    </div>
+                                )}
                             </div>
                         </>
                     )}

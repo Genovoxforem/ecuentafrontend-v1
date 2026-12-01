@@ -3,7 +3,7 @@ import { useAuth } from '../../features/auth/AuthContext'
 import { useFapiHomeDashboard, withFapiHome, type FapiHomeDashboard } from '../../features/home/home.queries'
 import { useComputedHomeDashboard } from '../../features/home/homeDashboardFallback'
 import { HomeOverview } from '../../features/home/components/HomeOverview'
-import { useBankAccountsFirstPage, type BankAccountRow } from '../../features/banking/banking.queries'
+import { useBankAccountsFirstPage } from '../../features/banking/banking.queries'
 import { NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
 import { LegacySessionExpiredCard } from '../../shared/components/BackendUnavailable'
 
@@ -33,9 +33,9 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
   )
 }
 
-// For a user index.php shows no dashboard to: the same widgets, worked out from the invoice lists.
-function ComputedDashboard({ username, accounts, fapi }: { username: string; accounts: BankAccountRow[] | undefined; fapi: FapiHomeDashboard | undefined }) {
-  const { data, isError, error } = useComputedHomeDashboard(accounts)
+function ComputedDashboard({ username, fapi }: { username: string; fapi: FapiHomeDashboard | undefined }) {
+  const accounts = useBankAccountsFirstPage()
+  const { data, isError, error } = useComputedHomeDashboard(accounts.data)
   if (isError) return <LoadError error={error} onRetry={() => window.location.reload()} />
   if (!data) return <Loading />
   return <HomeOverview username={username} dashboard={withFapiHome(data, fapi)} />
@@ -44,10 +44,6 @@ function ComputedDashboard({ username, accounts, fapi }: { username: string; acc
 export function DashboardModule() {
   const { user } = useAuth()
   const username = user?.login || 'User'
-  // Built from JSON only (API key, no session cookie): the invoice lists and core/fapi/home_dashboard.php. The classic page
-  // index.php?mainmenu=home is no longer read (it answered HTML and needed the legacy session; 26 Nov 2026). What that page alone
-  // showed (quotation tiles, ZRA warnings, low stock, the purchase-country map) waits on home_dashboard.php carrying it.
-  const accounts = useBankAccountsFirstPage()
   const fapi = useFapiHomeDashboard()
-  return <ComputedDashboard username={username} accounts={accounts.data} fapi={fapi.data} />
+  return <ComputedDashboard username={username} fapi={fapi.data} />
 }

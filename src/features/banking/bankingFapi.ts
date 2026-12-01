@@ -55,6 +55,10 @@ export interface FapiBankAccount {
   balance: number
 }
 
+export function sumUnreconciledAccounts(accounts: Pick<FapiBankAccount, 'to_reconcile'>[]): number {
+  return accounts.reduce((total, account) => total + account.to_reconcile, 0)
+}
+
 // 1 = can be reconciled (a count), -2 = cash, -3 = closed; anything else has reconciliation switched off.
 function reconcileOf(a: FapiBankAccount): BankAccountReconcile {
   if (a.reconcilable === 1) return { kind: 'count', count: a.to_reconcile_summary?.count ?? a.to_reconcile, late: a.to_reconcile_summary?.late ?? a.to_reconcile_late ?? 0 }
@@ -230,8 +234,12 @@ export const mapBankAccountCard = (d: FapiBankAccountCard, currency: string): Ba
 })
 export const loadBankAccountCard = async (accountId: number, currency: string) => mapBankAccountCard(await fapiGet<FapiBankAccountCard>('/compta/bank/fapi/account.php', { id: accountId }), currency)
 
-// The count of lines still to reconcile (one account, or all of them): the endpoint's own summary.
+// The all-account entries summary is absent on live FAPI, so read account counts from list.php instead.
 export async function countUnreconciled(accountId?: number): Promise<number> {
+  if (accountId === undefined) {
+    const accounts = await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status: 'opened', limit: 1000 })
+    return sumUnreconciledAccounts(accounts.accounts)
+  }
   const d = await fapiGet<FapiBankEntries>('/compta/bank/fapi/entries.php', { account: accountId || undefined, limit: 1 })
   return d.summary?.to_reconcile ?? 0
 }

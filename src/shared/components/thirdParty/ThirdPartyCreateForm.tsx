@@ -50,14 +50,12 @@ import { createThirdParty, updateThirdParty } from '../../../api/customers'
 import type { CustomerProfile, ThirdPartyExtra } from '../../../features/customers/customerDetail.queries'
 import { useThirdPartyFormOptions, useStatesByCountry } from '../../../features/customers/thirdPartyOptions.queries'
 import { ROUTES } from '../../../routes'
+import { validateTpin } from './thirdPartyFormValidation'
 
 const TITLE_OPTIONS = ['Mr', 'Mrs', 'Ms', 'Miss']
 
-// No TPIN format is documented or enforced anywhere in this codebase or its
-// backend (only presence is checked server-side — see the mutationFn
-// comment below) — this is Zambia's published ZRA TPIN format (10 digits),
-// applied here as a client-side format hint, not a verified backend rule.
-const TPIN_PATTERN = /^\d{10}$/
+// The 10-digit check is a client-side format rule; the backend contract does
+// not currently document an authoritative TPIN format.
 
 // Dolibarr's societe/card.php?type=c|f|p — same "New Third Party" wizard for
 // customers, vendors, and prospects, just with the Prospect/Customer +
@@ -116,7 +114,7 @@ function buildStep1(variant: Variant, formOptions: ReturnType<typeof useThirdPar
       section: 'Identity',
       digitsOnly: true,
       maxLength: 10,
-      validate: (v) => (TPIN_PATTERN.test(v) ? null : 'Must be exactly 10 digits'),
+      validate: (v) => validateTpin(v),
     },
     // Labeled "ID Prof 2" on the real legacy wizard — this is Dolibarr's
     // idprof2 field (confirmed by this form's own create payload, which
@@ -629,21 +627,18 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
   })
   const submitting = createMutation.isPending || updateMutation.isPending
 
+  function validateBasicDetails() {
+    if (!values.name.trim()) return 'First name is required.'
+    // An older record may have no TPIN: only insist on it when creating or when it is being changed.
+    const tpinRequired = !profile || values.tpin !== (initialRef.current.tpin ?? '')
+    return validateTpin(values.tpin, tpinRequired)
+  }
+
   function handleSubmit() {
     setFormError('')
-    if (!values.name.trim()) {
-      setFormError('First name is required.')
-      setStep(0)
-      return
-    }
-    // An older record may have no TPIN: only insist on it when creating or when it is being changed.
-    if (!values.tpin.trim() && (!profile || values.tpin !== (initialRef.current.tpin ?? ''))) {
-      setFormError('Tpin is required.')
-      setStep(0)
-      return
-    }
-    if (values.tpin.trim() && !TPIN_PATTERN.test(values.tpin.trim())) {
-      setFormError('Tpin must be exactly 10 digits.')
+    const basicDetailsError = validateBasicDetails()
+    if (basicDetailsError) {
+      setFormError(basicDetailsError)
       setStep(0)
       return
     }
@@ -664,6 +659,18 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
     }
     if (profile) updateMutation.mutate()
     else createMutation.mutate()
+  }
+
+  function handleNextStep() {
+    setFormError('')
+    if (step === 0) {
+      const basicDetailsError = validateBasicDetails()
+      if (basicDetailsError) {
+        setFormError(basicDetailsError)
+        return
+      }
+    }
+    setStep((current) => current + 1)
   }
 
   const isLastStep = step === steps.length - 1
@@ -733,7 +740,7 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
           {!isLastStep && (
             <button
               type="button"
-              onClick={() => setStep((s) => s + 1)}
+              onClick={handleNextStep}
               className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-text hover:bg-surface-hover transition-colors"
             >
               Next <ChevronRight size={14} />

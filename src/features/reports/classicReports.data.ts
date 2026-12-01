@@ -4,13 +4,13 @@ import { cellText, periodValue, readClassicTable, readOptions, tableOf, type Cla
 import { JSON_LOADERS, STATEMENT_LOADERS } from './jsonReports.data'
 import { usDate } from './reportFormat'
 
-// Reports Center pages that have no JSON API and are read from the classic page itself with the classic session, the way the Receivables and Payables
-// reports are. Read on newecuenta on 11 Nov 2026 (GET; the period boxes of the classic page, by page):
+// Definitions for Reports Center table reports. Classic-only pages use the classic session; FAPI-backed entries use their JSON loader.
+// Read on newecuenta on 11 Nov 2026 (GET; the period boxes of the classic page, by page):
 //   product/inventorysummary.php             table#inventoryMovementTable   newdatepicker=MM/DD/YYYY-MM/DD/YYYY
 //   (Best Selling Products now reads compta/resultat/fapi/best_product.php, see jsonReports.data.ts)
 //   (Best selling services now reads compta/resultat/fapi/best_service.php, see jsonReports.data.ts)
 //   compta/stats/cabyprodserv.php  table#example      modecompta=CREANCES-DETTES, no filter (Invoiced By Internal User and Invoiced By Third Parties now read compta/stats/fapi/cabyuser.php and turnovertprepo.php)
-//   takeposnew/stock_movement_report.php     table.smr-table                daterange=MM/DD/YYYY - MM/DD/YYYY, product_scope
+//   takeposnew/fapi/stock_movement_report.php (API #447, see terminalStockReport.data.ts)
 //   product/stock/warehousesummaryreport.php table#example                  newdatepicker=MM/DD/YYYY - MM/DD/YYYY
 //   product/stock/stockatdate.php            table#example                  newdatepicker=MM/DD/YYYY (one day), productid, search_fk_warehouse, action=filter
 //   expensereport/expensereport.php          table#example                  newdatepicker, expence_name, search_user, search_status
@@ -72,13 +72,18 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
   'turnover-products': { key: 'turnover-products', path: '/compta/stats/fapi/cabyprodserv.php', source: 'json', table: '', title: 'By product and service', heading: 'Turnover invoiced, by product and service', period: 'none', initial: 'page' },
   'terminal-stock': {
     key: 'terminal-stock',
-    path: '/takeposnew/stock_movement_report.php',
-    table: '.smr-table',
+    path: '/takeposnew/fapi/stock_movement_report.php',
+    table: '',
     title: 'Terminal Wise Stock',
     heading: 'POS stock movement',
     period: 'daterange',
     initial: 'week',
-    filters: [{ name: 'product_scope', label: 'Product scope', blank: '', skip: [''] }],
+    source: 'json',
+    filters: [
+      { name: 'warehouse', label: 'Warehouses', blank: 'All Warehouses', skip: ['', '-1'] },
+      { name: 'terminal', label: 'Terminals', blank: 'All Terminals', skip: ['', '-1'] },
+      { name: 'product_scope', label: 'Product scope', blank: 'All', skip: [''] },
+    ],
   },
   // Warehouse Summary reads product/stock/fapi/warehouses.php + warehouse.php?id= (jsonReports.data.ts); the classic page warehousesummaryreport.php is no longer read
   'warehouse-summary': { key: 'warehouse-summary', path: '/product/stock/fapi/warehouses.php', table: '', title: 'Warehouse Summary', heading: 'List of warehouses', period: 'none', initial: 'page', source: 'json' },

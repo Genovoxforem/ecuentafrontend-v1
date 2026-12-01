@@ -17,9 +17,7 @@ import {
 //
 // 1. "Loan Type" (categories/loans.php) is the generic Dolibarr categories
 //    system also used for Users Tags and Agenda Categories — type id 23
-//    (Categorie::TYPE_LOANS, from categories/class/categorie.class.php's
-//    MAP_CODE_TO_ID array); categories/tag-sidebarlist-ajax.php works for
-//    any type_id, with no loans-specific branching.
+//    (Categorie::TYPE_LOANS). It is loaded from categories/fapi/list.php.
 // 2. "Loan Customer" (loans_customer_list.php) tries to load its table via
 //    societe/customer_ajax_list.php?type=c, which is absent from disk on
 //    this backend (only under the dead societe_old/ tree), so the classic
@@ -40,21 +38,50 @@ export interface LoanTypeRow {
   color: string
   createdAt: string
 }
-interface RawLoanTypeListResponse {
-  recordsTotal: string
-  recordsFiltered: string
-  data: Array<{ rowid: string; nom: string; code_client: string | null; phone: string | null }>
+
+interface FapiLoanTag {
+  id: number
+  label: string
+  color?: string | null
+  date_creation?: string | number | null
+  date_modification?: string | number | null
+  children?: FapiLoanTag[]
 }
+
+function categoryDate(value: string | number | null | undefined): string {
+  if (typeof value === 'number') {
+    if (value <= 0) return ''
+    const date = new Date(value < 1e12 ? value * 1000 : value)
+    return Number.isNaN(date.getTime()) ? '' : date.toISOString()
+  }
+  const date = value?.match(/^(\d{4}-\d{2}-\d{2})/)
+  if (date) return date[1]
+  return value ?? ''
+}
+
+export function mapLoanTagTree(tree: FapiLoanTag[]): LoanTypeRow[] {
+  const rows: LoanTypeRow[] = []
+  const visit = (tags: FapiLoanTag[]) => {
+    for (const tag of tags) {
+      rows.push({
+        id: tag.id,
+        name: tag.label,
+        color: tag.color ?? '',
+        createdAt: categoryDate(tag.date_creation),
+      })
+      visit(tag.children ?? [])
+    }
+  }
+  visit(tree)
+  return rows.sort((a, b) => a.name.localeCompare(b.name))
+}
+
 export function useLoanTypesList() {
   return useQuery({
     queryKey: ['loans', 'types', 'list'],
     queryFn: async (): Promise<LoanTypeRow[]> => {
-      const res = await fetch('/categories/tag-sidebarlist-ajax.php?draw=1&start=0&type_id=23', { credentials: 'same-origin' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const data = await parseLegacyJson<RawLoanTypeListResponse>(res)
-      return data.data
-        .map((r) => ({ id: Number(r.rowid), name: r.nom, color: r.code_client || '', createdAt: r.phone ?? '' }))
-        .sort((a, b) => a.name.localeCompare(b.name))
+      const data = await fapiGet<{ tree: FapiLoanTag[] }>('/categories/fapi/list.php', { type: 'loans' })
+      return mapLoanTagTree(data.tree)
     },
     staleTime: 1000 * 30,
   })

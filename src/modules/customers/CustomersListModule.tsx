@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useCustomersSummary } from '../../features/customers/customers.queries'
 import { CustomersList } from '../../features/customers/components/CustomersList'
 import { isBackendUnavailable, isLegacySessionExpired, LegacySessionExpiredCard } from '../../shared/components/BackendUnavailable'
@@ -5,7 +6,8 @@ import { NoDataToast } from '../../shared/components/NoDataToast'
 import { useAuth } from '../../features/auth/AuthContext'
 
 export function CustomersListModule() {
-  const { data: summary, isError, error } = useCustomersSummary()
+  const [countryFilter, setCountryFilter] = useState<'default' | 'other' | null>(null)
+  const { data: summary, isError, error } = useCustomersSummary(countryFilter ?? undefined)
   const { logout } = useAuth()
 
   // societe/api/list.php's own session cookie is stale/missing (see
@@ -30,6 +32,8 @@ export function CustomersListModule() {
         summary={summary}
         isLoading={!summary && (!isError || dataUnavailable)}
         statusMessage={statusMessage}
+        countryFilter={countryFilter}
+        onCountryFilterChange={(filter) => setCountryFilter((current) => current === filter ? null : filter)}
       />
     </>
   )

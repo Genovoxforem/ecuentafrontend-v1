@@ -11,6 +11,7 @@ export interface InvoiceRow {
   ref: string
   ref_client: string
   type: number
+  type_label?: string | null
   fk_soc: number
   third_party_name: string
   third_party_alias: string
@@ -29,6 +30,10 @@ export interface InvoiceRow {
   total_ht: number
   total_vat: number
   total_ttc: number
+  received?: number | null
+  pending?: number | null
+  payment_mode?: { id: number; code: string; label: string } | null
+  payment_terms?: { id: number; code: string; label: string } | null
   localtax1: number
   localtax2: number
   fk_statut: number
@@ -78,6 +83,7 @@ export interface InvoiceLine {
   info_bits: number
   fk_parent_line: number
   special_code: number
+  expiry_date?: string | null
   multicurrency_code: string | null
   multicurrency_subprice: number
 }
@@ -208,6 +214,10 @@ export interface InvoiceListParams {
   direction?: 'asc' | 'desc'
   date_from?: string
   date_to?: string
+  payment_mode?: number
+  zra_status?: string
+  currency?: string
+  userid?: number
   // 2 = credit notes only, 'all' = invoices AND credit notes in one list (since 11 Nov 2026); the default scope is the invoices
   type?: number | 'all'
 }

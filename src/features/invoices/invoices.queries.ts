@@ -8,6 +8,8 @@ import { fapiInvoiceToRow, type InvoiceListLookups } from './invoiceListMapper'
 
 export interface InvoiceRow {
   id: number
+  invoiceType: number
+  invoiceStatus: number
   ref: string
   invoiceNo: string
   invoiceDate: string
@@ -35,6 +37,7 @@ export interface InvoiceRow {
   statusLabel: string
   currency: string
   zraStatus: string
+  zraUploadError: string | null
   // ZRA verification link behind the QR icon (only on uploaded invoices).
   zraQrUrl: string
   canRecordPayment: boolean
@@ -48,6 +51,7 @@ export interface InvoiceRow {
 export interface InvoicesSummary {
   clients: number
   invoices: number
+  zraSignedStandardInvoices: number
   paidAmount: number
   unpaidAmount: number
   rows: InvoiceRow[]
@@ -96,10 +100,15 @@ export async function fetchInvoicesSummary(signal?: AbortSignal): Promise<Invoic
   return {
     clients: new Set(rows.map((r) => r.socid ?? r.thirdParty).filter(Boolean)).size,
     invoices: rows.length,
+    zraSignedStandardInvoices: countZraSignedStandardInvoices(everyInvoice),
     paidAmount: sum('Paid'),
     unpaidAmount: sum('Unpaid'),
     rows,
   }
+}
+
+export function countZraSignedStandardInvoices(items: Pick<FapiInvoiceRow, 'type' | 'zra_upload_error'>[]): number {
+  return items.filter((item) => item.type === 0 && item.zra_upload_error === '000').length
 }
 
 export interface InvoiceCardTotals {
@@ -161,13 +170,14 @@ export function useInvoiceListLookups() {
   return useQuery({ queryKey: ['invoices', 'list-lookups'], queryFn: ({ signal }) => fetchListLookups(signal), staleTime: 1000 * 60 * 10 })
 }
 
-export function useInvoicesPage(p: InvoicePageParams) {
+export function useInvoicesPage(p: InvoicePageParams, enabled = true) {
   const lookups = useInvoiceListLookups().data
   const query = useQuery({
     queryKey: ['invoices', 'page', p],
     queryFn: ({ signal }) => fetchInvoices({ ...serverParams(p), page: p.page, limit: p.perPage }, signal),
     placeholderData: keepPreviousData,
     staleTime: 1000 * 30,
+    enabled,
   })
   const rows = useMemo(() => (query.data ? query.data.items.map((item) => fapiInvoiceToRow(item, lookups ?? { paymentModes: new Map(), users: new Map() })) : []), [query.data, lookups])
   return { ...query, page: query.data ? ({ rows, total: query.data.pagination.total, pages: query.data.pagination.pages } satisfies InvoicePage) : undefined }
@@ -184,8 +194,8 @@ export function useInvoiceClientCount() {
   return useQuery({ queryKey: ['invoices', 'client-count'], queryFn: async () => (await fetchInvoiceSummary()).total_customers, staleTime: 1000 * 60, retry: false })
 }
 
-export function useInvoicesSummary() {
-  return useQuery({ queryKey: ['invoices', 'summary'], queryFn: ({ signal }) => fetchInvoicesSummary(signal), staleTime: 1000 * 60 })
+export function useInvoicesSummary(enabled = true) {
+  return useQuery({ queryKey: ['invoices', 'summary'], queryFn: ({ signal }) => fetchInvoicesSummary(signal), staleTime: 1000 * 60, enabled })
 }
 
 // POST /api/invoices/mark_paid.php. Marks a validated, unpaid invoice as

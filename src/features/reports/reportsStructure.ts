@@ -256,7 +256,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
       { slug: 'stock-at-date', label: 'Stock at date', phpPath: 'product/stock/stockatdate.php', real: 'classic:stock-at-date' },
       { slug: 'stocks-by-lot-serial', label: 'Stocks by lot/serial', phpPath: 'custom/reports/batchwisestock.php', real: 'classic:batchwise-stock' },
       { slug: 'non-movement-stock', label: 'Non Movement Stock', phpPath: 'product/productnonmovement.php', real: 'classic:non-movement-stock' },
-      // In the classic Reports Center (reportsindex.php) and missing here until now; it reads the POS terminals' stock, no API for it is documented
+      // In the classic Reports Center (reportsindex.php); now reads takeposnew/fapi/stock_movement_report.php (API #447).
       { slug: 'terminal-wise-stock', label: 'Terminal Wise Stock', phpPath: 'takeposnew/stock_movement_report.php', real: 'classic:terminal-stock' },
     ],
   },

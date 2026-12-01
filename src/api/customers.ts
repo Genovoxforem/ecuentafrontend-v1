@@ -42,6 +42,8 @@ export interface ThirdPartyRow {
   sales_rep: string
   sales_rep_id: number | null
   outstanding_balance: number
+  outstanding_currency?: string | null
+  outstanding_other_currencies?: unknown[] | null
   price_level: number
   parent_id: number
   parent_name: string | null
@@ -147,6 +149,7 @@ export interface ListParams {
   date_from?: string
   date_to?: string
   country?: string
+  countryfilter?: 'default' | 'other'
   status?: number
   zrastatus?: string
 }
