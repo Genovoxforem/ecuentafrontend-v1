@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
-import { parseLegacyJson } from '../../shared/legacyHtmlFetch'
-import { fetchContract, fetchContractStats, fetchContracts, type ContractListItem } from '../../api/contracts'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
+import { fetchContractStats, fetchContracts, type ContractListItem } from '../../api/contracts'
 
 export interface ContractRow {
   id: number | null
@@ -162,27 +162,23 @@ export interface NewContractInput {
   validate: boolean
 }
 
-interface ContractCreateResponse {
-  success: boolean
-  message?: string
-  data?: { id: number; ref: string }
+interface ContractCreateResult {
+  id: number
+  ref: string
+  validated?: boolean
+  document_error?: string | null
 }
 
-// contrat/api/contract_handler.php?action=create — real, confirmed by
-// reading that file directly: real Contrat::create()/addline()/validate()
-// calls, real PDF generation (suppressed with @ in that file itself, so a
-// PDF-template crash there — the same TCPDF/logo-path bug confirmed for
-// Quotations — won't surface as a request failure here). Expects classic
-// GETPOST-style form-encoded fields, not a JSON body — the array fields
-// (commercial_signature_id/commercial_suivi_id/commercial_techsup_id) use
-// repeated bracketed keys the way a real <select multiple> form field
-// would submit them. `lines` is a JSON-encoded string in one form field,
-// decoded server-side with json_decode(), not a nested array of fields.
+// contrat/fapi/create.php (key-authenticated, updated 3 Dec 2026, SB-3) takes the body this form sent to the classic contract_handler.php, form-encoded:
+// socid, the contract date parts, ref_customer, ref_supplier, fk_project, notes, the three sales-rep roles as repeated commercial_*_id[] keys,
+// validated=1|0 and "lines" as one JSON string. It creates the contract, its lines and the sales-rep contacts in one transaction (every field error
+// in one 422 before any write), validates it when asked, builds the PDF after the commit (a PDF failure comes back as document_error and keeps the
+// contract) and answers {id, ref, status, lines_saved, line_ids, validated, document, document_error}. The backend compared it on its test clone with the
+// classic handler (same rows, contacts, status and PDF). Not run on newecuenta from this app (it creates a contract).
 export function useCreateContract() {
   return async (input: NewContractInput) => {
     const [year, month, day] = input.contractDate.split('-')
     const body = new URLSearchParams()
-    body.set('action', 'create')
     body.set('socid', input.socid)
     body.set('contract_dateyear', year)
     body.set('contract_datemonth', month)
@@ -222,12 +218,9 @@ export function useCreateContract() {
       ),
     )
 
-    const res = await fetch('/contrat/api/contract_handler.php', { method: 'POST', credentials: 'same-origin', body })
-    if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-    const data: ContractCreateResponse = await res.json()
-    if (!data.success) throw new Error(data.message || 'Failed to create contract')
-
-    return data.data
+    // a refusal (422 with the field errors) comes back from fapiPost as an error with the message
+    const data = await fapiPost<ContractCreateResult>('/contrat/fapi/create.php', body)
+    return data
   }
 }
 
@@ -296,33 +289,64 @@ export function toContractServiceRow(line: RawServiceLine, draftContractIds: Set
   }
 }
 
-// The services API doesn't say whether a line's contract is still a draft, so
-// the contracts' own statuses come from contrat/fapi/get.php. Only contracts
-// with a "not running" line can be drafts, so only those are looked up. The
-// list endpoint would be one call, but it fails on 5.10 (SQL error: unknown
-// column c.total_ht). Only the "Draft" label depends on this: a lookup that
-// fails (older installs have no fapi at all) just leaves those lines "Not running".
-async function fetchDraftContractIds(contractIds: number[]): Promise<Set<number>> {
-  const results = await Promise.allSettled(contractIds.map((id) => fetchContract(id)))
-  const ids = new Set<number>()
-  results.forEach((r, i) => {
-    if (r.status === 'fulfilled' && Number(r.value.statut) === 0) ids.add(contractIds[i])
-  })
-  return ids
+// contrat/fapi/services.php (key-authenticated, updated 3 Dec 2026, SB-2): one row per service line with every Services Details field (line id, contract
+// id / ref / status, "<product ref> - <label>", third party and id, planned / real start and end as YYYY-MM-DD, status code), in the page order with
+// sort=contract_id; compared by the backend with contrat/services_list.php on 9 filter queries. The classic-session contrat/api/services_list_api.php is no
+// longer called. The dates are shown as the classic list prints them (MM/DD/YYYY); a line of a draft contract reads "Draft" (contract_status 0).
+// newecuenta has no contract, so no row has been seen there yet.
+interface FapiServiceLine {
+  line_id?: number
+  id: number
+  contract_id: number
+  contract_ref: string
+  contract_status?: number
+  socid?: number | null
+  third_party_name?: string | null
+  service?: string | null
+  product_ref?: string | null
+  product_label?: string | null
+  date_planned_start?: string | null
+  date_real_start?: string | null
+  date_planned_end?: string | null
+  date_real_end?: string | null
+  statut?: number | string | null
+  status_label?: string | null
+}
+
+const isoToUs = (v: string | null | undefined) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v ?? '')
+  return m ? `${m[2]}/${m[3]}/${m[1]}` : (v ?? '')
+}
+
+export function mapFapiServiceLine(r: FapiServiceLine): RawServiceLine {
+  return {
+    lineId: Number(r.line_id ?? r.id),
+    contractId: Number(r.contract_id),
+    contractRef: r.contract_ref ?? '',
+    service: r.service ?? [r.product_ref, r.product_label].filter(Boolean).join(' - '),
+    thirdParty: r.third_party_name ?? '',
+    thirdPartyId: Number(r.socid) || 0,
+    plannedStart: isoToUs(r.date_planned_start),
+    realStart: isoToUs(r.date_real_start),
+    plannedEnd: isoToUs(r.date_planned_end),
+    realEnd: isoToUs(r.date_real_end),
+    statut: Number(r.statut) || 0,
+    statusLabel: r.status_label ?? '',
+  }
 }
 
 export function useContractServices() {
   return useQuery({
     queryKey: ['contracts', 'services'],
     queryFn: async (): Promise<ContractServiceRow[]> => {
-      const res = await fetch('/contrat/api/services_list_api.php?action=list', { credentials: 'same-origin' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const json = await parseLegacyJson<{ success: boolean; message?: string; data?: { services?: RawServiceLine[] } }>(res)
-      if (!json.success) throw new Error(json.message || 'Could not load the services.')
-      // Same order as the legacy table: by contract, then by line.
-      const lines = [...(json.data?.services ?? [])].sort((a, b) => a.contractRef.localeCompare(b.contractRef) || a.lineId - b.lineId)
-      const draftIds = await fetchDraftContractIds([...new Set(lines.filter((l) => l.statut === 0).map((l) => l.contractId))])
-      return lines.map((line) => toContractServiceRow(line, draftIds))
+      const items: FapiServiceLine[] = []
+      for (let page = 1, pages = 1; page <= pages && page <= 20; page++) {
+        const d = await fapiGet<{ items: FapiServiceLine[]; pagination?: { pages?: number } }>('/contrat/fapi/services.php', { sort: 'contract_id', page, limit: 500 })
+        items.push(...d.items)
+        pages = Number(d.pagination?.pages ?? 1) || 1
+      }
+      const draftIds = new Set(items.filter((r) => Number(r.contract_status) === 0).map((r) => Number(r.contract_id)))
+      return items.map((r) => toContractServiceRow(mapFapiServiceLine(r), draftIds))
     },
     staleTime: 1000 * 30,
   })

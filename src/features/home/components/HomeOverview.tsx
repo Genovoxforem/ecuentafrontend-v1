@@ -37,7 +37,7 @@ import { resolveBackendAsset } from '../../../api/backends'
 import { GlassCard, CardHeader, type StatTone } from './DashboardCards'
 import { WorldMapDecoration } from './WorldMapDecoration'
 import type { HomeDashboard } from '../home.queries'
-import type { DashInvoiceRow, DashKpi, DashPeriod, DashSide, DashTrend } from '../mainDashboardParser'
+import type { DashInvoiceRow, DashKpi, DashPeriod, DashSide, DashTrend } from '../homeDashboard.data'
 
 // The home dashboard — the classic home page's widgets (mainDashboard/index.php),
 // in the same order: today's KPI cards, then the Sales/Purchase tab driving the

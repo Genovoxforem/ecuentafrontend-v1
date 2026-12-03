@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { ActionGroupCard, Card } from '../../../shared/components/dashboard/DashboardKit'
+import { HrmAreaBoxes } from './HrmAreaBoxes'
 
 const REPORTS = ['List of expense reports', 'Expenses by Category', 'Expenses by Employee', 'Refund History', "Event's History"]
 
@@ -47,6 +48,8 @@ export function HrmArea() {
       </div>
 
       {tab === 'area' ? (
+        <>
+        <HrmAreaBoxes />
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <ActionGroupCard
             icon={Users}
@@ -68,7 +71,7 @@ export function HrmArea() {
               { icon: CalendarPlus, label: 'Leave request', path: ROUTES.leaveRequest },
               { icon: CalendarDays, label: 'List Leave', path: ROUTES.leaveList },
               { icon: Receipt, label: 'New Expense reports' },
-              { icon: Receipt, label: 'List Expense reports' },
+              { icon: Receipt, label: 'List Expense reports', path: ROUTES.expenseReportsList },
               { icon: FileText, label: 'Monthly statement', path: ROUTES.hrmMonthlyStatement },
             ]}
           />
@@ -93,6 +96,7 @@ export function HrmArea() {
             ]}
           />
         </div>
+        </>
       ) : (
         <Card>
           <h3 className="text-sm font-semibold text-text! mb-3">Reports</h3>

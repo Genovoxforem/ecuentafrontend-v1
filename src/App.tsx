@@ -20,6 +20,7 @@ import { customersRoutes } from './app/routes/customersRoutes'
 import { expensesRoutes } from './app/routes/expensesRoutes'
 import { fixedAssetRoutes } from './app/routes/fixedAssetRoutes'
 import { installmentRoutes } from './app/routes/installmentRoutes'
+import { leadsRoutes } from './app/routes/leadsRoutes'
 import { hotelRoutes } from './app/routes/hotelRoutes'
 import { invoicesRoutes } from './app/routes/invoicesRoutes'
 import { ledgerRoutes } from './app/routes/ledgerRoutes'
@@ -368,6 +369,7 @@ function App() {
                         {fixedAssetRoutes()}
                         {hotelRoutes()}
                         {installmentRoutes()}
+                        {leadsRoutes()}
                         {invoicesRoutes()}
                         {ledgerRoutes()}
                         {loansRoutes()}

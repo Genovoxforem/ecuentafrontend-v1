@@ -48,7 +48,7 @@ export function InstallmentDashboardPage({ icon }: { icon: ComponentType<{ size?
 
   return (
     <div className="space-y-4">
-      <InstallmentHeading icon={icon} title="Installment dashboard">
+      <InstallmentHeading icon={icon} title="Layby dashboard">
         Collections, outstanding balances and what falls due next.
       </InstallmentHeading>
       <InstallmentSubNav active="dashboard" />
@@ -94,12 +94,12 @@ export function InstallmentDashboardPage({ icon }: { icon: ComponentType<{ size?
         </div>
       </Card>
 
-      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the installment dashboard" />
+      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the layby dashboard" />
 
       {d && (
         <div className={`space-y-4 ${q.isPlaceholderData ? 'opacity-60' : ''}`}>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
-            <AssetKpi label="Installment plans" value={int(d.kpi.plans)} />
+            <AssetKpi label="Layby plans" value={int(d.kpi.plans)} />
             <AssetKpi label="Total installment amount" value={<Cur value={d.kpi.total} currency={d.currency} />} />
             <AssetKpi label="Total collected" value={<Cur value={d.kpi.collected} currency={d.currency} />} tone="ok" />
             <AssetKpi label="Total outstanding" value={<Cur value={d.kpi.outstanding} currency={d.currency} />} tone={d.kpi.outstanding ? 'warn' : 'ok'} />

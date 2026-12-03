@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { getBackendUrl, isCrossOriginDeployment } from './backends'
+import { waitForLegacySession } from '../features/auth/legacySession'
 
 const TOKEN_STORAGE_KEY = 'ecuenta_token'
 
@@ -62,6 +63,12 @@ fapi.interceptors.request.use((config) => {
 })
 
 // Configure default axios for direct calls across the app
+// Classic session-only calls (DataTables *_ajax.php, classic pages) wait for the classic login started at sign-in; /api/ and fapi calls never wait.
+axios.interceptors.request.use(async (config) => {
+  const path = config.url ?? ''
+  if (!path.startsWith('/api/') && !path.includes('/fapi/')) await waitForLegacySession()
+  return config
+})
 axios.interceptors.request.use((config) => {
   const isCrossOrigin = isCrossOriginDeployment()
   if (isCrossOrigin && config.url && config.url.startsWith('/') && !/^https?:\/\//i.test(config.url)) {

@@ -5,8 +5,8 @@ import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { Field, inputClasses } from '../../../shared/components/forms/FormField'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
-import { useStatesByCountry } from '../../customers/thirdPartyOptions.queries'
-import { EMPTY_NEW_MEMBER, useCreateMember, useNewMemberOptions, type NewMemberInput, type Option } from '../memberForms.data'
+import { EMPTY_NEW_MEMBER, useCreateMember, useMemberStates, useNewMemberOptions, type NewMemberInput, type Option } from '../memberForms.data'
+import { MembersModuleOffNote } from './MembersModuleOffNote'
 
 // The classic selects start on an empty entry: one is added when the backend list does not carry it.
 function Choice({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: Option[] }) {
@@ -21,18 +21,6 @@ function Choice({ value, onChange, options }: { value: string; onChange: (v: str
     </select>
   )
 }
-
-const SOCIAL: Array<{ key: keyof NewMemberInput; label: string }> = [
-  { key: 'member_facebook', label: 'Facebook' },
-  { key: 'member_skype', label: 'Skype' },
-  { key: 'member_twitter', label: 'Twitter' },
-  { key: 'member_linkedin', label: 'LinkedIn' },
-  { key: 'member_instagram', label: 'Instagram' },
-  { key: 'member_snapchat', label: 'Snapchat' },
-  { key: 'member_googleplus', label: 'GooglePlus' },
-  { key: 'member_youtube', label: 'Youtube' },
-  { key: 'member_whatsapp', label: 'Whatsapp' },
-]
 
 const STEPS = ['Setup basic details', 'Add professional info'] as const
 
@@ -67,9 +55,10 @@ function Section({ children }: { children: React.ReactNode }) {
   )
 }
 
-// adherents/card.php?action=create — the classic "New member" wizard: step 1 "Setup basic details", step 2 "Add professional info" (the social
-// media accounts), then Create member / Cancel. Its option lists (member types, nature, title, gender, countries, tags) are read from the classic
-// form; the backend refuses a missing type, nature, last name or first name, and the same four are checked here before it is asked.
+// The classic "New member" wizard (adherents/card.php?action=create): step 1 "Setup basic details", step 2 "Add professional info" (the social
+// media accounts), then Create member / Cancel. Every option list comes from adherents/fapi/form_options.php and the save is
+// adherents/fapi/create.php (M-2); the backend refuses a missing type, nature, last name or first name (422 per field), and the same four are
+// checked here before it is asked. The Login field is shown only when the setup requires a login, as on the classic form.
 export function NewMemberPage() {
   const navigate = useNavigate()
   const { data: options, isLoading, isError, error, refetch } = useNewMemberOptions()
@@ -77,17 +66,18 @@ export function NewMemberPage() {
   const [form, setForm] = useState<NewMemberInput | null>(null)
   const [step, setStep] = useState(1)
   const [problems, setProblems] = useState<string[]>([])
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<string | null>(null)
   const current = form ?? (options ? { ...EMPTY_NEW_MEMBER, country_id: options.defaultCountry, public: options.isPublicDefault || '1' } : null)
-  const apiStates = useStatesByCountry(options && current && current.country_id !== options.defaultCountry && current.country_id !== '0' ? current.country_id : undefined)
+  const otherStates = useMemberStates(options && current && current.country_id !== options.defaultCountry && current.country_id !== '0' ? current.country_id : undefined)
 
   if (isLoading) return <LegacyLoadingCard label="Loading the new member form…" />
   if (isError || !options || !current) return <LegacyErrorCard title="Couldn't load the new member form" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
 
   const set = <K extends keyof NewMemberInput>(k: K, v: NewMemberInput[K]) => setForm({ ...current, [k]: v })
-  const states: Option[] = current.country_id === options.defaultCountry ? options.defaultStates : [{ value: '0', label: 'Select a state / province' }, ...(apiStates.data ?? [])]
-  const text = (k: keyof NewMemberInput, extra?: { type?: string }) => (
-    <input className={inputClasses} type={extra?.type ?? 'text'} value={current[k] as string} onChange={(e) => set(k, e.target.value as never)} />
+  const states: Option[] = current.country_id === options.defaultCountry ? options.defaultStates : (otherStates.data ?? [{ value: '0', label: 'Select a state / province' }])
+  type TextKey = Exclude<keyof NewMemberInput, 'memcats' | 'social'>
+  const text = (k: TextKey, extra?: { type?: string }) => (
+    <input className={inputClasses} type={extra?.type ?? 'text'} value={current[k]} onChange={(e) => set(k, e.target.value)} />
   )
 
   const missing = (): string[] => {
@@ -96,11 +86,13 @@ export function NewMemberPage() {
     if (!current.morphy) list.push("Field 'Nature of member' is required")
     if (!current.lastname.trim()) list.push("Field 'Last name' is required")
     if (!current.firstname.trim()) list.push("Field 'First name' is required")
+    if (options.loginRequired && !current.login.trim()) list.push("Field 'Login' is required")
+    if (options.emailRequired && !current.member_email.trim()) list.push("Field 'EMail' is required")
     return list
   }
 
   const submit = () => {
-    setDone(false)
+    setDone(null)
     const list = missing()
     setProblems(list)
     if (list.length > 0) {
@@ -108,10 +100,10 @@ export function NewMemberPage() {
       return
     }
     create.mutate(current, {
-      onSuccess: () => {
+      onSuccess: (d) => {
         setForm(null)
         setStep(1)
-        setDone(true)
+        setDone(d?.ref ? String(d.ref) : '')
       },
     })
   }
@@ -129,9 +121,10 @@ export function NewMemberPage() {
     >
       <Stepper step={step} />
 
-      {done && (
+      <MembersModuleOffNote off={!options.moduleEnabled} />
+      {done !== null && (
         <div className="rounded-lg border border-success/40 bg-success-bg/50 px-4 py-3 text-sm text-success-fg">
-          Member created. <Link to={ROUTES.memberList} className="underline">Open the members list</Link>
+          {done ? `Member ${done} created.` : 'Member created.'} <Link to={ROUTES.memberList} className="underline">Open the members list</Link>
         </div>
       )}
       {problems.length > 0 && <div className="rounded-lg border border-danger/40 bg-danger-bg/50 px-4 py-3 text-sm text-danger whitespace-pre-line">{problems.join('\n')}</div>}
@@ -154,6 +147,11 @@ export function NewMemberPage() {
             <Field label="Nature of member" required>
               <Choice value={current.morphy} onChange={(v) => set('morphy', v)} options={options.natures} />
             </Field>
+            {options.loginRequired && (
+              <Field label="Login" required>
+                {text('login')}
+              </Field>
+            )}
             <Field label="Company">{text('societe')}</Field>
             <Field label="Title">
               <Choice value={current.civility_id} onChange={(v) => set('civility_id', v)} options={options.civilities} />
@@ -163,7 +161,9 @@ export function NewMemberPage() {
             <Field label="Gender">
               <Choice value={current.gender} onChange={(v) => set('gender', v)} options={options.genders} />
             </Field>
-            <Field label="EMail">{text('member_email', { type: 'email' })}</Field>
+            <Field label="EMail" required={options.emailRequired}>
+              {text('member_email', { type: 'email' })}
+            </Field>
             <Field label="Address">
               <textarea className={`${inputClasses} !min-h-[38px]`} rows={1} value={current.address} onChange={(e) => set('address', e.target.value)} />
             </Field>
@@ -218,9 +218,9 @@ export function NewMemberPage() {
       {step === 2 && (
         <Section>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {SOCIAL.map((s) => (
-              <Field key={s.key} label={s.label}>
-                {text(s.key)}
+            {options.socialNetworks.map((s) => (
+              <Field key={s.field} label={s.label}>
+                <input className={inputClasses} value={current.social[s.field] ?? ''} onChange={(e) => set('social', { ...current.social, [s.field]: e.target.value })} />
               </Field>
             ))}
           </div>

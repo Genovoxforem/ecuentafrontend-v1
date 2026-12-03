@@ -266,16 +266,7 @@ export function DefaultValuesSetup() {
       ) : isError || !page ? (
         <LegacyErrorCard title="Couldn't load the rules" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
       ) : (
-        <>
-          <RulesTable key={mode} mode={mode} page={page} />
-          {/* Where each part of this screen comes from, while the JSON API covers only part of it. */}
-          <p className="text-xs text-text-faint">
-            {page.rulesSource === 'api'
-              ? 'Rules are read from the JSON API (admin/fapi/defaultvalues.php). '
-              : 'The JSON API has no rules for this mode yet, so they are read from the classic page. '}
-            The "Enable customization" switch and every change still go through the classic page: the API has no switch and no save action yet.
-          </p>
-        </>
+        <RulesTable key={mode} mode={mode} page={page} />
       )}
     </SetupShell>
   )

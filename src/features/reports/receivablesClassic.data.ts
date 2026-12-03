@@ -1,19 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
+import { fapiGet } from '../../api/fapiEnvelope'
 import { fetchLegacyDocument, legacyMissingContentError } from '../../shared/legacyHtmlFetch'
 import { ROUTES } from '../../routes'
 import { resolveLegacyRoute } from '../../shared/legacyRoute'
-import { usDate } from './reportFormat'
+import { fmt, usDate } from './reportFormat'
 
-// The Receivables reports of the Reports Center that have no JSON API: they are read from the classic page itself with the classic session (GET only),
-// the way the Till Sales report is (tillClassic.data.ts). Read on newecuenta on 10-11 Nov 2026 (fixtures tests/fixtures/reports-classic-*.html). Every page
-// takes its filters from the query string, the period as `newdatepicker=MM/DD/YYYY-MM/DD/YYYY`:
-//   compta/resultat/creditnote_agingreport.php   table#example      Ref. | Receipt No | Invoice date | Age (Days) | Third-party | Payment Type | Payment Terms | Amount (inc. tax) | Author | Currency | Status, then tr.liste_total
-//   (Combined Commission Report and Detailed now read compta/resultat/fapi/commissionreport.php and commission_det_report.php, see commissionReports.data.ts)
-//   (Due Customers now reads compta/facture/fapi/customerduelist.php, see dueCustomers.data.ts)
-//   (Customer Reports now reads compta/resultat/fapi/customer_report.php, see partyReports.data.ts)
-//   (Aging Summary / Aging Details now read compta/resultat/fapi/aging_summary.php and aging_details.php, see agingReports.data.ts)
-//   comm/propal/proposalreport.php, commande/listreport.php?type=salesorder   table#example   search_sale, search_user, search_product_category, search_categ_cus
-// The rows are read as text (avatars dropped), so a link or a badge prints the words the classic page shows.
+// Shared pieces of the Receivables reports. Credit Note Aging, Proposal List and Sales Order Details read fapi since 3 Dec 2026 (fapiTable below);
+// the classic-table readers stay for the reports of other files that still read a classic page.
 
 export interface ClassicOption {
   value: string
@@ -131,23 +124,90 @@ export function useClassicPage<T>(key: string, path: string, params: URLSearchPa
   })
 }
 
-// ---- Credit Note Aging Report ------------------------------------------------------------------------------------------------------------------------
+// ---- fapi report tables (API #453-#456, 3 Dec 2026) ----------------------------------------------------------------------------------------------
+// Credit Note Aging, Proposal List, Sales Order Details (and the Payables Purchase Order List) read key-authenticated fapi that answer
+// {period, currency, filters, columns[{key,label}], items[{...}], totals{count, <column key>: sum}, pagination (200 a page), options}: the classic columns
+// in the classic order. The cells are printed as text: amounts with two decimals, booleans Yes / No, linked documents (invoices, shipments, receptions)
+// as their refs; the ref and third-party cells link to the React pages. The total row puts each total under its column.
 
 export interface TablePage {
   table: ClassicTable
   options: Record<string, ClassicOption[]>
 }
 
-export function readCreditNoteAging(doc: Document): TablePage {
-  return { table: readClassicTable(tableOf(doc, 'table#example', 'credit note aging table')), options: {} }
+export interface FapiReportTable {
+  columns: Array<{ key: string; label: string }>
+  items: Array<Record<string, unknown>>
+  totals?: Record<string, unknown> | null
+  pagination?: { page: number; limit: number; total: number; pages: number } | null
+  options?: Record<string, Array<{ id?: number | string; value?: number | string; label: string }>>
 }
 
-export function creditNoteAgingParams(start: string, end: string): URLSearchParams {
-  return new URLSearchParams({ newdatepicker: periodValue(start, end) })
+const MONEY_KEY = /^(total_|amount|paid|remain|ship_charges|price)/
+
+function fapiCell(key: string, v: unknown): string {
+  if (v === null || v === undefined) return ''
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No'
+  if (Array.isArray(v)) return v.map((x) => (x && typeof x === 'object' ? String((x as { ref?: unknown }).ref ?? (x as { label?: unknown }).label ?? '') : String(x))).filter(Boolean).join(', ')
+  if (typeof v === 'number') return MONEY_KEY.test(key) ? fmt(v) : String(v)
+  return String(v)
 }
+
+export type RowLinker = (key: string, item: Record<string, unknown>) => string | null
+
+export function fapiTable(d: FapiReportTable, link: RowLinker = () => null): ClassicTable {
+  const keys = d.columns.map((c) => c.key)
+  const rows = d.items.map((it) => keys.map((k) => fapiCell(k, it[k])))
+  const links = d.items.map((it) => keys.map((k) => link(k, it)))
+  const footers: string[][] = []
+  if (d.totals && d.items.length > 0) {
+    const t = d.totals
+    footers.push(keys.map((k, i) => (i === 0 ? 'Total' : k in t ? fapiCell(k, t[k]) : '')))
+  }
+  return { headers: d.columns.map((c) => c.label), rows, links, footers }
+}
+
+export function fapiOptions(list: Array<{ id?: number | string; value?: number | string; label: string }> | undefined): ClassicOption[] {
+  return (list ?? []).map((o) => ({ value: String(o.id ?? o.value ?? ''), label: o.label }))
+}
+
+// Every page of a fapi report table (200 rows a page, up to 20 pages), joined.
+export async function loadFapiReport<T extends FapiReportTable>(path: string, params: Record<string, string | number | undefined>): Promise<T> {
+  const first = await fapiGet<T>(path, { ...params, page: 1 })
+  const pages = Math.min(first.pagination?.pages ?? 1, 20)
+  for (let page = 2; page <= pages; page++) first.items.push(...(await fapiGet<T>(path, { ...params, page })).items)
+  return first
+}
+
+const idOf = (v: unknown) => (v === null || v === undefined || v === '' ? null : String(v))
+
+// The ref cell to the document's React page, the third-party cell to the customer's.
+export function docLinker(route: string): RowLinker {
+  return (key, it) => {
+    if (key === 'ref' && idOf(it.id)) return route.replace(':id', String(it.id))
+    if (key === 'third_party' && idOf(it.socid)) return ROUTES.customerDetail.replace(':id', String(it.socid))
+    return null
+  }
+}
+
+function fapiReportQuery<T>(key: string, path: string, params: Record<string, string | number | undefined>, map: (d: FapiReportTable) => T) {
+  return {
+    queryKey: ['reports', 'fapiTable', key, params],
+    queryFn: async () => map(await loadFapiReport(path, params)),
+    staleTime: 30_000,
+    placeholderData: <P,>(prev: P) => prev,
+  }
+}
+
+// ---- Credit Note Aging Report: compta/resultat/fapi/creditnote_agingreport.php (API #453; the classic page was deleted, 404 since 25 Nov) ---------------
 
 export function useCreditNoteAging(start: string, end: string) {
-  return useClassicPage('creditNoteAging', '/compta/resultat/creditnote_agingreport.php', creditNoteAgingParams(start, end), readCreditNoteAging)
+  return useQuery(
+    fapiReportQuery('creditNoteAging', '/compta/resultat/fapi/creditnote_agingreport.php', { date_from: start, date_to: end }, (d): TablePage => ({
+      table: fapiTable(d, docLinker(ROUTES.invoiceDetail)),
+      options: {},
+    })),
+  )
 }
 
 // ---- Combined Commission Report (and detailed): read from compta/resultat/fapi/commissionreport.php and commission_det_report.php, see commissionReports.data.ts ----------------
@@ -181,31 +241,32 @@ export interface ListingPage extends TablePage {
   options: { salesReps: ClassicOption[]; users: ClassicOption[]; productCategories: ClassicOption[]; customerCategories: ClassicOption[] } & Record<string, ClassicOption[]>
 }
 
-export function listingParams(f: ListingFilters, extra: Record<string, string> = {}): URLSearchParams {
-  const p = new URLSearchParams({ ...extra, newdatepicker: periodValue(f.start, f.end) })
-  setIf(p, 'search_sale', f.salesRep, ['', '0'])
-  setIf(p, 'search_user', f.user, ['', '-1'])
-  setIf(p, 'search_product_category', f.productCategory, ['', '0'])
-  setIf(p, 'search_categ_cus', f.customerCategory, ['', '0'])
-  return p
-}
-
-export function readListing(doc: Document): ListingPage {
+// The filters as the fapi takes them (an "all" choice is left out).
+export function listingFapiParams(f: ListingFilters): Record<string, string | undefined> {
+  const pick = (v: string, all: string[]) => (all.includes(v) ? undefined : v)
   return {
-    table: readClassicTable(tableOf(doc, 'table#example', 'list table')),
-    options: {
-      salesReps: readOptions(doc, 'search_sale'),
-      users: readOptions(doc, 'search_user'),
-      productCategories: readOptions(doc, 'search_product_category'),
-      customerCategories: readOptions(doc, 'search_categ_cus'),
-    },
+    date_from: f.start,
+    date_to: f.end,
+    sales_rep: pick(f.salesRep, ['', '0']),
+    user: pick(f.user, ['', '-1']),
+    product_category: pick(f.productCategory, ['', '0', '-1']),
+    customer_category: pick(f.customerCategory, ['', '0']),
   }
 }
 
+function listingPage(d: FapiReportTable, route: string): ListingPage {
+  const o = d.options ?? {}
+  return {
+    table: fapiTable(d, docLinker(route)),
+    options: { salesReps: fapiOptions(o.sales_reps), users: fapiOptions(o.users), productCategories: fapiOptions(o.product_categories), customerCategories: fapiOptions(o.customer_categories) },
+  }
+}
+
+// Proposal List: comm/propal/fapi/proposalreport.php (API #454). Sales Order Details: commande/fapi/listreport.php (API #455).
 export function useProposalList(f: ListingFilters) {
-  return useClassicPage('proposalList', '/comm/propal/proposalreport.php', listingParams(f), readListing)
+  return useQuery(fapiReportQuery('proposalList', '/comm/propal/fapi/proposalreport.php', listingFapiParams(f), (d) => listingPage(d, ROUTES.quotationDetail)))
 }
 
 export function useSalesOrderListClassic(f: ListingFilters) {
-  return useClassicPage('salesOrderList', '/commande/listreport.php', listingParams(f, { type: 'salesorder' }), readListing)
+  return useQuery(fapiReportQuery('salesOrderList', '/commande/fapi/listreport.php', listingFapiParams(f), (d) => listingPage(d, ROUTES.orderDetail)))
 }

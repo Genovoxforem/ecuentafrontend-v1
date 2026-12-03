@@ -88,7 +88,7 @@ async function fetchToken(): Promise<string> {
   const html = await res.text()
   if (looksLikeLegacyLoginPageText(html)) throw sessionLost()
   const m = /window\.ACWS\s*=\s*\{[^}]*?"token"\s*:\s*"([^"]+)"/.exec(html) ?? /name="anti-csrf-newtoken"\s+content="([^"]+)"/.exec(html)
-  if (!m) throw new AssetApiError('The installment page did not give a security token. Sign in again to open its session.', 0)
+  if (!m) throw new AssetApiError('The layby page did not give a security token. Sign in again to open its session.', 0)
   return m[1]
 }
 

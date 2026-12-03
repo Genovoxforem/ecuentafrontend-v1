@@ -27,7 +27,7 @@ export function InstallmentPayPage({ icon }: { icon: ComponentType<{ size?: numb
 function PayShell({ icon, q, id }: { icon: ComponentType<{ size?: number; className?: string }>; q: ReturnType<typeof usePaymentOptions>; id: number }) {
   return (
     <div className="space-y-4">
-      <InstallmentHeading icon={icon} title="Record installment payment" />
+      <InstallmentHeading icon={icon} title="Record layby payment" />
       <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the payment form" />
       {!q.isLoading && !q.error && (
         <Card className="!h-auto">
@@ -119,7 +119,7 @@ function PayForm({ icon, o, pre }: { icon: ComponentType<{ size?: number; classN
 
   return (
     <div className="space-y-4">
-      <InstallmentHeading icon={icon} title="Record installment payment">
+      <InstallmentHeading icon={icon} title="Record layby payment">
         {p.customer}
         {p.customer_tpin ? ` · TPIN ${p.customer_tpin}` : ''} · invoice {p.invoice_ref}
       </InstallmentHeading>

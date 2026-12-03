@@ -172,6 +172,11 @@ export function BalanceSheetView({ vertical, title }: { vertical: boolean; title
             </div>
           )}
           {sheet.footer && <p className="text-center text-xs text-text-faint">{sheet.footer}</p>}
+          {(sheet.notes ?? []).map((n) => (
+            <p key={n} role="note" className="rounded-md border border-warning-fg/30 bg-warning-bg px-3 py-2 text-center text-xs text-warning-fg">
+              {n}
+            </p>
+          ))}
         </>
       )}
     </div>

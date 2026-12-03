@@ -13,10 +13,9 @@ export type InstallmentNavKey = 'dashboard' | 'list' | 'new' | 'payments' | 'rec
 
 const TABS: Array<[InstallmentNavKey, string, string]> = [
   ['dashboard', 'Dashboard', ROUTES.installmentDashboard],
-  ['list', 'Installments', ROUTES.installmentList],
+  ['list', 'Laybys', ROUTES.installmentList],
   ['new', '+ Create', ROUTES.installmentNew],
   ['payments', 'Payments', ROUTES.installmentPayments],
-  ['receipts', 'Receipts', ROUTES.installmentReceipts],
   ['reports', 'Reports', ROUTES.installmentReports],
   ['settings', 'Settings', ROUTES.installmentSettings],
 ]
@@ -32,8 +31,8 @@ export function InstallmentHeading({ icon, title, action, children }: { icon: Co
 
 export function InstallmentSubNav({ active }: { active?: InstallmentNavKey }) {
   return (
-    <nav aria-label="Installment sales" className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-alt p-1.5">
-      <span className="px-2 text-[11px] font-bold uppercase tracking-wider text-text-muted">Installment sales</span>
+    <nav aria-label="Layby" className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-alt p-1.5">
+      <span className="px-2 text-[11px] font-bold uppercase tracking-wider text-text-muted">Layby</span>
       {TABS.map(([key, text, to]) => (
         <Link key={key} to={to} data-keep-visible aria-current={active === key ? 'page' : undefined} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${active === key ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
           {text}

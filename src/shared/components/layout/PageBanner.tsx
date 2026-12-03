@@ -77,8 +77,15 @@ const TITLE_OVERRIDES: Record<string, string> = {
   fixedAssetClassicCategory: 'Assets Category',
   fixedAssetClassicGroup: 'Asset Group',
   fixedAssetClassicInsurance: 'Insurance Company',
-  // /installments/view/:id/:tab? is the same page as /installments/view/:id (its own heading is "Installment Details"); the route key would read "Installment Detail Pattern".
-  installmentDetailPattern: 'Installment Details',
+  // The Layby pages carry the classic titles (installment/list.php "Layby plans", details.php "Layby plan", receipt.php "Payment receipt");
+  // the route keys would read "Installment List" / "Installment Details" / "Installment Detail Pattern".
+  installmentList: 'Layby plans',
+  installmentDetail: 'Layby plan',
+  installmentDetailPattern: 'Layby plan',
+  installmentReceiptDetail: 'Payment receipt',
+  // the lead and deal records with a tab in the path (/lead-management/leads/24/history)
+  leadDetailPattern: 'Lead Details',
+  dealDetailPattern: 'Deal Details',
 }
 
 function routeMatches(pattern: string, pathname: string) {

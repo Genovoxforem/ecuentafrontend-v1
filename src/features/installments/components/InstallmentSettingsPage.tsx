@@ -11,7 +11,7 @@ import { InstallmentHeading, InstallmentSubNav, QueryStates } from './Installmen
 
 const TABS: Array<[string, string]> = [
   ['general', 'General'],
-  ['plans', 'Installment plans'],
+  ['plans', 'Layby plans'],
   ['rules', 'Payment rules'],
   ['numbering', 'Numbering'],
   ['accounting', 'Accounting'],
@@ -393,7 +393,7 @@ export function InstallmentSettingsPage({ icon }: { icon: ComponentType<{ size?:
 
   return (
     <div className="space-y-4">
-      <InstallmentHeading icon={icon} title="Installment settings">
+      <InstallmentHeading icon={icon} title="Layby settings">
         Plans, payment rules, numbering, accounting and notifications.
       </InstallmentHeading>
       <InstallmentSubNav active="settings" />
@@ -405,7 +405,7 @@ export function InstallmentSettingsPage({ icon }: { icon: ComponentType<{ size?:
         ))}
       </nav>
       <NoticeStrip notice={notice} />
-      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the installment settings" />
+      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the layby settings" />
       {d && (tab === 'plans' ? <PlansTab d={d} onNotice={show} /> : tab === 'permissions' ? <PermissionsTab d={d} /> : <SettingsGroup key={tab} tab={tab} d={d} onNotice={show} />)}
       {d && d.templates.length === 0 && tab === 'plans' && <EmptyState title="No templates yet" />}
     </div>

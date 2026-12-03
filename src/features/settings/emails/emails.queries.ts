@@ -1,22 +1,24 @@
-import { fapiGet } from '../../../api/fapiEnvelope'
+import { fapiGet, fapiPost } from '../../../api/fapiEnvelope'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchLegacyDocument } from '../../../shared/legacyHtmlFetch'
-import { legacyAdminSend } from '../legacyAdminRequest'
 import { loadMailSettings, mailChanges, type MailPageKey, type MailSettingsForm } from './mailSettings.data'
 import { saveStoredSettings } from '../storedSettings.data'
-import { parseEmailTemplatesPage, type EmailTemplateEdit, type EmailTemplatesPage } from './emailTemplatesParser'
+import type { EmailTemplateEdit, EmailTemplateOption, EmailTemplateRow, EmailTemplatesPage } from './emailTemplatesParser'
 import { loadEmailTemplateForEdit } from './emailTemplates.data'
-import { parseSenderProfileForm, parseSenderProfilesPage, type SenderProfileForm, type SenderProfileRow } from './senderProfilesParser'
+import type { SenderProfileForm, SenderProfileRow } from './senderProfilesParser'
 
-// Setup > Emails — outgoing emails and outgoing emails for Ticket are on the constants API (below); the templates and the sender profiles still read the classic pages
-// mails_templates.php and mails_senderprofile_list.php (every write is the request the page's own form or link sends).
+// Setup > Emails, all on key-authenticated fapi (3 Dec 2026); the classic admin/mails*.php pages are no longer read or posted to.
+//   Outgoing emails: the MAIN_MAIL_* constants (core/fapi/constants.php, saved with admin/fapi/const_save.php, mailSettings.data.ts);
+//                    "Test server connectivity" = admin/fapi/mail_test.php (API #468).
+//   Templates:       admin/fapi/mail_templates.php, GET with the classic filters (newecuenta: 3 rows = the classic page), POST action=add|update|delete|toggle.
+//   Sender profiles: admin/fapi/email_senderprofiles.php, GET with the classic list query (1 profile = the classic page), POST action=add|update|delete.
+// The bodies of the template and sender-profile writes use the field names of the GET rows (label, lang, type_template, fk_user, private, position, topic,
+// joinfiles, content / label, email, signature, private_user_id, position, active): the backend note names the actions but not the body, and the writes
+// have not been run on live (they change the live configuration). Every write is confirmed by reading the list again.
 
 const KEY = ['settings', 'emails'] as const
 
 // ---------------------------------------------------------------- Outgoing emails
 
-// Outgoing emails are the MAIN_MAIL_* constants: read with core/fapi/constants.php, saved with admin/fapi/const_save.php (mailSettings.data.ts). Only "Test server
-// connectivity" still opens the classic page (it has no fapi: AN-185).
 export const MAIL_PAGES = {
   outgoing: { path: '/admin/mails.php' },
   ticket: { path: '/admin/mails_ticket.php' },
@@ -39,25 +41,90 @@ export function useSaveMailSettings(page: MailPageKey) {
   })
 }
 
-// "Test server connectivity": the page's `?action=testconnect` link, which only opens a
-// connection to the configured SMTP host and port and reports whether it answered.
+interface FapiMailTest {
+  ok: boolean
+  tested: boolean
+  message: string
+  error: string
+  offered: boolean
+  offered_reason: string
+}
+
+// "Test server connectivity": opens a connection to the configured SMTP host and port, sends no mail. When the sending method has no such test
+// (PHP mail, as on newecuenta) the endpoint says why (offered false), as the classic tooltip does.
 export function useTestMailConnection() {
   return useMutation({
     mutationFn: async (): Promise<string> => {
-      const html = await legacyAdminSend(MAIL_PAGES.outgoing.path, { method: 'GET' }, '?action=testconnect')
-      const ok = new DOMParser().parseFromString(html, 'text/html').querySelector('div.ok')?.textContent?.replace(/\s+/g, ' ').trim()
-      if (!ok) throw new Error('The backend did not report a result for the connectivity test.')
-      return ok
+      const d = await fapiGet<FapiMailTest>('/admin/fapi/mail_test.php')
+      if (!d.offered) throw new Error(d.offered_reason || d.message || 'The connectivity test is not available for this sending method.')
+      if (!d.ok) throw new Error(d.error || d.message || 'The server did not answer.')
+      return d.message
     },
   })
 }
 
 // ---------------------------------------------------------------- Email templates
 
-const TEMPLATES = '/admin/mails_templates.php'
-const TEMPLATES_ID = '25' // the backend's table id for the email templates dictionary
+const TEMPLATES = '/admin/fapi/mail_templates.php'
 
-const fetchTemplates = async (): Promise<EmailTemplatesPage> => parseEmailTemplatesPage(await fetchLegacyDocument(TEMPLATES))
+interface FapiTemplateRow {
+  id: number
+  label: string
+  lang: string
+  lang_label?: string
+  type_template: string
+  type_template_label?: string
+  owner_name?: string
+  private: number
+  private_label?: string
+  position: number | null
+  topic: string
+  joinfiles: number
+  active: number
+}
+
+interface FapiTemplates {
+  items: FapiTemplateRow[]
+  pagination?: { pages?: number }
+  multilang: boolean
+  options: {
+    type_template: EmailTemplateOption[]
+    languages: EmailTemplateOption[]
+    users: EmailTemplateOption[]
+    private: EmailTemplateOption[]
+  }
+}
+
+const opt = (list: Array<{ value: string | number; label: string }> | undefined): EmailTemplateOption[] => (list ?? []).map((o) => ({ value: String(o.value), label: o.label }))
+
+export async function fetchTemplates(): Promise<EmailTemplatesPage> {
+  const first = await fapiGet<FapiTemplates>(TEMPLATES, { page: 1, limit: 200 })
+  const items = [...first.items]
+  for (let page = 2; page <= Math.min(Number(first.pagination?.pages ?? 1) || 1, 20); page++) items.push(...(await fapiGet<FapiTemplates>(TEMPLATES, { page, limit: 200 })).items)
+  const rows: EmailTemplateRow[] = items.map((t) => ({
+    rowId: String(t.id),
+    label: t.label,
+    language: t.lang_label || t.lang || '',
+    type: t.type_template_label || t.type_template || '',
+    owner: t.owner_name ?? '',
+    isPrivate: t.private_label ?? (t.private ? 'Yes' : ''),
+    position: t.position === null || t.position === undefined ? '' : String(t.position),
+    subject: t.topic ?? '',
+    attachFiles: t.joinfiles ? '1' : '0',
+    active: Number(t.active) === 1,
+  }))
+  const o = first.options
+  return {
+    token: '',
+    rows,
+    typeOptions: opt(o.type_template),
+    // "no owner" and "no language" are the values the edit form uses for an empty field (emailTemplates.data.ts)
+    ownerOptions: [{ value: '-1', label: '' }, ...opt(o.users)],
+    privateOptions: opt(o.private),
+    languageOptions: first.multilang ? opt(o.languages).map((l) => (l.value === '' ? { value: '0', label: '' } : l)) : null,
+    attachDefault: '',
+  }
+}
 
 export function useEmailTemplates() {
   return useQuery({ queryKey: [...KEY, 'templates'], queryFn: fetchTemplates, staleTime: 1000 * 30 })
@@ -86,26 +153,27 @@ export interface EmailTemplateInput {
   content: string
 }
 
+const sendTemplate = (action: string, body: Record<string, unknown>) => fapiPost<{ id?: number }>(TEMPLATES, { action, ...body }, { action })
+
+// The form's empty values ("0" language, "-1" owner) are sent as empty.
+const templateBody = (input: EmailTemplateInput) => ({
+  label: input.label.trim(),
+  lang: input.language === '0' ? '' : input.language,
+  type_template: input.type,
+  fk_user: input.owner === '-1' || input.owner === '' ? null : Number(input.owner),
+  private: Number(input.isPrivate) || 0,
+  position: input.position === '' ? null : Number(input.position),
+  topic: input.subject,
+  joinfiles: input.attachFiles === '1' ? 1 : 0,
+  content: input.content,
+})
+
 export function useAddEmailTemplate() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: EmailTemplateInput) => {
       const before = await fetchTemplates()
-      const body = new URLSearchParams({
-        token: before.token,
-        id: TEMPLATES_ID,
-        actionadd: 'Add',
-        label: input.label,
-        langcode: input.language,
-        type_template: input.type,
-        fk_user: input.owner,
-        private: input.isPrivate,
-        position: input.position,
-        topic: input.subject,
-        joinfiles: input.attachFiles,
-        content: input.content,
-      })
-      await legacyAdminSend(TEMPLATES, { method: 'POST', body })
+      await sendTemplate('add', templateBody(input))
       const known = new Set(before.rows.map((r) => r.rowId))
       if (!(await fetchTemplates()).rows.some((r) => !known.has(r.rowId) && r.label === input.label.trim())) throw new Error('The backend did not add this template.')
     },
@@ -113,29 +181,11 @@ export function useAddEmailTemplate() {
   })
 }
 
-// The pencil's "Modify": the edit row posts its fields, with the topic, attach flag and
-// content suffixed by the row id.
 export function useUpdateEmailTemplate() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ rowId, ...input }: EmailTemplateInput & { rowId: string }) => {
-      const before = await fetchTemplates()
-      const body = new URLSearchParams({
-        token: before.token,
-        id: TEMPLATES_ID,
-        rowid: rowId,
-        actionmodify: 'Modify',
-        label: input.label,
-        langcode: input.language,
-        type_template: input.type,
-        fk_user: input.owner,
-        private: input.isPrivate,
-        position: input.position,
-        [`topic-${rowId}`]: input.subject,
-        [`joinfiles-${rowId}`]: input.attachFiles,
-        [`content-${rowId}`]: input.content,
-      })
-      await legacyAdminSend(TEMPLATES, { method: 'POST', body })
+      await sendTemplate('update', { id: Number(rowId), ...templateBody(input) })
       const saved = (await fetchTemplates()).rows.find((r) => r.rowId === rowId)
       if (!saved || saved.label !== input.label.trim() || saved.subject !== input.subject.trim()) throw new Error('The backend did not save this template.')
     },
@@ -143,26 +193,22 @@ export function useUpdateEmailTemplate() {
   })
 }
 
-// The status icon: `action=activate` / `action=disable` on the row.
 export function useToggleEmailTemplate() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ rowId, enable }: { rowId: string; enable: boolean }) => {
-      const before = await fetchTemplates()
-      await legacyAdminSend(TEMPLATES, { method: 'GET' }, `?rowid=${encodeURIComponent(rowId)}&id=${TEMPLATES_ID}&action=${enable ? 'activate' : 'disable'}&token=${encodeURIComponent(before.token)}`)
+      await sendTemplate('toggle', { id: Number(rowId), active: enable ? 1 : 0 })
       if ((await fetchTemplates()).rows.find((r) => r.rowId === rowId)?.active !== enable) throw new Error('The backend did not change this template.')
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: [...KEY, 'templates'] }),
   })
 }
 
-// The trashcan: the page's delete confirmation ends in this GET.
 export function useDeleteEmailTemplate() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (rowId: string) => {
-      const before = await fetchTemplates()
-      await legacyAdminSend(TEMPLATES, { method: 'GET' }, `?action=confirm_delete&confirm=yes&rowid=${encodeURIComponent(rowId)}&id=${TEMPLATES_ID}&token=${encodeURIComponent(before.token)}`)
+      await sendTemplate('delete', { id: Number(rowId) })
       if ((await fetchTemplates()).rows.some((r) => r.rowId === rowId)) throw new Error('The backend did not delete this template.')
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: [...KEY, 'templates'] }),
@@ -171,60 +217,75 @@ export function useDeleteEmailTemplate() {
 
 // ---------------------------------------------------------------- Sender profiles
 
-const PROFILES = '/admin/mails_senderprofile_list.php'
+const PROFILES = '/admin/fapi/email_senderprofiles.php'
 
-const fetchProfiles = async (): Promise<{ token: string; rows: SenderProfileRow[] }> => parseSenderProfilesPage(await fetchLegacyDocument(PROFILES))
-
-// admin/fapi/email_senderprofiles.php (#407) is key-authenticated and read-only.
-// Create, edit, and delete use the classic page's form token; use its list as a
-// fallback when the API returns no rows so the table matches the live admin page.
-type ApiProfile = Record<string, unknown>
-const profileText = (...values: unknown[]): string => {
-  const value = values.find((candidate) => candidate !== null && candidate !== undefined && candidate !== '')
-  if (value === undefined) return ''
-  if (typeof value === 'object' && value !== null) {
-    const record = value as Record<string, unknown>
-    return profileText(record.label, record.name, record.id)
-  }
-  return String(value)
+interface FapiProfile {
+  id: number
+  entity?: number
+  entity_label?: string
+  label: string
+  email: string
+  signature?: string
+  private_user_id?: number | null
+  private_user_name?: string
+  position: number | null
+  active: number
+  date_creation?: string
+  tms?: string
 }
 
-async function fetchProfilesApi(): Promise<{ token: string; rows: SenderProfileRow[] }> {
-  const rows: SenderProfileRow[] = []
-  for (let page = 1; page <= 50; page++) {
-    const d = await fapiGet<{ items: ApiProfile[]; pagination?: { pages?: number } }>('/admin/fapi/email_senderprofiles.php', { page, limit: 100 })
-    for (const r of d.items) {
-      const active = r.active ?? r.status
-      rows.push({
-        id: String(r.id ?? r.rowid ?? ''),
-        environment: profileText(r.environment, r.entity_name, r.entity_label, r.entity),
-        label: String(r.label ?? ''),
-        email: String(r.email ?? ''),
-        user: profileText(r.user_name, r.username, r.user, r.fk_user),
-        position: String(r.position ?? ''),
-        creationDate: profileText(r.creation_date, r.datec, r.created_at, r.createdAt),
-        modificationDate: profileText(r.modification_date, r.tms, r.modified, r.updated_at, r.updatedAt),
-        active: active === 1 || active === '1' || active === true,
-      })
-    }
-    if (page >= (d.pagination?.pages ?? 1)) break
-  }
-  if (rows.length > 0) return { token: '', rows }
-
-  const legacy = await fetchProfiles()
-  return legacy.rows.length > 0 ? legacy : { token: '', rows }
+interface FapiProfiles {
+  items: FapiProfile[]
+  pagination?: { pages?: number }
+  activeOptions: Array<{ value: string; label: string }>
+  userOptions: Array<{ value: string; label: string }>
 }
+
+async function loadProfiles(): Promise<FapiProfiles> {
+  const first = await fapiGet<FapiProfiles>(PROFILES, { page: 1, limit: 100 })
+  for (let page = 2; page <= Math.min(Number(first.pagination?.pages ?? 1) || 1, 50); page++) first.items.push(...(await fapiGet<FapiProfiles>(PROFILES, { page, limit: 100 })).items)
+  return first
+}
+
+const fetchProfiles = async (): Promise<{ token: string; rows: SenderProfileRow[] }> => ({
+  token: '',
+  rows: (await loadProfiles()).items.map((r) => ({
+    id: String(r.id),
+    environment: r.entity_label ?? (r.entity != null ? String(r.entity) : ''),
+    label: r.label ?? '',
+    email: r.email ?? '',
+    user: r.private_user_name ?? '',
+    position: r.position == null ? '' : String(r.position),
+    creationDate: r.date_creation ?? '',
+    modificationDate: r.tms ?? '',
+    active: Number(r.active) === 1,
+  })),
+})
 
 export function useSenderProfiles() {
-  return useQuery({ queryKey: [...KEY, 'profiles'], queryFn: fetchProfilesApi, staleTime: 1000 * 30 })
+  return useQuery({ queryKey: [...KEY, 'profiles'], queryFn: fetchProfiles, staleTime: 1000 * 30 })
 }
 
-// `null` = closed, `'new'` = the create form, otherwise the id of the profile to edit.
+// `null` = closed, `'new'` = the create form, otherwise the id of the profile to edit: the values and the choices come from the list endpoint.
 export function useSenderProfileForm(target: string | null) {
   return useQuery({
     queryKey: [...KEY, 'profiles', 'form', target],
-    queryFn: async (): Promise<SenderProfileForm> =>
-      parseSenderProfileForm(await fetchLegacyDocument(target === 'new' ? `${PROFILES}?action=create` : `${PROFILES}?action=edit&id=${encodeURIComponent(target ?? '')}&rowid=${encodeURIComponent(target ?? '')}`)),
+    queryFn: async (): Promise<SenderProfileForm> => {
+      const d = await loadProfiles()
+      const row = target && target !== 'new' ? d.items.find((r) => String(r.id) === target) : undefined
+      if (target && target !== 'new' && !row) throw new Error('This sender profile was not found.')
+      return {
+        token: '',
+        label: row?.label ?? '',
+        email: row?.email ?? '',
+        signature: row?.signature ?? '',
+        user: row?.private_user_id ? String(row.private_user_id) : '',
+        position: row?.position == null ? '' : String(row.position),
+        active: row ? String(row.active) : '1',
+        userOptions: d.userOptions,
+        activeOptions: d.activeOptions,
+      }
+    },
     enabled: target !== null,
     staleTime: 0,
     gcTime: 0,
@@ -240,25 +301,22 @@ export interface SenderProfileInput {
   active: string
 }
 
+const sendProfile = (action: string, body: Record<string, unknown>) => fapiPost<{ id?: number }>(PROFILES, { action, ...body }, { action })
+
 export function useSaveSenderProfile() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, ...input }: SenderProfileInput & { id: string | null }) => {
-      const form = await parseSenderProfileForm(await fetchLegacyDocument(id ? `${PROFILES}?action=edit&id=${encodeURIComponent(id)}&rowid=${encodeURIComponent(id)}` : `${PROFILES}?action=create`))
       const before = await fetchProfiles()
-      const body = new URLSearchParams({
-        token: form.token,
-        action: id ? 'update' : 'add',
-        id: id ?? '',
-        label: input.label,
-        email: input.email,
+      const body = {
+        label: input.label.trim(),
+        email: input.email.trim(),
         signature: input.signature,
-        private: input.user,
-        position: input.position,
-        active: input.active,
-        save: 'Save',
-      })
-      await legacyAdminSend(PROFILES, { method: 'POST', body })
+        private_user_id: input.user ? Number(input.user) : null,
+        position: input.position === '' ? null : Number(input.position),
+        active: Number(input.active) || 0,
+      }
+      await sendProfile(id ? 'update' : 'add', id ? { id: Number(id), ...body } : body)
       const known = new Set(before.rows.map((r) => r.id))
       const after = (await fetchProfiles()).rows
       const saved = id ? after.find((r) => r.id === id && r.label === input.label.trim()) : after.find((r) => !known.has(r.id) && r.label === input.label.trim())
@@ -272,8 +330,7 @@ export function useDeleteSenderProfile() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
-      const before = await fetchProfiles()
-      await legacyAdminSend(PROFILES, { method: 'GET' }, `?id=${encodeURIComponent(id)}&action=delete&token=${encodeURIComponent(before.token)}`)
+      await sendProfile('delete', { id: Number(id) })
       if ((await fetchProfiles()).rows.some((r) => r.id === id)) throw new Error('The backend did not delete this sender profile.')
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: [...KEY, 'profiles'] }),

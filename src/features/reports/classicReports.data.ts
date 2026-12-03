@@ -3,6 +3,7 @@ import { fetchLegacyDocument, legacyMissingContentError, looksLikeLegacyLoginPag
 import { cellText, periodValue, readClassicTable, readOptions, tableOf, type ClassicOption, type ClassicTable } from './receivablesClassic.data'
 import { JSON_LOADERS, STATEMENT_LOADERS } from './jsonReports.data'
 import { usDate } from './reportFormat'
+import { loadBalanceSheet, loadCashFlow, loadIncomeExpenditure, loadIncomeStatement, loadProfitLoss, loadTradingAccount } from './statements.data'
 
 // Definitions for Reports Center table reports. Classic-only pages use the classic session; FAPI-backed entries use their JSON loader.
 // Read on newecuenta on 11 Nov 2026 (GET; the period boxes of the classic page, by page):
@@ -144,8 +145,24 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
   // Tax Accounts (classic admin/dictreport.php?id=10, titled "Vat accounts") and Recurring Invoice Details (classic compta/facture/invoicetemplate_list.php, "Recurring invoices"):
   // the same rows as accountancy/fapi/vat_accounts.php and compta/facture/fapi/recurring_invoices.php (jsonReports.data.ts, compared live 22 Nov 2026)
   'tax-accounts': { key: 'tax-accounts', path: '/accountancy/fapi/vat_accounts.php', table: '', title: 'Tax Accounts', heading: 'Vat accounts', period: 'none', initial: 'page', source: 'json' },
+  // Sales Payment, Expenses by Category and Expenses by Employee read compta/paiement/fapi/rapport.php and compta/resultat/fapi (paymentExpenseReports.data.ts, 3 Dec 2026)
+  'sales-payment': {
+    key: 'sales-payment',
+    path: '/compta/paiement/fapi/rapport.php',
+    table: '',
+    title: 'Sales Payment',
+    heading: 'Payments reports',
+    period: 'none',
+    initial: 'page',
+    source: 'json',
+    filters: [
+      { name: 'month', label: 'Month', blank: 'Current month', skip: [''] },
+      { name: 'year', label: 'Year', blank: 'Current year', skip: [''] },
+    ],
+  },
+  'expenses-by-category': { key: 'expenses-by-category', path: '/compta/resultat/fapi/expensecategory.php', table: '', title: 'Expenses by Category', heading: 'Expense category', period: 'newdatepicker', initial: 'today', source: 'json', filters: [{ name: 'category_id', label: 'Select category', blank: 'All', skip: [''] }] },
+  'expenses-by-employee': { key: 'expenses-by-employee', path: '/compta/resultat/fapi/expense_employee.php', table: '', title: 'Expenses by Employee', heading: 'Expenses by Employee', period: 'newdatepicker', initial: 'today', source: 'json', filters: [{ name: 'category_id', label: 'Select category', blank: 'All', skip: [''] }] },
   'recurring-invoices': { key: 'recurring-invoices', path: '/compta/facture/fapi/recurring_invoices.php', table: '', title: 'Recurring Invoice Details', heading: 'Recurring invoices', period: 'none', initial: 'page', source: 'json' },
-  'income-expenditure': { key: 'income-expenditure', path: '/compta/resultat/incomeexpense.php', table: 'table.table-hover', title: 'Income & expenditure statement', heading: 'Income & expenditure statement', period: 'post', initial: 'page' },
 }
 
 export interface TableReportPage {
@@ -263,13 +280,26 @@ export interface StatementDef {
   source?: 'json'
 }
 
+// Profit and Loss, the balance sheets, Income Statement, Income & expenditure, Trading Account and Cash Flow read compta/resultat/fapi (statements.data.ts,
+// API #460-#465, 3 Dec 2026); the classic pages are no longer read.
 export const STATEMENTS: Record<string, StatementDef> = {
-  'profit-loss': { key: 'profit-loss', path: '/compta/resultat/profitloss.php', table: 'table.pnl-t', title: 'Profit and Loss', heading: 'Profit/Loss statement', period: 'profitLoss' },
-  'balance-horizontal': { key: 'balance-horizontal', path: '/compta/resultat/balancesheet_horizontal.php', table: 'table.bs-tbl', title: 'Horizontal Balance Sheet', heading: 'Balance sheet', period: 'year' },
-  'balance-vertical': { key: 'balance-vertical', path: '/compta/resultat/balancesheet_vertical.php', table: 'table.bs-tbl', title: 'Vertical Balance Sheet', heading: 'Balance sheet', period: 'year' },
-  'income-statement': { key: 'income-statement', path: '/compta/resultat/statementreport.php', table: 'table.table-hover', title: 'Income Statement', heading: 'Income statement', period: 'post' },
+  'profit-loss': { key: 'profit-loss', path: '/compta/resultat/fapi/profitloss.php', table: '', title: 'Profit and Loss', heading: 'Profit/Loss statement', period: 'profitLoss', source: 'json' },
+  'balance-horizontal': { key: 'balance-horizontal', path: '/compta/resultat/fapi/balancesheet.php', table: '', title: 'Horizontal Balance Sheet', heading: 'Balance sheet', period: 'year', source: 'json' },
+  'balance-vertical': { key: 'balance-vertical', path: '/compta/resultat/fapi/balancesheet.php', table: '', title: 'Vertical Balance Sheet', heading: 'Balance sheet', period: 'year', source: 'json' },
+  'income-statement': { key: 'income-statement', path: '/compta/resultat/fapi/statementreport.php', table: '', title: 'Income Statement', heading: 'Income statement', period: 'post', source: 'json' },
+  'income-expenditure': { key: 'income-expenditure', path: '/compta/resultat/fapi/incomeexpense.php', table: '', title: 'Income & expenditure statement', heading: 'Income & expenditure statement', period: 'post', source: 'json' },
+  'trading-account': { key: 'trading-account', path: '/compta/resultat/fapi/trading_profitloss.php', table: '', title: 'Trading Account', heading: 'Trading Account', period: 'post', source: 'json' },
+  'cash-flow': { key: 'cash-flow', path: '/compta/resultat/fapi/cashflow_report.php', table: '', title: 'Cash Flow Statement', heading: 'Cash Flow Statements', period: 'post', source: 'json' },
   // reads compta/stats/fapi/byratecountry.php (jsonReports.data.ts); the classic page byratecountry.php is no longer read
   'turnover-tax-rate': { key: 'turnover-tax-rate', path: '/compta/stats/fapi/byratecountry.php', table: '', title: 'Turnover invoiced by sale tax rate', heading: 'Turnover invoiced, by sale tax rate', period: 'none', source: 'json' },
+}
+
+const FAPI_STATEMENTS: Record<string, (period: ReportPeriod | null, year: string) => Promise<StatementTable[]>> = {
+  'profit-loss': loadProfitLoss,
+  'income-statement': (p) => loadIncomeStatement(p),
+  'income-expenditure': (p) => loadIncomeExpenditure(p),
+  'trading-account': (p) => loadTradingAccount(p),
+  'cash-flow': (p) => loadCashFlow(p),
 }
 
 function readStatementTable(table: Element): StatementTable {
@@ -318,6 +348,8 @@ export interface BalanceSheet {
   sides: BalanceSide[]
   cards: Array<{ label: string; value: string }>
   footer: string
+  // Parent accounts with postings of their own, which the classic totals (leaf accounts only) leave out (balancesheet.php parent_postings, 3 Dec 2026)
+  notes?: string[]
 }
 
 const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
@@ -355,8 +387,8 @@ export function balanceSheetPath(vertical: boolean) {
 
 export function useBalanceSheet(vertical: boolean, year: string) {
   return useQuery({
-    queryKey: ['reports', 'classicReports', 'balanceSheet', vertical ? 'v' : 'h', year],
-    queryFn: async () => readBalanceSheet(await fetchLegacyDocument(balanceSheetPath(vertical), new URLSearchParams({ yearOnly: year }))),
+    queryKey: ['reports', 'balanceSheet', vertical ? 'v' : 'h', year],
+    queryFn: () => loadBalanceSheet(vertical, year),
     staleTime: 30_000,
     placeholderData: (prev) => prev,
   })
@@ -378,6 +410,7 @@ export function useStatement(def: StatementDef, period: ReportPeriod | null, yea
   return useQuery({
     queryKey: ['reports', 'classicReports', 'statement', def.key, query, usePost ? `${period?.start}|${period?.end}` : ''],
     queryFn: async () => {
+      if (FAPI_STATEMENTS[def.key]) return FAPI_STATEMENTS[def.key](period, year)
       if (def.source === 'json') return STATEMENT_LOADERS[def.key]()
       const doc = usePost && period ? await postPeriod(def, period) : await fetchLegacyDocument(def.path, new URLSearchParams(query))
       return readStatement(doc, def)

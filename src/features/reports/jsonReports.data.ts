@@ -6,6 +6,7 @@ import { loadAllAccounts } from '../generalLedger/accountList.data'
 import { formatDateTimeAmPm } from '../../utils/format'
 import { usDate } from './reportFormat'
 import { loadTerminalStockReport, terminalStockTable } from './terminalStockReport.data'
+import { loadExpenseCategory, loadExpenseEmployee, loadSalesPaymentReport } from './paymentExpenseReports.data'
 import { EXPENSE_REPORT_STATUS_OPTIONS, mapClassicExpenseItem, type FapiClassicExpenseItem } from '../expenseReports/expenseReportsList.queries'
 import type { ClassicOption } from './receivablesClassic.data'
 import type { ReportPeriod, StatementCell, StatementTable, TableReportPage } from './classicReports.data'
@@ -825,4 +826,7 @@ export const JSON_LOADERS: Record<string, (period: ReportPeriod | null, filters:
   'tax-accounts': () => loadTaxAccounts(),
   'recurring-invoices': () => loadRecurringInvoices(),
   'expense-reports': (period, filters) => loadExpenseReports(period, filters),
+  'sales-payment': (_period, filters) => loadSalesPaymentReport(filters),
+  'expenses-by-category': (period, filters) => loadExpenseCategory(period, filters),
+  'expenses-by-employee': (period, filters) => loadExpenseEmployee(period, filters),
 }

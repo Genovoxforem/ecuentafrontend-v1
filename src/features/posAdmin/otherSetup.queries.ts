@@ -1,42 +1,40 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { csrfToken, constOn, loadPosConsts, loadPosPage, requirePosSource } from './posAdminShared'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
+import { loadPosSettings, posOn } from './posAdminShared'
 
-// takepos/admin/other.php — the one tab with a second JSON API:
-// takepos/admin/websocket_manage.php (POST, dataType: 'json'), from the
-// page's own wsCheckStatus()/wsAction() JS. action='status' returns
-// {running, pid}; action='start' / 'stop' / 'restart' return {success,
-// message}. Plus 1 toggle (ENABLE_SOCKETIO_NOTIFICATIONS via
-// core/ajax/constantonoff.php). No classic form-POST fields exist on this
-// tab at all.
+// POS Admin > Other (classic takepos/admin/other.php): the notifications switch from takepos/fapi/settings.php, and the notification (WebSocket)
+// service from takepos/fapi/websocket.php (API #476, admin only; replaces the classic-session takepos/admin/websocket_manage.php):
+//   GET  -> {running, pid, port, server_file, file_exists, platform, node, other_process}
+//   POST {action: start|stop|restart} -> 409 when refused (nothing ran, e.g. "WebSocket server is not running", or another node process holds the port),
+//                                        424 when the action ran and failed. Start / restart were reviewed in code only by the backend.
 export interface OtherSetup {
   socketioNotifications: boolean
   token: string
-  // Read from the rows the classic page prints ("Port", "Server File"); empty without a classic page, so nothing is invented.
   port: string
   serverFile: string
 }
 
-// The text of the second cell of the table row whose first cell is `label` ('' when the page has no such row).
-export function rowValue(doc: Document | null, label: string): string {
-  if (!doc) return ''
-  for (const tr of Array.from(doc.querySelectorAll('tr'))) {
-    const cells = tr.querySelectorAll('td,th')
-    if (cells.length >= 2 && (cells[0].textContent ?? '').trim().toLowerCase() === label.toLowerCase()) return (cells[1].textContent ?? '').trim()
-  }
-  return ''
+interface FapiWebSocket {
+  running: boolean
+  pid: number
+  port: number | string
+  server_file: string
+  file_exists?: boolean
+  other_process?: boolean
 }
+
+const WS = '/takepos/fapi/websocket.php'
 
 export function useOtherSetup() {
   return useQuery({
     queryKey: ['pos-admin', 'other-setup'],
     queryFn: async (): Promise<OtherSetup> => {
-      const [consts, doc] = await Promise.all([loadPosConsts(), loadPosPage('/takepos/admin/other.php')])
-      requirePosSource(consts, doc)
+      const [s, ws] = await Promise.all([loadPosSettings(1), fapiGet<FapiWebSocket>(WS).catch(() => null)])
       return {
-        socketioNotifications: constOn(consts, doc, 'ENABLE_SOCKETIO_NOTIFICATIONS'),
-        token: doc ? csrfToken(doc) : '',
-        port: rowValue(doc, 'Port'),
-        serverFile: rowValue(doc, 'Server File'),
+        socketioNotifications: posOn(s, 'ENABLE_SOCKETIO_NOTIFICATIONS'),
+        token: '',
+        port: ws ? String(ws.port ?? '') : '',
+        serverFile: ws?.server_file ?? '',
       }
     },
     staleTime: 1000 * 15,
@@ -51,11 +49,8 @@ export function useWebSocketStatus() {
   return useQuery({
     queryKey: ['pos-admin', 'websocket-status'],
     queryFn: async (): Promise<WebSocketStatus> => {
-      const body = new URLSearchParams({ action: 'status' })
-      const res = await fetch('/takepos/admin/websocket_manage.php', { method: 'POST', credentials: 'same-origin', body })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const data = (await res.json()) as { running?: boolean; pid?: number }
-      return { running: !!data.running, pid: Number(data.pid) || 0 }
+      const d = await fapiGet<FapiWebSocket>(WS)
+      return { running: !!d.running, pid: Number(d.pid) || 0 }
     },
     staleTime: 1000 * 10,
     refetchInterval: 15000,
@@ -65,14 +60,8 @@ export function useWebSocketStatus() {
 export function useWebSocketAction() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (action: 'start' | 'stop' | 'restart') => {
-      const body = new URLSearchParams({ action })
-      const res = await fetch('/takepos/admin/websocket_manage.php', { method: 'POST', credentials: 'same-origin', body })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const data = (await res.json()) as { success?: boolean; message?: string }
-      if (!data.success) throw new Error(data.message || 'The legacy backend rejected the request.')
-      return data
-    },
+    // a refusal (409) or a failed run (424) comes back from fapiPost as an error with the backend's message
+    mutationFn: async (action: 'start' | 'stop' | 'restart') => fapiPost<{ success?: boolean; message?: string; running?: boolean }>(WS, { action }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-admin', 'websocket-status'] }),
   })
 }

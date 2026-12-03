@@ -1,5 +1,5 @@
 import { get } from "../../../services/axios";
-import { getApiBaseUrl, isSameOriginBackend, buildRequestUrl, dynamicProxyHeaders } from "../../../services/apiConfig";
+import { getApiBaseUrl } from "../../../services/apiConfig";
 
 
 const getApiOrigin = () => {
@@ -29,51 +29,18 @@ const normalizeProduct = (product) => ({
 });
 
 
-let uomMapPromise = null;
-
-const fetchLegacyUomMap = async () => {
-    const response = await fetch(buildRequestUrl("/takeposnew/ajax/ajax.php?action=getProducts&category=0&limit=1000"), {
-        credentials: "same-origin",
-        headers: dynamicProxyHeaders(),
-    });
-    let data;
-    try {
-        data = await response.json();
-    } catch {
-        throw new Error(`ajax.php returned non-JSON (status ${response.status}) — likely no valid session cookie was sent`);
+// The POS product list on takepos/fapi/products.php (API #475, key-authenticated, 3 Dec 2026; POS-4): the rows of /api/pos/products/index.php plus the
+// unit-of-measure choices (has_uom, uom_units) equal to the classic takeposnew/ajax/ajax.php getProducts, so the unit selector also works from the
+// deployed site. 200 rows a page; every page is read.
+export const fetchProducts = async ({ categoryId, search } = {}) => {
+    const out = [];
+    for (let page = 1, pages = 1; page <= pages && page <= 50; page++) {
+        const params = new URLSearchParams({ page: String(page), limit: "200" });
+        if (categoryId) params.set("category", categoryId);
+        if (search) params.set("search", search);
+        const d = (await get(`/takepos/fapi/products.php?${params.toString()}`))?.data ?? {};
+        out.push(...(d.products ?? []));
+        pages = Number(d.pagination?.pages ?? 1) || 1;
     }
-    if (!data.success) throw new Error(data.error || "Failed to load UOM data");
-
-    const map = {};
-    for (const p of data.data || []) {
-        if (p.has_uom) map[p.id] = p.uom_units || [];
-    }
-    return map;
-};
-
-const getUomMap = () => {
-    if (!isSameOriginBackend()) return Promise.resolve({});
-    if (!uomMapPromise) {
-        uomMapPromise = fetchLegacyUomMap().catch((err) => {
-            console.warn("[legacy-uom] ajax.php getProducts failed, UOM selector will be unavailable:", err.message);
-            uomMapPromise = null; // allow a later fetchProducts call to retry
-            return {};
-        });
-    }
-    return uomMapPromise;
-};
-
-export const fetchProducts = async ({ categoryId, search, withUom = true } = {}) => {
-    const params = new URLSearchParams();
-    if (categoryId) params.set("category", categoryId);
-    if (search) params.set("search", search);
-
-    const query = params.toString();
-    const [data, uomMap] = await Promise.all([get(`/api/pos/products/index.php${query ? `?${query}` : ""}`), withUom ? getUomMap() : Promise.resolve({})]);
-
-    return data.products.map((raw) => {
-        const product = normalizeProduct(raw);
-        if (product.hasUom || !uomMap[product.id]) return product;
-        return { ...product, hasUom: true, uomUnits: uomMap[product.id] };
-    });
+    return out.map(normalizeProduct);
 };

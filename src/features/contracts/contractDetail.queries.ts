@@ -1,21 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { contractAction, deleteContract, fetchContract, updateContract, type CreateContractInput } from '../../api/contracts'
+import { contractAction, deleteContract, fetchContract, updateContract, type ContractDetail, type ContractLine, type CreateContractInput } from '../../api/contracts'
 
-// contrat/api/get_lines.php — real, confirmed by reading that file directly:
-// fetches the real Contrat + ContratLigne rows for one contract (session-
-// cookie auth, gated on the real "contrat"->"lire" permission), not a
-// scrape. This is the only real per-contract data source found on this
-// backend — contrat/card.php, contact.php, note.php, follow_up.php,
-// document.php and agenda.php are all classic full-page legacy HTML with
-// no JSON API behind them (checked every one directly), so the rest of the
-// Contract Detail page's tabs are design-only, matching the user's own
-// call: "if don't have the real json api means only design it".
-//
-// The contract's own header fields (ref, ref_customer/vendor, third-party,
-// sales reps, dates, services status counts) aren't duplicated here — they
-// come straight out of useContractsSummary()'s already-parsed row list
-// (contrat/list_ajax.php), matched by id, since that's already real data
-// this app fetches for the Contracts list.
+// The contract and its lines: contrat/fapi/get.php (key-authenticated). The classic contrat/api/get_lines.php (session cookie only, so it failed
+// from the deployed site) is no longer called (3 Dec 2026). Each line carries price_ttc, remise_percent and vat_src_code (SB-1, confirmed by the
+// backend on its test clone against get_lines.php: 1160 / 10 % / "A"); a line without them shows "—". Not seen on newecuenta: it has no contract.
 
 export interface ContractLineRow {
   rowid: number
@@ -24,34 +12,48 @@ export interface ContractLineRow {
   description: string
   qty: number
   price_ht: number
-  price_ttc: number
+  price_ttc: number | null
   tva_tx: string
   vat_src_code: string
-  remise_percent: number
-  remise_type: number
+  remise_percent: number | null
   statut: number
   date_start: string
   date_end: string
   date_start_real: string
   date_end_real: string
-  comment: string
-  category_label: string
 }
 
-interface ContractLinesResponse {
-  success: boolean
-  contract_id: number
-  lines: ContractLineRow[]
-  total_lines: number
+const numOrNull = (v: unknown) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
+
+export function mapContractLine(raw: ContractLine): ContractLineRow {
+  const extra = raw as ContractLine & { price_ttc?: unknown; pu_ttc?: unknown; remise_percent?: unknown; vat_src_code?: unknown; product_label?: unknown }
+  return {
+    rowid: Number(raw.id),
+    fk_product: Number(raw.product_id) || 0,
+    product_label: String(raw.label || extra.product_label || ''),
+    description: String(raw.description ?? ''),
+    qty: Number(raw.qty) || 0,
+    price_ht: Number(raw.pu_ht) || 0,
+    price_ttc: numOrNull(extra.price_ttc ?? extra.pu_ttc),
+    tva_tx: raw.tva_tx === null || raw.tva_tx === undefined ? '' : String(raw.tva_tx),
+    vat_src_code: String(extra.vat_src_code ?? ''),
+    remise_percent: numOrNull(extra.remise_percent),
+    statut: Number(raw.status) || 0,
+    date_start: raw.date_start ?? '',
+    date_end: raw.date_end ?? '',
+    date_start_real: raw.date_start_real ?? '',
+    date_end_real: raw.date_end_real ?? '',
+  }
 }
 
+// The lines come with the contract itself: the same query (and request) as useContractApiDetail, narrowed to the lines.
 export function useContractLines(id: string | undefined) {
   return useQuery({
-    queryKey: ['contracts', 'detail', id, 'lines'],
-    queryFn: async (): Promise<ContractLinesResponse> => {
-      const res = await fetch(`/contrat/api/get_lines.php?id=${id}`, { credentials: 'same-origin' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      return res.json()
+    queryKey: ['contracts', 'fapi-detail', id],
+    queryFn: () => fetchContract(Number(id)),
+    select: (contract: ContractDetail) => {
+      const lines = (contract.lines ?? []).map(mapContractLine)
+      return { contract_id: contract.id, lines, total_lines: lines.length }
     },
     enabled: !!id,
   })
@@ -75,7 +77,6 @@ export function useContractOperation(id: string | undefined) {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['contracts', 'fapi-detail', id] }),
-        queryClient.invalidateQueries({ queryKey: ['contracts', 'detail', id, 'lines'] }),
         queryClient.invalidateQueries({ queryKey: ['contracts'] }),
       ])
     },

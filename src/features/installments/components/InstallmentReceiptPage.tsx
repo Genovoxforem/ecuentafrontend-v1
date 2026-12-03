@@ -110,7 +110,7 @@ export function InstallmentReceiptPage({ icon }: { icon: ComponentType<{ size?: 
                   [
                     ['Received from', `${r.customer}${r.customer_tpin ? ` · TPIN ${r.customer_tpin}` : ''}`],
                     ['Invoice', r.invoice_ref],
-                    ['Installment plan', r.plan_ref],
+                    ['Layby plan', r.plan_ref],
                     ['Payment', `${r.payment_ref}${r.reference ? ` · ${r.reference}` : ''}`],
                     ['Payment method', r.mode || '—'],
                     ['Received in', r.account || '—'],

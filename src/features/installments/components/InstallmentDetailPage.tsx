@@ -53,7 +53,7 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
     <div className="space-y-4">
       <InstallmentHeading
         icon={icon}
-        title={d ? d.plan.ref : 'Installment plan'}
+        title={d ? d.plan.ref : 'Layby plan'}
         action={
           d && (
             <div className="flex flex-wrap items-center gap-2">
@@ -66,7 +66,7 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
         {d ? `${d.invoice.customer} · invoice ${d.invoice.ref}` : ''}
       </InstallmentHeading>
       <NoticeStrip notice={notice} />
-      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the installment plan" />
+      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the layby plan" />
 
       {d && (
         <>
@@ -472,7 +472,7 @@ function Ledger({ d }: { d: NonNullable<ReturnType<typeof usePlanDetail>['data']
   if (d.ledger === null)
     return (
       <Card className="!h-auto">
-        <EmptyState title="No access">The “view installment accounting ledger” right is required.</EmptyState>
+        <EmptyState title="No access">The “view layby accounting ledger” right is required.</EmptyState>
       </Card>
     )
   const dr = d.ledger.reduce((s, l) => s + l.debit, 0)
@@ -481,7 +481,7 @@ function Ledger({ d }: { d: NonNullable<ReturnType<typeof usePlanDetail>['data']
   return (
     <div className="space-y-3">
       <Banner>
-        The invoice is posted by the <b>sales journal</b>; each installment payment is posted by the <b>bank journal</b> (Dr bank / Cr customer receivable) when you transfer it. This module never writes ledger lines itself.
+        The invoice is posted by the <b>sales journal</b>; each layby payment is posted by the <b>bank journal</b> (Dr bank / Cr customer receivable) when you transfer it. This module never writes ledger lines itself.
         {pending ? ' Some payments are not transferred yet — run the Bank journal.' : ''}
       </Banner>
       <Card className="!h-auto !p-0">

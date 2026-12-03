@@ -7,7 +7,7 @@ import { useCustomersSummary } from '../customers/customers.queries'
 import { useUnreconciledEntriesTotal, type BankAccountRow } from '../banking/banking.queries'
 import { ROUTES } from '../../routes'
 import { homeBanks, QUICK_ACTIONS, type HomeDashboard } from './home.queries'
-import type { DashAttention, DashCountry, DashInvoiceRow, DashKpi, DashPeriodSeries, DashSide } from './mainDashboardParser'
+import type { DashAttention, DashCountry, DashInvoiceRow, DashKpi, DashPeriodSeries, DashSide } from './homeDashboard.data'
 
 // Dashboard figures are computed from the same invoice and banking FAPI rows
 // used by the React lists. Sales KPIs use standard invoices only (type 0);

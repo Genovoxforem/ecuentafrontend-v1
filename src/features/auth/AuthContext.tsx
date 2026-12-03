@@ -71,10 +71,6 @@ function clearCachedMe() {
   }
 }
 
-// Upper bound on how long sign-in waits for the legacy session (the backend's
-// login answer takes about 0.6 s).
-const LEGACY_SESSION_WAIT_MS = 8000
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [cached] = useState(readCachedMe)
   const [user, setUser] = useState<AuthUser | null>(cached?.user ?? null)
@@ -143,15 +139,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionExpiredMessage(null)
     const data = await loginRequest(credentials)
     setStoredToken(data.bearer_token)
-    // Waited for (alongside fetchMe) before the app opens: the dashboard and most
-    // list pages read legacy endpoints, and one that reaches the backend before
-    // this login finishes gets the login page back. It never throws, and the
-    // wait is capped so a slow backend can't hold up the sign-in itself.
+    // The classic (index.php) login runs in the background: sign-in no longer waits for it (2-4 s on newecuenta, and the dashboard reads only
+    // fapi JSON). Classic reads wait for it themselves (waitForLegacySession in legacySession.ts). It never throws.
     // Started only after the API login has answered: started together with it (tried 22 Oct 2026) the two logins raced on the PHP
     // session cookie, the legacy login was refused, and every session-only call (menu, users, projects) got the login page back.
-    const legacySession = establishLegacySession(credentials.login, credentials.password)
+    void establishLegacySession(credentials.login, credentials.password)
     const me = await fetchMe(data.user_id)
-    await Promise.race([legacySession, new Promise((resolve) => window.setTimeout(resolve, LEGACY_SESSION_WAIT_MS))])
     setUser(me.user)
     setRights(me.permissions)
     setStatus('authenticated')

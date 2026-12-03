@@ -5,8 +5,7 @@ import type { EmailTemplateEdit } from './emailTemplatesParser'
 // position, topic, joinfiles, content, ... } }). Compared on newecuenta on 30 Nov 2026 with the classic edit row (admin/mails_templates.php?action=edit) for templates 1-8 and 19, read
 // through the page's own parser: label, type, private flag, position, subject, content and the attach flag are equal for all 9. Only the way an empty value is written differs, and the
 // form's selects take the classic one: no language is "0" (the API says ""), no owner is "-1" (the API says 0), and an unchecked attach box is "" (the API says "0").
-// The LIST of templates is not read from the endpoint yet: it answers 19 rows where the classic page lists 9 (the others belong to modules that are off) and its `enabled` is a PHP
-// condition ("isModEnabled(\"adherent\")") instead of a result (AN-136).
+// The list itself is read from the same endpoint since 3 Dec 2026 (emails.queries.ts), with the classic filters.
 export interface FapiMailTemplate {
   id: number
   label: string

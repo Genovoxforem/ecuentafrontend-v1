@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 import { useBankAccountDictionary, usePaymentModeDictionary } from '../../api/lookups'
-import { parseLegacyJson } from '../../shared/legacyHtmlFetch'
 
 // The invoice card's action buttons on compta/facture/fapi (key-authenticated JSON; replaces compta/sales/api/{invoice,email,
 // payment,receipt}.php, which need a PHP session cookie). Send WhatsApp is deliberately not implemented: WhatsAppSender is
@@ -234,15 +233,14 @@ export function useCanDeleteInvoicePayment(facid: string | undefined) {
   })
 }
 
-const CLASSIC_PAYMENT_API = '/compta/sales/api/payment.php'
-
-async function postClassicPayment<T>(fields: Record<string, string>): Promise<T> {
-  const body = new FormData()
-  for (const [k, v] of Object.entries(fields)) body.append(k, v)
-  const res = await fetch(CLASSIC_PAYMENT_API, { method: 'POST', credentials: 'same-origin', body })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  return parseLegacyJson<T>(res)
-}
+// Deleting a payment from the invoice card: compta/paiement/fapi/delete.php (key-authenticated, SB-5 / AN-144, 3 Dec 2026). The classic-session
+// compta/sales/api/payment.php is no longer called.
+//   GET ?id=N   the check the dialog shows: has_ledger_entry, ledger_entry_ids, has_bank_entry, bank_label, bank_ref, bank_entry_ids (the classic
+//               check_delete_conditions fields) plus can_delete and the reasons when it cannot be deleted
+//   POST {id, delete_bank_entry: 0|1, delete_ledger_entry: 0|1}   deletes as the classic dialog does, honours the two options, re-opens the invoices
+//               it settled and runs the delete trigger; 409 for a reconciled bank line, a bank line already in accounting or exported / validated
+//               ledger rows (nothing written). Checked live (GET) on payment 93; the delete was tested by the backend on its clone only.
+const PAYMENT_DELETE = '/compta/paiement/fapi/delete.php'
 
 export interface PaymentDeleteConditions {
   hasLedgerEntry: boolean
@@ -258,9 +256,8 @@ export function usePaymentDeleteConditions(payid: string | null) {
   return useQuery({
     queryKey: ['salesInvoice', 'paymentDeleteConditions', payid],
     queryFn: async (): Promise<PaymentDeleteConditions> => {
-      const d = await postClassicPayment<{ success?: boolean; message?: string; data?: Record<string, unknown> }>({ action: 'check_delete_conditions', payid: payid ?? '' })
-      if (!d.success || !d.data) throw new Error(d.message || 'This payment cannot be deleted.')
-      const x = d.data
+      const x = await fapiGet<Record<string, unknown>>(PAYMENT_DELETE, { id: Number(payid) })
+      if (x.can_delete === false) throw new Error((Array.isArray(x.reasons) ? x.reasons.map(String).join(' ') : '') || 'This payment cannot be deleted.')
       const ids = (v: unknown) => (Array.isArray(v) ? v.map(String) : [])
       return {
         hasLedgerEntry: !!x.has_ledger_entry,
@@ -282,13 +279,8 @@ export function useDeleteInvoicePayment(facid: string | undefined) {
   return useMutation({
     retry: false,
     mutationFn: async (input: { payid: string; deleteBankEntry: boolean; deleteLedgerEntry: boolean }) => {
-      const d = await postClassicPayment<{ success?: boolean; message?: string }>({
-        action: 'delete_payment',
-        payid: input.payid,
-        delete_bank_entry: input.deleteBankEntry ? '1' : '0',
-        delete_ledger_entry: input.deleteLedgerEntry ? '1' : '0',
-      })
-      if (!d.success) throw new Error(d.message || 'Failed to delete payment')
+      // a refusal (409 with the reason) comes back from fapiPost as an error with the message
+      await fapiPost(PAYMENT_DELETE, { id: Number(input.payid), delete_bank_entry: input.deleteBankEntry ? 1 : 0, delete_ledger_entry: input.deleteLedgerEntry ? 1 : 0 })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['salesInvoice', facid] }),
   })

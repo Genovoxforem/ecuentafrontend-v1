@@ -345,6 +345,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
       // An asset's own card (/fixed-assets/view/:id) is opened from the asset lists and belongs to Fixed Asset.
       (location.pathname.startsWith('/fixed-assets/') ? SECTIONS.find((section) => section.key === 'fixed-asset') : undefined) ??
       (location.pathname.startsWith('/installments/') ? SECTIONS.find((section) => section.key === 'installment') : undefined) ??
+      (location.pathname.startsWith('/lead-management/') ? SECTIONS.find((section) => section.key === 'leads') : undefined) ??
       // Payroll V2's own tab screens (Templates, Shifts, Settings…) have no menu entry; they belong with its Dashboard.
       (location.pathname.startsWith(`${ROUTES.payrollV2Dashboard}/`)
         ? SECTIONS.find((section) => section.items.some((item) => itemContainsPath(item, { ...location, pathname: ROUTES.payrollV2Dashboard, search: '' })))

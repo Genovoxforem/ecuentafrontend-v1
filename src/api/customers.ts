@@ -350,3 +350,19 @@ export async function deleteCustomerAbsoluteDiscount(input: { socid: number; id:
   const res = await fapi.post<FapiEnvelope<unknown>>('/societe/fapi/discounts.php', input, { params: { action: 'delete_absolute', socid: input.socid }, validateStatus: () => true })
   unwrapRebates(res.data, 'Could not delete the discount.')
 }
+
+/**
+ * societe/fapi/logo.php (API #450, built 1 Dec 2026): GET ?socid= answers { id, logo: { file, url, url_small, url_mini } }; POST multipart stores the
+ * logo the way the classic card does (a non-image answers 415, an oversized file 413); DELETE removes it. Checked live on 3 Dec 2026 with GET only (socid 1:
+ * no logo; no key: 401; no socid: 400 "socid is required"). The upload and delete were run by the backend on its test customer, not from here. The multipart
+ * field is `logo`, the name of the classic card's own file input (societe-wizard.js).
+ */
+export async function uploadThirdPartyLogo(socid: number, file: File): Promise<void> {
+  const body = new FormData()
+  body.append('logo', file)
+  await fapi.post('/societe/fapi/logo.php', body, { params: { socid } })
+}
+
+export async function deleteThirdPartyLogo(socid: number): Promise<void> {
+  await fapi.delete('/societe/fapi/logo.php', { params: { socid } })
+}

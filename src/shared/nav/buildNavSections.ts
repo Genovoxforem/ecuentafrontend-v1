@@ -36,6 +36,7 @@ const MAINMENU_TO_INTERNAL_KEY: Record<string, string> = {
   kitchen: 'kitchen',
   asset: 'fixed-asset',
   installment: 'installment',
+  leads: 'leads',
   fixedasset: 'fixed-asset',
   generalledger: 'general-ledger',
   ticket: 'ticket',
@@ -232,7 +233,9 @@ export function buildNavSections(menu: AppMenuResponse, existingSections: NavSec
           : tree.map((node) => mapNode(internalKey, node, pathIndex))
     return {
       key: internalKey,
-      label: existing?.label ?? tm.title,
+      // the section's own name on this instance (e.g. "Layby" for mainmenu=installment since 3 Dec 2026); the local file's label only when the
+      // backend gives none
+      label: tm.title?.trim() || existing?.label || tm.key,
       icon: existing?.icon ?? fallbackIcon,
       items: internalKey === 'reports' ? withAllReportsLink(items) : items,
     }

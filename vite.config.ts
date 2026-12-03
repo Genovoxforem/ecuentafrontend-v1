@@ -62,6 +62,8 @@ const BACKEND_OWNED_PATHS = [
   '/asset_old',
   // Installment Sales (installment/*.php and installment/api/*.php); the app's own pages are /installments/..., a different segment.
   '/installment',
+  // Lead Management (leads/index.php, leads/*_ajax.php, leads/js/*); the app's own pages are /lead-management/..., a different segment.
+  '/leads',
 ] as const
 
 // Production deploys this build's dist/ output onto the backend's own
@@ -354,6 +356,7 @@ const devProxy: Record<string, ProxyOptions> = {
       '^/asset(/|$)': proxyConfig(BACKEND_URL),
       '^/asset_old(/|$)': proxyConfig(BACKEND_URL),
       '^/installment(/|$)': proxyConfig(BACKEND_URL),
+      '^/leads(/|$)': proxyConfig(BACKEND_URL),
       // Real Purchase Invoice / Landed Cost Invoice / User dropdown options
       // for the Landed Cost create page (expensereport/landedcostbilled.php)
       // — see warehouseHtmlParser.ts's parseLandedCostFormOptions.

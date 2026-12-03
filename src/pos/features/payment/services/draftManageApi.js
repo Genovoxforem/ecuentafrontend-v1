@@ -1,10 +1,13 @@
-import { isSameOriginBackend, buildRequestUrl, dynamicProxyHeaders } from "../../../services/apiConfig";
+import { post } from "../../../services/axios";
 
+// POS draft invoices on takepos/fapi/draft.php (API #474, key-authenticated, 3 Dec 2026; POS-5 / POS-6). It replaces the classic-session
+// takeposnew/ajax/ajax.php saveDraft / deleteDraftInvoice, so a true draft (statut 0, (PROVn) ref, no stock movement) is also saved from the deployed
+// site. The backend checked it against ajax.php on its clone: the same facture / facturedet rows; every input is checked first (422), one transaction.
+//   POST {action: "save", cart, customer_id, terminal, place, invoice_id?} -> {invoice_id, ref, totals, lines}
+//   POST {action: "delete", invoice_id}                                     -> drafts only (409 otherwise)
+const DRAFT = "/takepos/fapi/draft.php";
 
-export const saveLegacyDraftInvoice = async ({ cart, customerId, terminal, place }) => {
-    if (!isSameOriginBackend()) {
-        throw new Error("Saving a true draft needs a same-origin session — not available on the currently configured connection.");
-    }
+export const saveLegacyDraftInvoice = async ({ cart, customerId, terminal, place, invoiceId }) => {
     const items = cart.map((item) => ({
         label: item.name,
         product_id: item.id,
@@ -16,49 +19,21 @@ export const saveLegacyDraftInvoice = async ({ cart, customerId, terminal, place
         vat_src_code: item.vatSrcCode || "",
         discount_percent: item.discountPercent || 0,
     }));
-
-    const response = await fetch(buildRequestUrl("/takeposnew/ajax/ajax.php"), {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", ...dynamicProxyHeaders() },
-        body: new URLSearchParams({
-            action: "saveDraft",
-            cart: JSON.stringify(items),
-            customer_id: String(customerId || 0),
-            terminal: String(terminal || 1),
-            place: String(place || 0),
-        }),
+    const res = await post(DRAFT, {
+        action: "save",
+        cart: items,
+        customer_id: Number(customerId) || 0,
+        terminal: Number(terminal) || 1,
+        place: Number(place) || 0,
+        ...(invoiceId ? { invoice_id: Number(invoiceId) } : {}),
     });
-    let data;
-    try {
-        data = await response.json();
-    } catch {
-        
-        const err = new Error(`saveDraft returned non-JSON (status ${response.status}) — likely no valid session cookie was sent`);
-        err.staleSession = true;
-        throw err;
-    }
-    
-    if (data.error || !data.success) throw new Error(data.error || "Failed to save draft");
-    return data;
+    const d = res?.data ?? {};
+    if (!d.invoice_id) throw new Error(res?.message || "Failed to save draft");
+    // the shape the payment hook reads (the earlier saveDraft answer)
+    return { success: true, invoice_id: d.invoice_id, invoice_ref: d.ref, totals: d.totals, lines: d.lines };
 };
 
 export const deleteLegacyDraftInvoice = async (invoiceId) => {
-    if (!isSameOriginBackend()) {
-        throw new Error("Deleting a draft needs a same-origin session — not available on the currently configured connection.");
-    }
-    const response = await fetch(buildRequestUrl("/takeposnew/ajax/ajax.php"), {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", ...dynamicProxyHeaders() },
-        body: new URLSearchParams({ action: "deleteDraftInvoice", invoice_id: invoiceId }),
-    });
-    let data;
-    try {
-        data = await response.json();
-    } catch {
-        throw new Error(`deleteDraftInvoice returned non-JSON (status ${response.status}) — likely no valid session cookie was sent`);
-    }
-    if (!data.success) throw new Error(data.error || "Failed to delete draft invoice");
-    return data;
+    const res = await post(DRAFT, { action: "delete", invoice_id: Number(invoiceId) });
+    return { success: true, ...(res?.data ?? {}) };
 };

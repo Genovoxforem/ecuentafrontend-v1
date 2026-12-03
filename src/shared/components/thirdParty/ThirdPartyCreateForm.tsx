@@ -45,12 +45,21 @@ import { Card } from '../dashboard/DashboardKit'
 import { StickyFormShell, WizardStepper } from '../layout/StickyFormShell'
 import { SOCIAL_LINK_FIELDS, SocialLinksStep } from '../forms/SocialLinksStep'
 import { type IconType, type FieldSpec, StepFields } from '../forms/StepFormFields'
-import axios from 'axios'
-import { createThirdParty, updateThirdParty } from '../../../api/customers'
+import { createThirdParty, deleteThirdPartyLogo, updateThirdParty, uploadThirdPartyLogo } from '../../../api/customers'
 import type { CustomerProfile, ThirdPartyExtra } from '../../../features/customers/customerDetail.queries'
 import { useThirdPartyFormOptions, useStatesByCountry } from '../../../features/customers/thirdPartyOptions.queries'
 import { ROUTES } from '../../../routes'
-import { validateTpin } from './thirdPartyFormValidation'
+import { isZambia, serverError, validateTpin } from './thirdPartyFormValidation'
+import { CompanyLogoField } from './CompanyLogoField'
+
+// A refusal the form can point at: `step` is the wizard step that holds the field (0 = Basic details, where the Tpin and the logo are).
+class FormStepError extends Error {
+  step?: number
+  constructor(message: string, step?: number) {
+    super(message)
+    this.step = step
+  }
+}
 
 const TITLE_OPTIONS = ['Mr', 'Mrs', 'Ms', 'Miss']
 
@@ -300,6 +309,11 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
   const { data: formOptions, isLoading: formOptionsLoading } = useThirdPartyFormOptions()
 
   const [step, setStep] = useState(0)
+  // Company logo (societe/fapi/logo.php): a chosen file is sent after the third party is saved; `removeLogo` deletes the saved one (edit only).
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [removeLogo, setRemoveLogo] = useState(false)
+  // Once created, a retry (e.g. after a refused logo) must not create the third party again.
+  const createdIdRef = useRef<number | null>(null)
 
   const [values, setValues] = useState<Record<string, string>>(() => {
     // firstName/lastName/nameTitle back the compound NameField below; `name`
@@ -490,6 +504,11 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
       // societe/fapi/create.php takes the main fields and, since 16 Oct 2026, the 29 extended ones the wizard collects
       // (last name, group, sales rep, tags, legal form, workforce, incoterms, state, barcode, social links ...). Empty
       // values are left out; the response lists anything the class could not apply under `notes`.
+      // Already created by an earlier attempt whose logo was refused: only the logo is sent again.
+      if (createdIdRef.current) {
+        if (logoFile) await sendLogo(createdIdRef.current)
+        return { ok: true, id: createdIdRef.current }
+      }
       try {
         const social = Object.fromEntries(SOCIAL_LINK_FIELDS.map((sf) => [sf.key.toLowerCase(), values[sf.key]?.trim() ?? '']).filter(([, v]) => v))
         const num = (v: string | undefined) => (v ? Number(v) : undefined)
@@ -534,10 +553,13 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
           suppcats: selectedVendorCategoryId ? [Number(selectedVendorCategoryId)] : undefined,
           ...social,
         })
+        createdIdRef.current = created.id
+        if (logoFile) await sendLogo(created.id)
         return { ok: true, id: created.id }
       } catch (err) {
-        if (axios.isAxiosError(err) && typeof err.response?.data?.message === 'string') throw new Error(err.response.data.message)
-        throw err
+        if (err instanceof FormStepError) throw err
+        const e = serverError(err)
+        throw new FormStepError(e.message, e.field === 'tpin' ? 0 : undefined)
       }
     },
     onSuccess: (data) => {
@@ -549,8 +571,20 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
       // checked above, but this mutation's return type marks id optional).
       navigate(data.id ? ROUTES.customerDetail.replace(':id', String(data.id)) : cancelPath)
     },
-    onError: (err: unknown) => setFormError(err instanceof Error ? err.message : 'Failed to create third party'),
+    onError: (err: unknown) => {
+      setFormError(err instanceof Error ? err.message : 'Failed to create third party')
+      if (err instanceof FormStepError && err.step !== undefined) setStep(err.step)
+    },
   })
+
+  // The chosen logo, after the third party is saved; a refusal names the reason (not an image: 415, too large: 413) and keeps the form open.
+  async function sendLogo(id: number) {
+    try {
+      await uploadThirdPartyLogo(id, logoFile!)
+    } catch (err) {
+      throw new FormStepError(`The third party is saved, but the logo was not: ${serverError(err).message}`, 0)
+    }
+  }
 
   // POST societe/fapi/update.php?id= with only the fields that differ from what was loaded.
   const updateMutation = useMutation({
@@ -613,8 +647,16 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
         try {
           await updateThirdParty({ id: profile!.id, ...body })
         } catch (err) {
-          if (axios.isAxiosError(err) && typeof err.response?.data?.message === 'string') throw new Error(err.response.data.message)
-          throw err
+          const e = serverError(err)
+          throw new FormStepError(e.message, e.field === 'tpin' ? 0 : undefined)
+        }
+      }
+      if (logoFile) await sendLogo(profile!.id)
+      else if (removeLogo) {
+        try {
+          await deleteThirdPartyLogo(profile!.id)
+        } catch (err) {
+          throw new FormStepError(`The changes are saved, but the logo was not removed: ${serverError(err).message}`, 0)
         }
       }
       return profile!.id
@@ -623,7 +665,10 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
       queryClient.invalidateQueries({ queryKey: ['customers'] })
       navigate(ROUTES.customerDetail.replace(':id', String(id)))
     },
-    onError: (err: unknown) => setFormError(err instanceof Error ? err.message : 'Failed to save the third party'),
+    onError: (err: unknown) => {
+      setFormError(err instanceof Error ? err.message : 'Failed to save the third party')
+      if (err instanceof FormStepError && err.step !== undefined) setStep(err.step)
+    },
   })
   const submitting = createMutation.isPending || updateMutation.isPending
 
@@ -631,7 +676,7 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
     if (!values.name.trim()) return 'First name is required.'
     // An older record may have no TPIN: only insist on it when creating or when it is being changed.
     const tpinRequired = !profile || values.tpin !== (initialRef.current.tpin ?? '')
-    return validateTpin(values.tpin, tpinRequired)
+    return validateTpin(values.tpin, tpinRequired, isZambia(values.country))
   }
 
   function handleSubmit() {
@@ -770,6 +815,18 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
             columns={4}
             renderField={(field) => (field.type === 'name' ? <NameField key={field.key} values={values} setValues={setValues} required={field.required} /> : undefined)}
           />
+          {step === 0 && (
+            <CompanyLogoField
+              file={logoFile}
+              onFile={(f) => {
+                setLogoFile(f)
+                if (f) setRemoveLogo(false)
+              }}
+              currentUrl={profile?.logoUrl || ''}
+              remove={removeLogo}
+              onRemove={setRemoveLogo}
+            />
+          )}
           {step === 2 && <SocialLinksStep values={values} onChange={setField} />}
         </>
       </Card>

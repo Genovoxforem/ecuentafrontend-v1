@@ -29,54 +29,55 @@ import {
 } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
-import { useClassicFormats, useExportDatasets } from '../exportImportClassic.data'
+import { useExportDatasets, useExportFormats } from '../exportAssistant.data'
 import { SetupShell } from './SetupShell'
+import { ExportWizard } from './ExportWizard'
 
 type IconType = ComponentType<{ size?: number; className?: string }>
 
-// The icon of a dataset row is the Font Awesome class the classic page prints; the closest icon of this app's set stands in for it.
-const DATASET_ICONS: Array<[string, IconType]> = [
-  ['fa-users', Users],
-  ['fa-user-tie', User],
-  ['fa-user', User],
-  ['fa-address-book', Contact],
-  ['fa-file-signature', FileSignature],
-  ['fa-file-invoice', FileText],
-  ['fa-file-lines', FileText],
-  ['fa-sitemap', Network],
-  ['fa-calendar-alt', CalendarDays],
-  ['fa-laptop-house', Warehouse],
-  ['fa-tag', Tag],
-  ['fa-star', Star],
-  ['fa-concierge-bell', ConciergeBell],
-  ['fa-store', Store],
-  ['fa-dolly', Truck],
-  ['fa-suitcase', Briefcase],
-  ['fa-ambulance', Ambulance],
-  ['fa-wallet', Wallet],
-  ['fa-umbrella-beach', Umbrella],
-  ['fa-credit-card', CreditCard],
-  ['fa-building-columns', Landmark],
-  ['fa-chart-line', TrendingUp],
-  ['fa-cubes', Boxes],
-]
-
-const iconFor = (classes: string): IconType | null => {
-  const names = classes.split(/\s+/)
-  return DATASET_ICONS.find(([name]) => names.includes(name))?.[1] ?? null
+// The icon of a dataset row: the closest icon of this app's set to the dataset's Dolibarr picto (the classic page prints a Font Awesome icon for it).
+const DATASET_ICONS: Record<string, IconType> = {
+  group: Users,
+  company: User,
+  contact: Contact,
+  propal: FileSignature,
+  order: FileText,
+  bill: FileText,
+  project: Network,
+  action: CalendarDays,
+  conferenceorbooth: Star,
+  resource: Warehouse,
+  category: Tag,
+  product: Boxes,
+  service: ConciergeBell,
+  stock: Store,
+  movement: TrendingUp,
+  dolly: Truck,
+  dollyrevert: Truck,
+  contract: FileSignature,
+  intervention: Ambulance,
+  trip: Briefcase,
+  holiday: Umbrella,
+  payment: CreditCard,
+  account: Landmark,
+  accounting: Wallet,
+  bom: Boxes,
 }
 
-// Setup > Export Assistant (the classic exports/index.php) and New Export (exports/export.php, step 1). The backend has no JSON API for the export models or
-// the exportable datasets (exports/fapi/* answers 404, checked 18 Nov 2026), so both lists are read from the classic pages (exportImportClassic.data.ts).
-// The earlier 17 Nov text "Page Not Available" came from a call without the classic session: with it both pages answer. Step 2 and later of the classic wizard
-// (fields, filters, file format, the file) are not built; the round arrow of each dataset is therefore shown but off.
+const iconFor = (picto: string): IconType | null => DATASET_ICONS[picto] ?? null
+
+// Setup > Export Assistant (formats) and New Export (step 1, the exportable datasets): exports/fapi/formats.php and datasets.php (exportAssistant.data.ts).
+// The round arrow of a dataset opens steps 2-5 (ExportWizard.tsx, exports/fapi/export.php): fields, filters, file format, the file.
 export function ExportAssistant() {
   // The step lives in the address (?step=new), so the "New Export" / "New Import" menu entries, the + button and the back arrow all work from the same page.
   const [searchParams, setSearchParams] = useSearchParams()
   const step: 'list' | 'new' = searchParams.get('step') === 'new' ? 'new' : 'list'
   const setStep = (next: 'list' | 'new') => setSearchParams(next === 'new' ? { step: 'new' } : {})
-  const formats = useClassicFormats('exports')
+  const formats = useExportFormats()
   const datasets = useExportDatasets()
+  const dataset = searchParams.get('dataset')
+
+  if (step === 'new' && dataset) return <ExportWizard dataset={dataset} onBack={() => setSearchParams({ step: 'new' })} />
 
   if (step === 'new') {
     return (
@@ -97,7 +98,7 @@ export function ExportAssistant() {
               <span />
             </div>
             {datasets.data.map((d) => {
-              const Icon = iconFor(d.icon)
+              const Icon = iconFor(d.picto)
               return (
                 <div key={d.code} className="grid grid-cols-[1fr_2fr_3rem] px-4 py-2.5 border-b border-border last:border-0 items-center">
                   <span className="text-sm text-text!">{d.module}</span>
@@ -106,9 +107,9 @@ export function ExportAssistant() {
                     {d.label}
                   </span>
                   <span className="flex justify-end">
-                    <span aria-label={`${d.label} (step 2 not available)`} title="Steps 2 and later of the export wizard are not built: the backend has no API for them" className="text-text-faint opacity-50 cursor-default">
+                    <button type="button" aria-label={`Export ${d.label}`} title={d.allowed ? 'Next step: choose the fields' : 'You do not have the right to export this dataset'} disabled={!d.allowed} onClick={() => setSearchParams({ step: 'new', dataset: d.code })} className="text-brand hover:brightness-125 disabled:opacity-40">
                       <CircleArrowRight size={16} />
-                    </span>
+                    </button>
                   </span>
                 </div>
               )

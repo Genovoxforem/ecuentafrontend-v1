@@ -1,24 +1,16 @@
-import {
-  periodValue,
-  readClassicTable,
-  readOptions,
-  setIf,
-  tableOf,
-  useClassicPage,
-  type ClassicOption,
-  type TablePage,
-} from './receivablesClassic.data'
+import { useQuery } from '@tanstack/react-query'
+import { ROUTES } from '../../routes'
+import { fapiOptions, fapiTable, loadFapiReport, type ClassicOption, type TablePage } from './receivablesClassic.data'
 import { useVendorCreditNotes } from './vendorCreditNotes.data'
 import { useVendorCreditAging, useVendorRefundHistory } from './vendorAging.data'
 
-// The Payables reports of the Reports Center that have no JSON API: they are read from the classic page itself with the classic session, the way the
-// Receivables reports are (receivablesClassic.data.ts). Read on newecuenta on 11 Nov 2026 (fixtures tests/fixtures/reports-payables-*.html). Every page
-// takes its period as `newdatepicker=MM/DD/YYYY-MM/DD/YYYY` (the classic page opens on today, Vendor Report on the month) and answers a table#example:
-//   fourn/commande/listreport.php            search_sale, search_user, search_product_category   Ref. | Ref. order vendor | Request author | Third-party | City | Order date | Planned date of delivery | Amount (excl. tax) | Amount(incl.tax) | Status
-//   (Vendor Report now reads compta/resultat/fapi/vendor_report.php, see partyReports.data.ts)
-//   (Vendor Credit Notes, Credit Note Aging and Refund History now read compta/resultat/fapi, see vendorCreditNotes.data.ts and vendorAging.data.ts)
-// (Vendor Balance now reads compta/resultat/fapi/vendor_balance.php, see vendorBalance.data.ts)
-// The instance has no vendor and no vendor invoice, so no row of any of these pages has been seen yet: the tables print whatever the classic page prints.
+// Payables reports of the Reports Center.
+//   Purchase Order List: fourn/commande/fapi/listreport.php (API #456, key-authenticated, 3 Dec 2026), the 10 classic columns (Ref. | Third-party |
+//   Order / Deliv. | Amount Excl. | Amount Incl. | Author | Billed | Invoice | Reception | Status); the classic fourn/commande/listreport.php is no longer read.
+//   newecuenta has no purchase order, so no row has been seen yet.
+//   (Vendor Report reads compta/resultat/fapi/vendor_report.php, see partyReports.data.ts)
+//   (Vendor Credit Notes, Credit Note Aging and Refund History read compta/resultat/fapi, see vendorCreditNotes.data.ts and vendorAging.data.ts)
+//   (Vendor Balance reads compta/resultat/fapi/vendor_balance.php, see vendorBalance.data.ts)
 
 // ---- Purchase Order List ------------------------------------------------------------------------------------------------------------------------------
 
@@ -34,27 +26,26 @@ export interface PurchaseOrderPage extends TablePage {
   options: { salesReps: ClassicOption[]; users: ClassicOption[]; productCategories: ClassicOption[] } & Record<string, ClassicOption[]>
 }
 
-export function purchaseOrderParams(f: PurchaseOrderFilters): URLSearchParams {
-  const p = new URLSearchParams({ newdatepicker: periodValue(f.start, f.end) })
-  setIf(p, 'search_sale', f.salesRep, ['', '0'])
-  setIf(p, 'search_user', f.user, ['', '-1'])
-  setIf(p, 'search_product_category', f.productCategory, ['', '-1', '0'])
-  return p
-}
-
-export function readPurchaseOrders(doc: Document): PurchaseOrderPage {
-  return {
-    table: readClassicTable(tableOf(doc, 'table#example', 'purchase order table')),
-    options: {
-      salesReps: readOptions(doc, 'search_sale'),
-      users: readOptions(doc, 'search_user'),
-      productCategories: readOptions(doc, 'search_product_category'),
-    },
-  }
+export function purchaseOrderFapiParams(f: PurchaseOrderFilters): Record<string, string | undefined> {
+  const pick = (v: string, all: string[]) => (all.includes(v) ? undefined : v)
+  return { date_from: f.start, date_to: f.end, sales_rep: pick(f.salesRep, ['', '0']), user: pick(f.user, ['', '-1']), product_category: pick(f.productCategory, ['', '-1', '0']) }
 }
 
 export function usePurchaseOrderList(f: PurchaseOrderFilters) {
-  return useClassicPage('purchaseOrderList', '/fourn/commande/listreport.php', purchaseOrderParams(f), readPurchaseOrders)
+  const params = purchaseOrderFapiParams(f)
+  return useQuery({
+    queryKey: ['reports', 'fapiTable', 'purchaseOrderList', params],
+    queryFn: async (): Promise<PurchaseOrderPage> => {
+      const d = await loadFapiReport('/fourn/commande/fapi/listreport.php', params)
+      const o = d.options ?? {}
+      return {
+        table: fapiTable(d, (key, it) => (key === 'ref' && it.id ? ROUTES.purchaseOrderDetail.replace(':id', String(it.id)) : null)),
+        options: { salesReps: fapiOptions(o.sales_reps), users: fapiOptions(o.users), productCategories: fapiOptions(o.product_categories) },
+      }
+    },
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
+  })
 }
 
 // ---- Vendor Report: read from compta/resultat/fapi/vendor_report.php, see partyReports.data.ts --------------------------------------------------------------------------

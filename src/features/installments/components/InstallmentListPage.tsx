@@ -80,25 +80,25 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
           <InBanner>
             {data?.rights.create && (
               <Link to={ROUTES.installmentNew} className={PRIMARY_BTN}>
-                <Plus size={14} /> Create installment
+                <Plus size={14} /> Create Layby
               </Link>
             )}
           </InBanner>
-          <InstallmentHeading icon={icon} title="Installment plans">
-            Every installment plan with its progress, next due date and status.
+          <InstallmentHeading icon={icon} title="Layby plans">
+            Every layby plan with its progress, next due date and status.
           </InstallmentHeading>
           <InstallmentSubNav active="list" />
           <NoticeStrip notice={notice} />
         </>
       }
     >
-      <QueryStates loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} what="the installment plans" />
+      <QueryStates loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} what="the layby plans" />
 
       {data && t && (
         <>
           <KpiRow>
             <AssetKpi label="Plans" value={int(data.pagination.total)} note="in this view" />
-            <AssetKpi label="Installment amount" value={<Cur value={t.amount} currency="ZMW" />} note="active + completed" />
+            <AssetKpi label="Layby amount" value={<Cur value={t.amount} currency="ZMW" />} note="active + completed" />
             <AssetKpi label="Collected" value={<Cur value={t.paid} currency="ZMW" />} note={t.amount ? `${Math.round((t.paid / t.amount) * 100)}% of scheduled` : ''} tone="ok" />
             <AssetKpi label="Outstanding" value={<Cur value={t.outstanding} currency="ZMW" />} tone={t.outstanding ? 'warn' : 'ok'} />
           </KpiRow>
@@ -147,7 +147,7 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
 
           <ScrollCard>
             {data.items.length === 0 ? (
-              <EmptyState title={`No installment plan${filtered ? ' matches' : ' yet'}`}>
+              <EmptyState title={`No layby plan${filtered ? ' matches' : ' yet'}`}>
                 {data.rights.create && (
                   <>
                     Start with{' '}

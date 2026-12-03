@@ -635,6 +635,12 @@ export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
             </div>
           </div>
           {zraSync.isError && <p className="text-xs text-danger mt-2">{zraSync.error instanceof Error ? zraSync.error.message : 'Sync failed.'}</p>}
+          {zraSync.data && (
+            <p className={`text-xs mt-2 ${zraSync.data.ok ? 'text-success-fg' : 'text-warning-fg'}`} role="status">
+              ZRA: {zraSync.data.zra_code ? `${zraSync.data.zra_code} - ` : ''}
+              {zraSync.data.zra_status || zraSync.data.message || (zraSync.data.updated ? 'Updated' : 'No change')}
+            </p>
+          )}
           <div className="space-y-2 mt-3 text-sm">
             <div className="flex items-center justify-between">
               <span className="text-text-muted">ZRA Invoice Status</span>

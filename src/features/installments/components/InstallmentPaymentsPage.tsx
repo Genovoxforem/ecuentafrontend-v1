@@ -49,15 +49,15 @@ export function InstallmentPaymentsPage({ icon, receipts = false }: { icon: Comp
     <StickyListLayout
       header={
         <>
-          <InstallmentHeading icon={icon} title={receipts ? 'Receipts' : 'Installment payments'}>
-            {receipts ? 'One receipt per payment; reversed payments keep their receipt as cancelled.' : 'Every payment recorded against an installment plan.'}
+          <InstallmentHeading icon={icon} title={receipts ? 'Receipts' : 'Layby payments'}>
+            {receipts ? 'One receipt per payment; reversed payments keep their receipt as cancelled.' : 'Every payment recorded against a layby plan.'}
           </InstallmentHeading>
           <InstallmentSubNav active={receipts ? 'receipts' : 'payments'} />
           <NoticeStrip notice={notice} />
         </>
       }
     >
-      <QueryStates loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} what={receipts ? 'the receipts' : 'the installment payments'} />
+      <QueryStates loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} what={receipts ? 'the receipts' : 'the layby payments'} />
 
       {data && (
         <>
@@ -135,7 +135,7 @@ export function InstallmentPaymentsPage({ icon, receipts = false }: { icon: Comp
 
           <ScrollCard>
             {data.items.length === 0 ? (
-              <EmptyState title={`No ${receipts ? 'receipt' : 'payment'}${filtered ? ' matches' : ' yet'}`}>Record payments from an installment plan.</EmptyState>
+              <EmptyState title={`No ${receipts ? 'receipt' : 'payment'}${filtered ? ' matches' : ' yet'}`}>Record payments from a layby plan.</EmptyState>
             ) : (
               <div className={list.isPlaceholderData ? 'opacity-60' : ''}>
                 <table className="w-full text-sm">

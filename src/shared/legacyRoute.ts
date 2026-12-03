@@ -169,6 +169,29 @@ const PAYROLL_V2_HASH_ROUTES: Record<string, string> = {
   setup: ROUTES.payrollV2Setup,
 }
 
+const LEADS_TABS: Record<string, string> = {
+  dashboard: ROUTES.leadsDashboard,
+  leads: ROUTES.leadsLeads,
+  deals: ROUTES.leadsDeals,
+  activities: ROUTES.leadsActivities,
+  followups: ROUTES.leadsActivities,
+  calendar: ROUTES.leadsCalendar,
+  settings: ROUTES.leadsSettings,
+}
+
+// parts: the fragment split on "/" — [tab], ["lead"|"deal", id, sub-tab?] or ["settings", sub-tab?]
+function leadsHashRoute(parts: string[]): string {
+  const [tab, a, b] = parts
+  if ((tab === 'lead' || tab === 'deal') && /^\d+$/.test(a ?? '')) {
+    const base = (tab === 'lead' ? ROUTES.leadDetail : ROUTES.dealDetail).replace(':id', a)
+    return b && b !== 'overview' ? `${base}/${b}` : base
+  }
+  if (tab === 'lead') return ROUTES.leadsLeads
+  if (tab === 'deal') return ROUTES.leadsDeals
+  if (tab === 'settings' && a && a !== 'general') return ROUTES.leadsSettingsTab.replace(':tab', a)
+  return LEADS_TABS[tab ?? ''] ?? ROUTES.leadsDashboard
+}
+
 export function resolveLegacyRoute(url: string | null | undefined): string | null {
   if (!url) return null
   let parsed: URL
@@ -189,6 +212,13 @@ export function resolveLegacyRoute(url: string | null | undefined): string | nul
     // The Salon app is one page; each menu entry names its screen in the fragment ("#/calendar?idmenu=…"): the key is what follows "#/" up to any / or ?.
     const key = parsed.hash.replace(/^#\/?/, '').split(/[/?]/)[0]
     return SALON_PAGE_BY_PATH[`/salon/${key}`] ? `/salon/${key}` : ROUTES.salonDashboard
+  }
+  // Lead Management is one page; the menu names the section in the fragment ("#deals?idmenu=…", "#lead/24/history", "#settings/scoring"),
+  // and the classic router also accepts lead.php?id=, deal.php?id= and settings.php (leads-index.js routeFor).
+  if (/\/leads\/(index\.php)?$/.test(path) || path.endsWith('/leads/lead.php') || path.endsWith('/leads/deal.php') || path.endsWith('/leads/settings.php')) {
+    const frag = parsed.hash.replace(/^#/, '').split('?')[0]
+    const parts = path.endsWith('/lead.php') ? ['lead', parsed.searchParams.get('id') ?? '', frag] : path.endsWith('/deal.php') ? ['deal', parsed.searchParams.get('id') ?? '', frag] : path.endsWith('/settings.php') ? ['settings', frag] : frag.split('/')
+    return leadsHashRoute(parts)
   }
   for (const page of LIST_ROUTES) {
     if (!path.endsWith(page.path)) continue

@@ -42,7 +42,7 @@ export function InstallmentReportsPage({ icon }: { icon: ComponentType<{ size?: 
     <StickyListLayout
       header={
         <>
-          <InstallmentHeading icon={icon} title="Installment reports">
+          <InstallmentHeading icon={icon} title="Layby reports">
             Summary, collections, outstanding, overdue, statements, aging and ledger.
           </InstallmentHeading>
           <InstallmentSubNav active="reports" />

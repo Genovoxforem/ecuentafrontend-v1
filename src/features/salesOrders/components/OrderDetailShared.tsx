@@ -7,10 +7,8 @@ import {
   StickyNote,
   Paperclip,
   CalendarClock,
-  Pencil,
   type LucideIcon,
 } from 'lucide-react'
-import { stripBackendPrefix } from '../../customers/customerDetailTabs.queries'
 import { fapi } from '../../../api/axios'
 import { preferNewApi, requireJson } from '../orderApi'
 import type { ConfirmInput } from '../../../shared/components/ConfirmDialog'
@@ -21,18 +19,6 @@ function InfoRow({ label, value }: { label: string; value: ReactNode }) {
       <span className="text-xs text-text-faint shrink-0">{label}</span>
       <span className="text-sm text-text! text-right">{value || <span className="text-text-faint">—</span>}</span>
     </div>
-  )
-}
-
-// Small inline pencil used next to the Ref./Ref. customer/Project labels —
-// each has its own real per-field edit link (action=editref,
-// action=editref_client, action=classify), distinct from the header's
-// whole-order action=modif pencil.
-function EditPencil({ url, title }: { url: string; title: string }) {
-  return (
-    <a href={stripBackendPrefix(url)} target="_blank" rel="noreferrer" title={title} className="text-text-faint hover:text-brand">
-      <Pencil size={11} />
-    </a>
   )
 }
 
@@ -100,5 +86,5 @@ async function deleteOrderDocument(orderId: string | undefined, name: string, re
   refetch()
 }
 
-export { InfoRow, EditPencil, EventByAvatar, StatCard, deleteOrderDocument, TABS }
+export { InfoRow, EventByAvatar, StatCard, deleteOrderDocument, TABS }
 export type { TabKey }

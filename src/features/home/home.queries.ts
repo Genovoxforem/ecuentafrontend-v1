@@ -1,15 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
 import type { BankAccountRow } from '../banking/banking.queries'
-import {
-  type DashAttention,
-  type DashBank,
-  type DashInvoiceRow,
-  type DashKpi,
-  type DashKpiKey,
-  type DashQuickAction,
-  type DashSide,
-} from './mainDashboardParser'
+import { type DashAttention, type DashBank, type DashInvoiceRow, type DashKpi, type DashKpiKey, type DashQuickAction, type DashSide } from './homeDashboard.data'
 
 export interface HomeBank {
   id: number | null
@@ -20,8 +12,8 @@ export interface HomeBank {
   percent: number
 }
 
-// What the dashboard shows — the classic home page's own widgets (see
-// mainDashboardParser.ts), whichever source filled them in.
+// What the dashboard shows: the classic home page's own widgets (shapes in
+// homeDashboard.data.ts), filled from the fapi JSON.
 export interface HomeDashboard {
   cashSession: 'open' | 'closed' | null
   kpis: Partial<Record<Exclude<DashKpiKey, 'other'>, DashKpi>>

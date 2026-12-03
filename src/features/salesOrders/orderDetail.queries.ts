@@ -117,7 +117,6 @@ async function postOrderAction(id: string | undefined, action: string, extra: Re
 // Maps order.php's native JSON to the OrderDetail shape the components render.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapOrderDetail(d: any, id: number): OrderDetail {
-  const legacyCard = `/commande/card.php?id=${id}`
   const thirdPartySocid = d.third_party_socid ?? d.thirdparty?.id ?? d.fk_soc ?? null
   return {
     id: Number(d.id) || id,
@@ -125,6 +124,7 @@ function mapOrderDetail(d: any, id: number): OrderDetail {
     refCustomer: d.ref_customer ?? d.ref_client ?? '',
     statusLabel: d.status_label ?? '',
     statusBadgeNumber: Number(d.status_badge ?? d.fk_statut) || null,
+    isDraft: Number(d.fk_statut ?? d.status) === 0,
     thirdPartyName: d.third_party_name ?? d.thirdparty?.name ?? '',
     thirdPartySocid,
     projectRef: d.project?.ref ?? '',
@@ -162,12 +162,6 @@ function mapOrderDetail(d: any, id: number): OrderDetail {
     totalHt: Number(d.total_ht) || 0,
     totalVat: Number(d.total_vat) || 0,
     totalTtc: Number(d.total_ttc) || 0,
-    // Per-field pencils still open the real legacy edit dialogs — an
-    // outbound navigation link only, not an HTML integration.
-    editUrl: `${legacyCard}&action=modif`,
-    refEditUrl: `${legacyCard}&action=editref`,
-    refCustomerEditUrl: `${legacyCard}&action=editref_client`,
-    projectEditUrl: `${legacyCard}&action=classify`,
     otherOrdersUrl: thirdPartySocid ? `/commande/list.php?socid=${thirdPartySocid}` : '',
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     actions: (d.actions ?? []).map((a: any) => ({
@@ -222,6 +216,27 @@ export function useOrderDetail(id: string | undefined) {
 }
 
 // -------------------------------------------------------------- notes ------
+// The three header edits of the order card (SB-6, 3 Dec 2026): POST commande/fapi/order.php {action, id, ...}
+//   set_ref {ref}                  draft only (409 otherwise), unique (409), no (PROV / numbering-shaped ref (422)
+//   set_ref_client {ref_client}
+//   set_project {project_id}       0 removes it; 422 for a draft project or another third party's
+// Each answers the order as GET order.php?id= does. Not run from this app on newecuenta: every order read there answers 404 until the owner adds
+// llx_commandedet.expiry_date (backend note of 3 Dec 2026).
+export type OrderHeaderField = 'ref' | 'refCustomer' | 'project'
+
+export function useSetOrderField(id: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ field, value }: { field: OrderHeaderField; value: string }) => {
+      if (!id) throw new Error('Missing order id.')
+      const body =
+        field === 'ref' ? { action: 'set_ref', ref: value.trim() } : field === 'refCustomer' ? { action: 'set_ref_client', ref_client: value.trim() } : { action: 'set_project', project_id: Number(value) || 0 }
+      return fapiPost<unknown>('/commande/fapi/order.php', { id: Number(id), ...body })
+    },
+    onSuccess: () => invalidateOrderDetail(queryClient, id),
+  })
+}
+
 export function useOrderNotes(id: string | undefined) {
   return useQuery<Pick<OrderNotes, 'notePublic' | 'notePrivate'>>({
     queryKey: ['salesOrders', 'detail', id, 'notes'],
@@ -230,8 +245,6 @@ export function useOrderNotes(id: string | undefined) {
       return {
         notePublic: d.note_public ?? '',
         notePrivate: d.note_private ?? '',
-        notePublicEditUrl: `/commande/note.php?id=${id}&action=editnote_public`,
-        notePrivateEditUrl: `/commande/note.php?id=${id}&action=editnote_private`,
       }
     },
     enabled: !!id,

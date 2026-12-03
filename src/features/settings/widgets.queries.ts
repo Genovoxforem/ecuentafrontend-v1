@@ -1,52 +1,42 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fapiGet } from '../../api/fapiEnvelope'
-import { fetchLegacyDocument } from '../../shared/legacyHtmlFetch'
-import { legacyAdminSend } from './legacyAdminRequest'
-import { parseWidgetsPage, type WidgetsPage } from './widgetsParser'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
+import type { WidgetsPage } from './widgetsParser'
 
-// Setup > Widgets. Reading: admin/fapi/boxes.php (key-authenticated JSON, read-only: "activating / moving a dashboard widget stays on the classic admin/boxes.php").
-// Every change is still the same request the classic page's own controls send (the endpoint has no writer), and is confirmed by reading again.
-// Wired 26 Nov 2026 on the endpoint as it is: it differs from the classic page (21 available widgets against 4, file names where the classic page prints titles, an empty
-// token / maxLines, no fileCache, every `order` 0; Backend_Fapi_Fix_Spec, Administrator > Widgets), so what this page shows is the endpoint's data.
+// Setup > Widgets: admin/fapi/boxes.php (updated 3 Dec 2026, key-authenticated). The GET is rebuilt on the classic InfoBox::listBoxes: translated
+// titles, widgets of disabled modules hidden, the real positions and order, maxLines and fileCache (newecuenta: 4 available / 14 active, equal to the
+// classic page). POST action=activate (boxes [{box_def_id, position}]) | disable (rowid) | switch (switchfrom, switchto) | settings
+// (MAIN_BOXES_MAXLINES, MAIN_ACTIVATE_FILECACHE) answers the same widgets_page. The classic admin/boxes.php page is no longer read or posted to.
 
-const PATH = '/admin/boxes.php'
+const PATH = '/admin/fapi/boxes.php'
 const KEY = ['settings', 'widgets'] as const
 
 interface FapiBoxes {
   active: Array<{ id: number; box_def_id: number }>
-  widgets_page: WidgetsPage
+  widgets_page: Omit<WidgetsPage, 'maxLines' | 'fileCache'> & { maxLines: string | number | null; fileCache: string | number | null }
 }
 
-const fetchFapi = () => fapiGet<FapiBoxes>('/admin/fapi/boxes.php')
+const toPage = (w: FapiBoxes['widgets_page']): WidgetsPage => ({
+  ...w,
+  token: '',
+  maxLines: w.maxLines === null || w.maxLines === undefined ? '' : String(w.maxLines),
+  fileCache: w.fileCache === null || w.fileCache === undefined ? null : String(w.fileCache),
+})
 
-// the endpoint answers the activated widgets' position as the code (0 / 1 / 2) and every order as 0: show the position's label and the order of the list
-const fetchPage = async (): Promise<WidgetsPage> => {
-  const d = (await fetchFapi()).widgets_page
-  const label = (code: string) => d.positions.find((p) => p.value === code)?.label ?? code
-  return { ...d, activated: d.activated.map((w, i) => ({ ...w, position: label(w.position), order: i + 1 })) }
-}
-
-// the classic page: the CSRF token and the values a write sends or checks
-const fetchClassicPage = async (): Promise<WidgetsPage> => parseWidgetsPage(await fetchLegacyDocument(PATH))
+const fetchFapi = () => fapiGet<FapiBoxes>(PATH)
+const fetchPage = async (): Promise<WidgetsPage> => toPage((await fetchFapi()).widgets_page)
 
 export function useWidgetsPage() {
   return useQuery({ queryKey: KEY, queryFn: fetchPage, staleTime: 1000 * 30 })
 }
 
-const send = (init: RequestInit, query = '') => legacyAdminSend(PATH, init, query)
+const send = (action: string, body: Record<string, unknown>) => fapiPost<unknown>(PATH, { action, ...body }, { action })
 
-// "Activate": one `boxid[<id>][pos]` (the page) + `boxid[<id>][value]` per widget picked.
+// "Activate": every widget picked, with the page it goes on.
 export function useActivateWidgets() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (picks: { boxId: string; position: string; label: string }[]) => {
-      const before = await fetchClassicPage()
-      const body = new URLSearchParams({ token: before.token, action: 'add' })
-      for (const pick of picks) {
-        body.set(`boxid[${pick.boxId}][pos]`, pick.position)
-        body.set(`boxid[${pick.boxId}][value]`, pick.boxId)
-      }
-      await send({ method: 'POST', body })
+      await send('activate', { boxes: picks.map((p) => ({ box_def_id: Number(p.boxId), position: p.position })) })
       const activeDefs = new Set((await fetchFapi()).active.map((a) => String(a.box_def_id)))
       const missing = picks.filter((p) => !activeDefs.has(p.boxId))
       if (missing.length > 0) throw new Error(`The backend did not activate: ${missing.map((m) => m.label).join(', ')}.`)
@@ -55,13 +45,11 @@ export function useActivateWidgets() {
   })
 }
 
-// The trashcan: a GET carrying a fresh token, as the page's own link does.
 export function useDisableWidget() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (rowId: string) => {
-      const current = await fetchClassicPage()
-      await send({ method: 'GET' }, `?rowid=${encodeURIComponent(rowId)}&action=delete&token=${encodeURIComponent(current.token)}`)
+      await send('disable', { rowid: Number(rowId) })
       if ((await fetchFapi()).active.some((a) => String(a.id) === rowId)) throw new Error('The backend did not disable this widget.')
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }),
@@ -73,7 +61,7 @@ export function useMoveWidget() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ fromRowId, toRowId }: { fromRowId: string; toRowId: string }) => {
-      await send({ method: 'GET' }, `?action=switch&switchfrom=${encodeURIComponent(fromRowId)}&switchto=${encodeURIComponent(toRowId)}`)
+      await send('switch', { switchfrom: Number(fromRowId), switchto: Number(toRowId) })
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }),
   })
@@ -84,14 +72,11 @@ export function useSaveWidgetSettings() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ maxLines, fileCache }: { maxLines: string; fileCache: string | null }) => {
-      const current = await fetchClassicPage()
-      // the endpoint sends no maxLines (empty): an untouched box must not overwrite the stored value with a blank
+      const current = await fetchPage()
+      // an untouched box must not overwrite the stored value with a blank
       const lines = maxLines === '' ? current.maxLines : maxLines
-      const body = new URLSearchParams({ token: current.token, action: 'addconst', MAIN_BOXES_MAXLINES: lines, Button: 'Save' })
-      if (fileCache !== null) body.set('MAIN_ACTIVATE_FILECACHE', fileCache)
-      await send({ method: 'POST', body })
-      const after = await fetchClassicPage()
-      if (after.maxLines !== lines) throw new Error('The backend did not save these settings.')
+      await send('settings', { MAIN_BOXES_MAXLINES: lines, ...(fileCache !== null ? { MAIN_ACTIVATE_FILECACHE: fileCache } : {}) })
+      if ((await fetchPage()).maxLines !== lines) throw new Error('The backend did not save these settings.')
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }),
   })
