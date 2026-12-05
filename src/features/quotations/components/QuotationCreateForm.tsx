@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useProjectOptions } from '../../../api/lookups'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { FileBadge, Check, X, Plus, Pencil, Trash2, LoaderCircle, Save, CheckCircle2 } from 'lucide-react'
+import { FileBadge, Check, X, Plus, Pencil, Trash2, LoaderCircle, Save, CheckCircle2, Upload, Download } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
@@ -14,6 +14,7 @@ import { formatMoney, formatNumber } from '../../../utils/format'
 import { useCustomerOptions } from '../../customers/customerOptions'
 import { useCustomerDetail } from '../../customers/customerDetail.queries'
 import { useProductOptions } from '../../products/products.queries'
+import { buildUploadedLines, parseQuotationCsv, QUOTATION_SAMPLE_CSV, QUOTATION_SAMPLE_FILENAME, uploadSummary } from '../quotationUpload.data'
 
 // Created through comm/propal/fapi (create.php for the header, lines.php for each line, proposal.php to validate).
 
@@ -116,7 +117,6 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
   const [demandReasonId, setDemandReasonId] = useState('')
   const [shippingMethodId, setShippingMethodId] = useState('')
   const [condReglementId, setCondReglementId] = useState('')
-  const [modeReglementId, setModeReglementId] = useState('')
   const [currencyCode, setCurrencyCode] = useState('')
   const [exchangeRate, setExchangeRate] = useState('1.0')
   const [incotermId, setIncotermId] = useState('')
@@ -135,6 +135,8 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
   const [draftBuyingPrice, setDraftBuyingPrice] = useState(0)
   const [editingLineKey, setEditingLineKey] = useState<number | null>(null)
   const [formError, setFormError] = useState('')
+  const [uploadMessage, setUploadMessage] = useState<{ text: string; ok: boolean } | null>(null)
+  const uploadInput = useRef<HTMLInputElement>(null)
   const [createdQuotation, setCreatedQuotation] = useState<CreatedQuotation | null>(null)
 
   const listLink = backTo ?? ROUTES.quotationList
@@ -167,7 +169,6 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
     ),
   }))
   const { data: dictionaries } = useQuotationDictionaries()
-  const paymentTypes = dictionaries?.paymentMethods
   const { data: projects } = useProjectOptions()
 
   function pickDraftProduct(productId: string) {
@@ -219,6 +220,34 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
     resetDraftLine()
   }
 
+  // "Upload Products": a CSV of Product Ref, Qty and prices, read in the browser as the classic page does; every row whose ref is in the product list becomes a line.
+  async function uploadProducts() {
+    const file = uploadInput.current?.files?.[0]
+    if (!file) return setUploadMessage({ text: 'Please select a file to upload', ok: false })
+    if (!file.name.endsWith('.csv') && !file.type.includes('csv')) return setUploadMessage({ text: 'Please upload a CSV file', ok: false })
+    try {
+      const parsed = parseQuotationCsv(await file.text())
+      const built = buildUploadedLines(parsed.rows, products ?? [], currencyCode ? Number(exchangeRate) || 1 : 1)
+      if (built.lines.length) setLines((prev) => [...prev, ...built.lines.map((l) => ({ key: lineKeySeq++, ...l, discountValue: 0, discountType: '1' as DiscountType }))])
+      const errors = parsed.errors + built.errors
+      setUploadMessage({ text: uploadSummary(built.lines.length, errors), ok: errors === 0 })
+      if (built.lines.length && uploadInput.current) uploadInput.current.value = ''
+    } catch (e) {
+      setUploadMessage({ text: 'Error processing file: ' + (e instanceof Error ? e.message : String(e)), ok: false })
+    }
+  }
+
+  function downloadSample() {
+    const url = URL.createObjectURL(new Blob([QUOTATION_SAMPLE_CSV], { type: 'text/csv' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = QUOTATION_SAMPLE_FILENAME
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }
+
   function editLine(key: number) {
     const line = lines.find((l) => l.key === key)
     if (!line) return
@@ -260,7 +289,6 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
         demand_reason_id: demandReasonId ? Number(demandReasonId) : undefined,
         shipping_method_id: shippingMethodId ? Number(shippingMethodId) : undefined,
         cond_reglement_id: condReglementId ? Number(condReglementId) : undefined,
-        mode_reglement_id: modeReglementId ? Number(modeReglementId) : undefined,
         fk_incoterms: incotermId ? Number(incotermId) : undefined,
         location_incoterms: incotermLocation || undefined,
         multicurrency_code: currencyCode || undefined,
@@ -300,10 +328,6 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
       setFormError('Customer is required.')
       return
     }
-    if (!modeReglementId) {
-      setFormError('Payment Mode is required.')
-      return
-    }
     if (lines.length === 0) {
       setFormError('At least one item is required.')
       return
@@ -323,7 +347,6 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
     setDemandReasonId('')
     setShippingMethodId('')
     setCondReglementId('')
-    setModeReglementId('')
     setCurrencyCode('')
     setExchangeRate('1.0')
     setIncotermId('')
@@ -501,16 +524,6 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
               </select>
             </Field>
 
-            <Field label="Payment Mode" required>
-              <select value={modeReglementId} onChange={(e) => setModeReglementId(e.target.value)} className={inputClasses}>
-                <option value="">Select a payment type</option>
-                {paymentTypes?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.text}
-                  </option>
-                ))}
-              </select>
-            </Field>
             <div className="col-span-full grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <div>
               <span className="text-sm text-text">Currency</span>
@@ -558,7 +571,21 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
         <Card className="!h-auto shrink-0 !p-0 overflow-hidden">
           <div className="flex items-center justify-between px-2 py-3 border-b border-border">
             <h3 className="font-semibold text-text!">Item Table</h3>
+            <div className="flex flex-wrap items-center gap-2 pr-2">
+              <input ref={uploadInput} type="file" name="upload_product" accept=".xls, .csv" aria-label="Products file" className="max-w-56 text-xs text-text-muted file:mr-2 file:rounded-md file:border file:border-border file:bg-surface file:px-2 file:py-1 file:text-xs" />
+              <button type="button" onClick={() => void uploadProducts()} className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-brand hover:bg-surface-hover">
+                <Upload size={13} /> Upload Products
+              </button>
+              <button type="button" onClick={downloadSample} className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-brand hover:bg-surface-hover">
+                <Download size={13} /> Download Sample
+              </button>
+            </div>
           </div>
+          {uploadMessage && (
+            <p role="status" className={`px-2 py-2 text-xs font-medium ${uploadMessage.ok ? 'text-success' : 'text-danger'}`}>
+              {uploadMessage.text}
+            </p>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>

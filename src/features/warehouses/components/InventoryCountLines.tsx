@@ -7,7 +7,6 @@ import {
   LoaderCircle,
   Wand2,
   Eraser,
-  ScanLine,
   ChevronLeft,
   ChevronRight,
   XCircle,
@@ -228,15 +227,8 @@ export function InventoryCountLines({ inventoryId }: { inventoryId: string }) {
             </button>
           </div>
 
+          {/* The classic page's "Update by scanning" (searchfrombarcode.php) is not built: no control is shown for it (BUG-48). */}
           <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-border">
-            <button
-              type="button"
-              title="Requires the barcode-scanning workflow (searchfrombarcode.php) — a much larger real feature, not built here yet. Use the classic page for scanning."
-              disabled
-              className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-text-faint opacity-50 cursor-not-allowed"
-            >
-              <ScanLine size={13} /> Update by scanning
-            </button>
             <button
               type="button"
               onClick={handleAutofill}

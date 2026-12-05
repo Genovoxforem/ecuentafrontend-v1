@@ -1,18 +1,16 @@
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { fetchLegacyDocument } from '../../shared/legacyHtmlFetch'
+import { fapiGet } from '../../api/fapiEnvelope'
 import type { ReportTable } from '../../shared/legacyReportTableParser'
-import { usDate } from './reportFormat'
+import { fmt, periodLabelDate } from './reportFormat'
 
-// "Overall Report Dashboard" (classic custom/reports/overall_report.php, titled "Overall Analysis Report" in the Reports Center). The page is
-// server-rendered: GET ?entity=<id>&warehouse=<id|0>&tab=<tab>&newdatepicker=MM/DD/YYYY-MM/DD/YYYY answers the whole page for one tab (read on newecuenta on
-// 10 Nov 2026, 13 tabs, all answer 200). Every answer carries
-//   .report-header        title + "Business Report · <period> · <warehouse>"
-//   select[name=entity], select[name=warehouse]   the filter choices
-//   .ec-report-stats-content (x6)   Total Sales, Purchases, Stock Value, Gross Profit, Net Profit, Cash Flow (value + currency)
-//   a[href*="tab="]       the tab keys and labels (the first seven are always visible, the rest sit under "More...")
-//   .card > .card-header h5 "<Tab> Report" and .card-body: captions (.nyi-sec / h6), tables, .alert notes, <p> notes, VAT stat boxes (.vat-item)
-// There is no JSON endpoint behind it (the classic Export Excel / CSV are server downloads of the same page), so the page is read with the signed-in
-// session, like the other classic-page reports.
+// "Overall Report Dashboard" (titled "Overall Analysis Report" in the Reports Center): custom/reports/fapi/overall_report.php (API #452, key-authenticated,
+// 3 Dec 2026), built from the classic page's own read-only functions; the classic overall_report.php page is no longer parsed.
+//   GET ?date_from&date_to&entity&warehouse&tab=dashboard|purchases|daily_sales|sales|stock|dispatch|cashbook|receivables|grn|taxrecon|compare|products|price_history|opening_stock
+//   -> {period, entity{id,label}, warehouse{id,label}, currency, cards{total_sales, purchases, stock_value, gross_profit, net_profit, cash_flow},
+//       tabs[{key,label}], tab{key, label, sections[{caption, columns[{key,label,type}], rows[[...]], totals[...]|null}], notes[]},
+//       options{entities[], warehouses[]}, pagination (list tabs: 200 rows a page)}
+// Checked live 3 Dec 2026: all 14 tabs answer 200. Numbers come raw: they are printed with two decimals and thousands separators, except whole-number
+// count columns (no., days, history, qty); dates as sent (YYYY-MM-DD).
 
 export interface OverallKpi {
   label: string
@@ -49,81 +47,74 @@ export interface OverallReport {
   blocks: OverallBlock[]
 }
 
-const clean = (s: string | null | undefined) => (s ?? '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim()
-
-function options(doc: Document, name: string): { options: OverallOption[]; selected: string } {
-  const sel = doc.querySelector<HTMLSelectElement>(`select[name="${name}"]`)
-  const opts = Array.from(sel?.options ?? []).map((o) => ({ value: o.value, label: clean(o.textContent) }))
-  const chosen = Array.from(sel?.options ?? []).find((o) => o.selected)
-  return { options: opts, selected: chosen?.value ?? opts[0]?.value ?? '' }
+type Cell = string | number | boolean | null
+interface FapiColumn {
+  key: string
+  label: string
+  type: 'text' | 'number' | 'date' | 'boolean' | string
+}
+interface FapiSection {
+  key: string
+  caption: string | null
+  columns: FapiColumn[]
+  rows: Cell[][]
+  totals: Cell[] | null
+}
+export interface FapiOverall {
+  period: { from: string; to: string }
+  entity: { id: number; label: string }
+  warehouse: { id: number; label: string }
+  currency: string
+  cards: { total_sales: number; purchases: number; stock_value: number; gross_profit: number; net_profit: number; cash_flow: number; currency?: string }
+  tabs: OverallTab[]
+  tab: { key: string; label: string; sections: FapiSection[]; notes: string[] }
+  options: { entities: Array<{ id: number; label: string }>; warehouses: Array<{ id: number; label: string }> }
+  pagination: { page: number; limit: number; total: number; pages: number } | null
 }
 
-function tableOf(t: HTMLTableElement): ReportTable {
-  const headRow = t.tHead?.rows[0] ?? t.rows[0]
-  const headers = Array.from(headRow?.cells ?? []).map((c) => clean(c.textContent))
-  const bodyRows = t.tBodies.length ? Array.from(t.tBodies).flatMap((b) => Array.from(b.rows)) : Array.from(t.rows).slice(t.tHead ? 0 : 1)
-  const rows = bodyRows.filter((r) => r !== headRow).map((r) => Array.from(r.cells).map((c) => clean(c.textContent)))
-  return { headers, rows }
+const COUNT_KEY = /(^|_)(no|days|history|qty|count)$/i
+
+function cellText(v: Cell, col: FapiColumn | undefined): string {
+  if (v === null || v === undefined) return ''
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No'
+  if (typeof v === 'number') return Number.isInteger(v) && col && COUNT_KEY.test(col.key) ? v.toLocaleString('en-US') : fmt(v)
+  return String(v)
 }
 
-// The tables, captions and notes of the tab's card, in the order the classic page prints them.
-function blocksOf(root: Element): OverallBlock[] {
-  const out: OverallBlock[] = []
-  root.querySelectorAll('.nyi-sec, h6, table, .alert, p, .vat-item').forEach((el) => {
-    if (el.closest('dialog') || el.closest('.export-buttons')) return
-    if (el.tagName !== 'TABLE' && el.closest('table')) return
-    if (el.tagName === 'TABLE') {
-      if (el.parentElement?.closest('table')) return
-      out.push({ kind: 'table', table: tableOf(el as HTMLTableElement) })
-      return
-    }
-    if (el.matches('p, .alert') && el.querySelector('table')) return
-    const text = clean(el.textContent)
-    if (!text) return
-    if (el.matches('.nyi-sec, h6')) out.push({ kind: 'caption', text })
-    else if (el.matches('.vat-item')) out.push({ kind: 'stat', text })
-    else out.push({ kind: 'note', text })
-  })
-  return out
+function sectionTable(s: FapiSection): ReportTable {
+  const rows = s.rows.map((r) => r.map((v, i) => cellText(v, s.columns[i])))
+  if (s.totals) rows.push(s.totals.map((v, i) => cellText(v, s.columns[i])))
+  return { headers: s.columns.map((c) => c.label), rows }
 }
 
-export function parseOverallReport(doc: Document): OverallReport {
-  // the six figures of the header; the page's currency converter uses the same markup further down (ZMW / USD / INR rates), so only the first six count
-  const kpis = Array.from(doc.querySelectorAll('.ec-report-stats-content')).slice(0, 6).map((c) => {
-    const cur = clean(c.querySelector('.ec-report-stats-value-currency')?.textContent)
-    const valueEl = c.querySelector('.ec-report-stats-value')
-    const value = clean(Array.from(valueEl?.childNodes ?? []).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' '))
-    return { label: clean(c.querySelector('.ec-report-stats-title')?.textContent), value, currency: cur }
-  })
-  const header = doc.querySelector('.report-header')
-  const title = clean(header?.querySelector('.titre')?.textContent) || 'Overall Report Dashboard'
-  const subtitle = clean(header?.querySelector('small')?.textContent)
-  const seen = new Set<string>()
-  const tabs: OverallTab[] = []
-  doc.querySelectorAll('a[href*="tab="]').forEach((a) => {
-    const href = a.getAttribute('href') ?? ''
-    if (/export=/.test(href)) return
-    const key = /[?&]tab=([a-z_]+)/.exec(href)?.[1]
-    const label = clean(a.textContent)
-    if (!key || !label || /^clear$/i.test(label) || seen.has(key)) return
-    seen.add(key)
-    tabs.push({ key, label })
-  })
-  const heading = Array.from(doc.querySelectorAll('h5')).find((h) => / Report$/.test(clean(h.textContent)) && !/^Overall/.test(clean(h.textContent)))
-  const card = heading?.closest('.card') ?? null
-  const entity = options(doc, 'entity')
-  const warehouse = options(doc, 'warehouse')
+const CARDS: Array<[keyof FapiOverall['cards'], string]> = [
+  ['total_sales', 'Total Sales'],
+  ['purchases', 'Purchases'],
+  ['stock_value', 'Stock Value'],
+  ['gross_profit', 'Gross Profit'],
+  ['net_profit', 'Net Profit'],
+  ['cash_flow', 'Cash Flow'],
+]
+
+export function mapOverallReport(d: FapiOverall): OverallReport {
+  const currency = d.cards.currency || d.currency
+  const blocks: OverallBlock[] = []
+  for (const s of d.tab.sections) {
+    if (s.caption) blocks.push({ kind: 'caption', text: s.caption })
+    blocks.push({ kind: 'table', table: sectionTable(s) })
+  }
+  for (const n of d.tab.notes ?? []) blocks.push({ kind: 'note', text: n })
   return {
-    title,
-    subtitle,
-    kpis,
-    tabs,
-    entities: entity.options,
-    warehouses: warehouse.options,
-    selectedEntity: entity.selected,
-    selectedWarehouse: warehouse.selected,
-    paneTitle: clean(heading?.textContent),
-    blocks: card ? blocksOf(card.querySelector('.card-body') ?? card) : [],
+    title: 'Overall Report Dashboard',
+    subtitle: `Business Report · ${periodLabelDate(d.period.from)} - ${periodLabelDate(d.period.to)} · ${d.warehouse.label}`,
+    kpis: CARDS.map(([key, label]) => ({ label, value: fmt(d.cards[key] as number), currency })),
+    tabs: d.tabs,
+    entities: d.options.entities.map((o) => ({ value: String(o.id), label: o.label })),
+    warehouses: d.options.warehouses.map((o) => ({ value: String(o.id), label: o.label })),
+    selectedEntity: String(d.entity.id),
+    selectedWarehouse: String(d.warehouse.id),
+    paneTitle: `${d.tab.label} Report`,
+    blocks,
   }
 }
 
@@ -135,11 +126,24 @@ export interface OverallFilters {
   to: string
 }
 
+const URL = '/custom/reports/fapi/overall_report.php'
+
+// A list tab comes 200 rows a page: every page is read (up to 20) and its rows joined, so the tab shows the whole list as the classic page does.
 export async function loadOverallReport(f: OverallFilters): Promise<OverallReport> {
-  const params = new URLSearchParams({ tab: f.tab, newdatepicker: `${usDate(f.from)}-${usDate(f.to)}` })
-  if (f.entity) params.set('entity', f.entity)
-  if (f.warehouse) params.set('warehouse', f.warehouse)
-  return parseOverallReport(await fetchLegacyDocument('/custom/reports/overall_report.php', params))
+  const params = { tab: f.tab, date_from: f.from, date_to: f.to, entity: f.entity || undefined, warehouse: f.warehouse || undefined }
+  const first = await fapiGet<FapiOverall>(URL, { ...params, page: 1 })
+  const pages = Math.min(first.pagination?.pages ?? 1, 20)
+  // the paged list is the section that filled the first page; the summary sections repeat on every page and are kept once
+  const limit = first.pagination?.limit ?? 0
+  const paged = new Set(first.tab.sections.filter((s) => limit > 0 && s.rows.length === limit).map((s) => s.key))
+  for (let page = 2; page <= pages && paged.size > 0; page++) {
+    const next = await fapiGet<FapiOverall>(URL, { ...params, page })
+    for (const s of next.tab.sections) {
+      const target = first.tab.sections.find((t) => t.key === s.key)
+      if (target && paged.has(s.key)) target.rows.push(...s.rows)
+    }
+  }
+  return mapOverallReport(first)
 }
 
 export function useOverallReport(f: OverallFilters) {

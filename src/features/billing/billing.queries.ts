@@ -110,10 +110,11 @@ function useSalesCounts() {
   return useQuery({ queryKey: ['sales', 'dashboard-counts'], queryFn: fetchSalesCounts, staleTime: 1000 * 60 })
 }
 
-export function useSalesSummary() {
+// `selectedYear`: the Top Sold Product's year select of the classic page (the current year until one is chosen).
+export function useSalesSummary(selectedYear?: number) {
   const countsQuery = useSalesCounts()
   const today = new Date().toISOString().slice(0, 10)
-  const year = Number(today.slice(0, 4))
+  const year = selectedYear ?? Number(today.slice(0, 4))
   const yearlyOverview = useSalesOverview({ year })
   const todaysOverview = useSalesOverview({ date_start: today, date_end: today })
   const breakdown = useInvoiceStatusBreakdown()
@@ -162,7 +163,8 @@ export function useSalesSummary() {
     todaysRefundAmount: daily.refunds.total_ttc,
     todaysCreditNoteCount: daily.refunds.count,
     invoiceStatus: breakdown.data,
-    topProducts: annual.top_products.map((product) => ({ product: product.label, count: product.qty })),
+    // the classic list prints "ref - label" (Cappuccino - Cappuccino, 101 - Water) and links the name to the product card
+    topProducts: annual.top_products.map((product) => ({ product: product.ref ? `${product.ref} - ${product.label}` : product.label, count: product.qty, ref: product.ref, id: product.product_id })),
     topProductsYear: year,
   }
 

@@ -52,7 +52,8 @@ import { stripBackendPrefix } from '../../customers/customerDetailTabs.queries'
 import { SendOrderEmailModal } from './SendOrderEmailModal'
 import { AddOrderEventModal } from './AddOrderEventModal'
 import { OrderQuickSearchPanel } from './OrderQuickSearchPanel'
-import { InfoRow, EditPencil, EventByAvatar, StatCard, deleteOrderDocument, TABS, type TabKey } from './OrderDetailShared'
+import { OrderHeaderEdit } from './OrderHeaderEdit'
+import { InfoRow, EventByAvatar, StatCard, deleteOrderDocument, TABS, type TabKey } from './OrderDetailShared'
 
 // Non-default tabs (Contacts, Shipments, Consumption, Notes, Documents,
 // Events/Agenda) are lazy-loaded from a separate chunk - only the active
@@ -279,7 +280,7 @@ export function OrderDetail() {
                   <span className="flex items-center gap-2">
                     <span className="flex items-center gap-1 text-sm text-text!">
                       <span className="font-semibold">Ref.</span>
-                      {data.refEditUrl && <EditPencil url={data.refEditUrl} title="Edit Ref." />}
+                      {data.isDraft && id && <OrderHeaderEdit orderId={id} field="ref" value={data.ref} title="Edit Ref." />}
                       <span>: {data.ref}</span>
                     </span>
                     <StatusBadge label={data.statusLabel} />
@@ -292,7 +293,7 @@ export function OrderDetail() {
                 </div>
                 <div className="flex items-center gap-1 text-xs text-text-faint">
                   <span className="font-medium">Ref. customer</span>
-                  {data.refCustomerEditUrl && <EditPencil url={data.refCustomerEditUrl} title="Edit Ref. customer" />}
+                  {id && <OrderHeaderEdit orderId={id} field="refCustomer" value={data.refCustomer} title="Edit Ref. customer" />}
                   <span>: {data.refCustomer || <span className="text-text-faint">—</span>}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1 text-xs text-text-faint">
@@ -320,7 +321,7 @@ export function OrderDetail() {
                   <span className="font-medium flex items-center gap-1">
                     <Briefcase size={12} /> Project
                   </span>
-                  {data.projectEditUrl && <EditPencil url={data.projectEditUrl} title="Set project" />}
+                  {id && <OrderHeaderEdit orderId={id} field="project" value={data.projectId ? String(data.projectId) : '0'} title="Set project" />}
                   <span>
                     : {data.projectRef || <span className="text-text-faint">—</span>}
                     {data.projectLabel && ` — ${data.projectLabel}`}

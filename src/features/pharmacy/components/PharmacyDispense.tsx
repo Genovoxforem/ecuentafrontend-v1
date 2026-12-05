@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { resolveBackendUrl } from '../../../api/backends'
 import { useQueryClient } from '@tanstack/react-query'
 import { CreditCard, Minus, Pill as PillIcon, Plus, Search, ShoppingCart, Trash2, X } from 'lucide-react'
 import { PharmacyApiError } from '../pharmacy.api'
@@ -119,7 +120,7 @@ export function PharmacyDispense() {
     try {
       const r = await createSale(lines, code, prescriber)
       pharmacyToast(`Paid · ${r.invoice_ref ?? 'invoice'} · ZRA ${r.zra?.code || '—'}`)
-      if (r.invoice_id && !window.open(`/takeposnew/receipt.php?invoice_id=${encodeURIComponent(String(r.invoice_id))}&print=1`, '_blank', 'noopener')) pharmacyToast('Allow pop-ups to auto-print the receipt', true)
+      if (r.invoice_id && !window.open(resolveBackendUrl(`/takeposnew/receipt.php?invoice_id=${encodeURIComponent(String(r.invoice_id))}&print=1`), '_blank', 'noopener')) pharmacyToast('Allow pop-ups to auto-print the receipt', true)
       clearSale()
       toSearch()
       void qc.invalidateQueries({ queryKey: ['pharmacy'] })

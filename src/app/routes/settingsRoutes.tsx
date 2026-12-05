@@ -23,7 +23,11 @@ const OtherSetupModule = lazy(() => import('../../modules/settings/OtherSetupMod
 const ExportAssistantModule = lazy(() => import('../../modules/settings/ExportAssistantModule').then((m) => ({ default: m.ExportAssistantModule })))
 const ImportAssistantModule = lazy(() => import('../../modules/settings/ImportAssistantModule').then((m) => ({ default: m.ImportAssistantModule })))
 const CashflowSettingsModule = lazy(() => import('../../modules/settings/CashflowSettingsModule').then((m) => ({ default: m.CashflowSettingsModule })))
+const ToolsHomeModule = lazy(() => import('../../modules/settings/ToolsHomeModule').then((m) => ({ default: m.ToolsHomeModule })))
 const WhatsappSettingsModule = lazy(() => import('../../modules/settings/WhatsappSettingsModule').then((m) => ({ default: m.WhatsappSettingsModule })))
+const ApplicationUpdateSettingsModule = lazy(() =>
+  import('../../modules/settings/ApplicationUpdateSettingsModule').then((m) => ({ default: m.ApplicationUpdateSettingsModule })),
+)
 
 // Routes of the settings area, rendered inside the app layout (see src/App.tsx).
 export function settingsRoutes() {
@@ -190,10 +194,26 @@ export function settingsRoutes() {
         }
       />
       <Route
+        path={ROUTES.toolsHome}
+        element={
+          <RouteBoundary>
+            <ToolsHomeModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
         path={ROUTES.whatsappSettings}
         element={
           <RouteBoundary>
             <WhatsappSettingsModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.applicationUpdateSettings}
+        element={
+          <RouteBoundary>
+            <ApplicationUpdateSettingsModule />
           </RouteBoundary>
         }
       />

@@ -19,7 +19,7 @@ const PAGES: Array<[string, ComponentType]> = [
   [ROUTES.installmentDashboard, InstallmentDashboardModule],
   [ROUTES.installmentList, InstallmentListModule],
   [ROUTES.installmentNew, InstallmentNewModule],
-  [ROUTES.installmentDetail, InstallmentDetailModule],
+  [ROUTES.installmentDetailPattern, InstallmentDetailModule],
   [ROUTES.installmentPay, InstallmentPayModule],
   [ROUTES.installmentPayments, InstallmentPaymentsModule],
   [ROUTES.installmentReceipts, InstallmentReceiptsModule],

@@ -18,13 +18,19 @@ export function EmailsSetup({ defaultTab = 'Outgoing emails' }: { defaultTab?: T
     <SetupShell
       icon={Mail}
       title="Emails setup"
-      description="This page allows you to set parameters or options for email sending."
+      description={
+        tab === 'Email templates'
+          ? undefined
+          : tab === 'Emails sender profiles'
+            ? <span className="text-xs">You can keep this section empty. If you enter some emails here, they will be added to the list of possible senders into the combobox when you write a new email.</span>
+            : 'This page allows you to set parameters or options for email sending.'
+      }
       tabs={TABS.map((t) => (
         <button
           key={t}
           type="button"
           onClick={() => setTab(t)}
-          className={`px-4 py-2 text-sm font-semibold uppercase tracking-wide border-b-2 ${tab === t ? 'border-brand text-brand' : 'border-transparent text-text-muted hover:text-text'}`}
+          className={`px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wide border-b-2 ${tab === t ? 'border-brand text-brand' : 'border-transparent text-text-muted hover:text-text'}`}
         >
           {t}
         </button>

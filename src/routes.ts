@@ -2,9 +2,6 @@ export const ROUTES = {
   login: '/login',
   home: '/home',
   reports: '/reports',
-  incomeExpense: '/reports/income-expense',
-  profitLoss: '/reports/profit-loss',
-  trialBalance: '/reports/trial-balance',
   zra: '/zra',
   salesDashboard: '/sales-dashboard',
   purchasesDashboard: '/purchases-dashboard',
@@ -94,12 +91,27 @@ export const ROUTES = {
   installmentList: '/installments/list',
   installmentNew: '/installments/new',
   installmentDetail: '/installments/view/:id',
+  // The same page with a tab in the path (/installments/view/11/history); the route pattern matches with or without the tab.
+  installmentDetailPattern: '/installments/view/:id/:tab?',
   installmentPay: '/installments/pay/:id',
   installmentPayments: '/installments/payments',
   installmentReceipts: '/installments/receipts',
   installmentReceiptDetail: '/installments/receipt/:id',
   installmentReports: '/installments/reports',
   installmentSettings: '/installments/settings',
+  // Lead Management (leads/index.php on newecuenta: one page with #dashboard, #leads, #deals, #activities, #calendar, #settings[/tab],
+  // #lead/ID[/tab], #deal/ID[/tab]). /leads itself is the backend's directory (proxied), so the app's pages sit under /lead-management.
+  leadsDashboard: '/lead-management/dashboard',
+  leadsLeads: '/lead-management/leads',
+  leadDetail: '/lead-management/leads/:id',
+  leadDetailPattern: '/lead-management/leads/:id/:tab?',
+  leadsDeals: '/lead-management/deals',
+  dealDetail: '/lead-management/deals/:id',
+  dealDetailPattern: '/lead-management/deals/:id/:tab?',
+  leadsActivities: '/lead-management/activities',
+  leadsCalendar: '/lead-management/calendar',
+  leadsSettings: '/lead-management/settings',
+  leadsSettingsTab: '/lead-management/settings/:tab',
   reportDetail: '/reports/:category/:report',
   stockMovements: '/stock-movements',
   userGroupEdit: '/users-dashboard/groups/:id/edit',
@@ -529,7 +541,6 @@ export const ROUTES = {
   projectCategoryList: '/projects/categories',
   projectCategoryCreate: '/projects/categories/create',
   supplierProposalStats: '/supplier-proposals/statistics',
-  brandingSettings: '/settings/branding',
   setupLanding: '/settings/setup',
   // Where a backend menu item with no React page opens (see shared/nav/underConstruction.ts).
   underConstruction: '/under-construction/:section/:page',
@@ -544,6 +555,7 @@ export const ROUTES = {
   limitsSetup: '/settings/limits',
   pdfSetup: '/settings/pdf',
   emailsSetup: '/settings/emails',
+  toolsHome: '/settings/tools',
   emailTemplates: '/settings/email-templates',
   smsSetup: '/settings/sms',
   dictionaries: '/settings/dictionaries',
@@ -552,8 +564,14 @@ export const ROUTES = {
   importAssistant: '/settings/import',
   cashflowSettings: '/settings/cashflow',
   whatsappSettings: '/settings/whatsapp',
+  // Salon & Spa > Setup (custom/salon/admin/setup.php).
+  salonSetup: '/salon/setup',
+  // Salon & Spa workspace (custom/salon/app.php): its own full-screen app, same tier as the Hotel Suite. Every screen is /salon/<id> (see salonNav.ts).
+  salonDashboard: '/salon/dashboard',
+  applicationUpdateSettings: '/settings/application-update',
   // takepos/admin/terminal.php?terminal=<n> — real classic Dolibarr page,
   // no dedicated left-menu leaf of its own on this backend (reached via
   // the TakePOS module's own "Point of Sales module setup" tabs instead).
   takeposTerminalSetup: '/pos-terminal-setup',
+  offer30: '/offer/30-percent-off',
 } as const

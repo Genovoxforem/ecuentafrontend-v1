@@ -11,7 +11,7 @@ const PAGE_SIZE = 25
 
 type SortKey = 'date' | 'product' | 'warehouse' | 'type' | 'label' | 'author' | 'qty'
 
-// This page's real backend (product/stock/ajax/movement_list_api.php)
+// This page's backend (product/stock/fapi/movements.php)
 // paginates server-side, so only the current page's rows are ever in
 // memory — sorting applies within the loaded page, same caveat as the
 // other server-paginated lists in this app (e.g. ContactListPage.tsx).
@@ -34,9 +34,8 @@ function sortValue(m: StockMovementRow, key: SortKey): string | number {
   }
 }
 
-// Real via product/stock/ajax/movement_list_api.php — see
-// stockMovements.queries.ts for the full evidence trail. Reads only
-// (get_page_data); the real page's Correct Stock / Transfer Stock / Update
+// Read from product/stock/fapi/movements.php — see
+// stockMovements.queries.ts. Reads only; the real page's Correct Stock / Transfer Stock / Update
 // to ZRA actions are mutations and aren't wired here.
 export function StockMovementsView({ warehouseId, productId }: { warehouseId?: number; productId?: number }) {
   const [page, setPage] = useState(0)

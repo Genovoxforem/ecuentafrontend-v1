@@ -6,7 +6,7 @@ import { ROUTES } from '../../../routes'
 import { useTheme, usesBlueLayout, type Theme } from '../../../context/ThemeContext'
 import { Breadcrumb, buildBreadcrumb, isDetailPagePath } from './Breadcrumb'
 import { collapsible, findHeaderBlocks, findStatCards, findTitleRow, HIDDEN_CLASS, MERGED_CLASS, onlyActions, STAT_CLASS } from './bannerHeading'
-import { setBannerSlot } from './bannerSlot'
+import { setBannerNoteSlot, setBannerSlot } from './bannerSlot'
 import { pickCurrentSection } from './sidebarCurrent'
 
 type BannerRoute = { key: string; path: string; kind: 'list' | 'detail' }
@@ -40,10 +40,12 @@ const CREATE_PATH_OVERRIDES: Record<string, string> = {
 // Lists whose classic page has more than one "New …" button: the banner shows
 // them all, in the classic order, instead of one generic "New X".
 const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
-  // compta/facture/list.php's title bar: "New Quick Invoice", "New Detailed Invoice".
+  // compta/facture/list.php's title bar: "New Quick Invoice", "New Detailed Invoice" and, since the server update of 30 Nov 2026, "New Commercial Invoice" (the ZRA
+  // commercial invoice wizard, card-wizard.php?type=9).
   invoiceList: [
     { label: 'New Quick Invoice', path: ROUTES.invoiceCreateQuick },
     { label: 'New Detailed Invoice', path: ROUTES.invoiceCreate },
+    { label: 'New Commercial Invoice', path: ROUTES.zraCommercialInvoice },
   ],
   // fourn/facture/list.php's title bar: the same pair for purchase invoices.
   vendorInvoiceList: [
@@ -75,6 +77,15 @@ const TITLE_OVERRIDES: Record<string, string> = {
   fixedAssetClassicCategory: 'Assets Category',
   fixedAssetClassicGroup: 'Asset Group',
   fixedAssetClassicInsurance: 'Insurance Company',
+  // The Layby pages carry the classic titles (installment/list.php "Layby plans", details.php "Layby plan", receipt.php "Payment receipt");
+  // the route keys would read "Installment List" / "Installment Details" / "Installment Detail Pattern".
+  installmentList: 'Layby plans',
+  installmentDetail: 'Layby plan',
+  installmentDetailPattern: 'Layby plan',
+  installmentReceiptDetail: 'Payment receipt',
+  // the lead and deal records with a tab in the path (/lead-management/leads/24/history)
+  leadDetailPattern: 'Lead Details',
+  dealDetailPattern: 'Deal Details',
 }
 
 function routeMatches(pattern: string, pathname: string) {
@@ -374,6 +385,10 @@ export function PageBanner({ sections, pathname }: { sections: NavSection[]; pat
           <div className="min-w-0">
             <h1 className="text-base font-semibold text-white">{shownTitle}</h1>
           </div>
+          <div
+            ref={setBannerNoteSlot}
+            className="banner-note hidden min-w-0 flex-1 truncate border-l border-sky-300/30 pl-3 text-xs italic tracking-wide text-sky-100/85 md:not-empty:block"
+          />
         </div>
       {hoisted.length > 0 && (
         <div className="relative z-10 ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">

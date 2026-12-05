@@ -1,7 +1,7 @@
 import { reportNamesForPath } from '../../../features/reports/reportsStructure'
 import { useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ChevronRight, Home } from 'lucide-react'
+import { Home } from 'lucide-react'
 import type { NavItem, NavSection } from '../../../features/navTypes'
 import { ROUTES } from '../../../routes'
 import { pickCurrentSection, reportsMenuHolds } from './sidebarCurrent'
@@ -12,12 +12,24 @@ import { pickCurrentSection, reportsMenuHolds } from './sidebarCurrent'
 // "Events") can be both a link and a group; matching it stops the chain
 // right there instead of also requiring one of its children to match.
 // Returns null if no item in this section matches.
-function findBreadcrumbChain(items: NavItem[], pathname: string): string[] | null {
+function findBreadcrumbItems(items: NavItem[], pathname: string): NavItem[] | null {
   for (const item of items) {
-    if (item.path === pathname) return [item.label]
+    if (item.path === pathname) return [item]
     if ('items' in item && item.items) {
-      const nested = findBreadcrumbChain(item.items, pathname)
-      if (nested) return [item.label, ...nested]
+      const nested = findBreadcrumbItems(item.items, pathname)
+      if (nested) return [item, ...nested]
+    }
+  }
+  return null
+}
+
+// Where a crumb leads: the entry's own page, or for a group without one the first page inside it (null when there is none).
+function firstPath(item: NavItem): string | null {
+  if (item.path) return item.path
+  if ('items' in item && item.items) {
+    for (const sub of item.items) {
+      const p = firstPath(sub)
+      if (p) return p
     }
   }
   return null
@@ -140,6 +152,9 @@ interface BreadcrumbTrail {
   sectionLabel: string
   sectionKey: string
   crumbs: string[]
+  // The page each name leads to (null = plain text): the section, and each crumb in the same order. The last crumb is the page itself.
+  sectionPath?: string | null
+  crumbPaths?: Array<string | null>
 }
 
 // Each level is named once: a menu group that carries its section's name ("Products" section > "Products" group) or repeats the
@@ -150,11 +165,15 @@ function sameName(a: string, b: string): boolean {
 function tidy(trail: BreadcrumbTrail | null): BreadcrumbTrail | null {
   if (!trail) return trail
   const crumbs: string[] = []
-  for (const crumb of trail.crumbs) {
+  const crumbPaths: Array<string | null> = []
+  trail.crumbs.forEach((crumb, i) => {
     const previous = crumbs.length ? crumbs[crumbs.length - 1] : trail.sectionLabel
-    if (!sameName(crumb, previous)) crumbs.push(crumb)
-  }
-  return { ...trail, crumbs }
+    if (!sameName(crumb, previous)) {
+      crumbs.push(crumb)
+      crumbPaths.push(trail.crumbPaths?.[i] ?? null)
+    }
+  })
+  return { ...trail, crumbs, crumbPaths }
 }
 
 export function buildBreadcrumb(sections: NavSection[], pathname: string): BreadcrumbTrail | null {
@@ -169,15 +188,21 @@ function buildTrail(sections: NavSection[], pathname: string): BreadcrumbTrail |
   // Several menus can list the same page: the trail follows the menu the user clicked in (see pickCurrentSection), not the first one that holds it.
   const holding = pickCurrentSection(sections.filter((section) => sectionContainsPath(section, resolved)))
   if (holding) {
-    const chain = findBreadcrumbChain(holding.items, resolved)
+    const items = findBreadcrumbItems(holding.items, resolved) ?? []
+    const chain = items.map((item) => item.label)
+    const chainPaths = items.map(firstPath)
+    const sectionPath = holding.items.map(firstPath).find((p) => p) ?? null
     const pageTitle = ALIAS_PAGE_TITLES[pathname]
-    // Reports > Reports Center > <category> > <report>
+    // Reports > Reports Center > <category> > <report>: the Reports Center page has no address per category, so the category leads to it too
     const report = reportNamesForPath(pathname)
-    if (report) return { sectionLabel: holding.label, sectionKey: holding.key, crumbs: [...(chain ?? []), report.category, report.report] }
+    if (report) return { sectionLabel: holding.label, sectionKey: holding.key, sectionPath, crumbs: [...chain, report.category, report.report], crumbPaths: [...chainPaths, ROUTES.reports, null] }
+    // an aliased page (Subledger under Ledger ...): the menu entry it sits under is a link, the page's own name is the last crumb
     return {
       sectionLabel: holding.label,
       sectionKey: holding.key,
-      crumbs: pageTitle ? [...(chain ?? []), pageTitle] : (chain ?? []),
+      sectionPath,
+      crumbs: pageTitle ? [...chain, pageTitle] : chain,
+      crumbPaths: pageTitle ? [...chainPaths, null] : chainPaths,
     }
   }
 
@@ -188,8 +213,14 @@ function buildTrail(sections: NavSection[], pathname: string): BreadcrumbTrail |
       const resolvedParent = resolvePath(parentPath)
       const section = pickCurrentSection(sections.filter((s) => sectionContainsPath(s, resolvedParent)))
       if (section) {
-        const parentChain = findBreadcrumbChain(section.items, resolvedParent) ?? []
-        return { sectionLabel: section.label, sectionKey: section.key, crumbs: [...parentChain, detailPageTitle(detailRoute.key)] }
+        const parentItems = findBreadcrumbItems(section.items, resolvedParent) ?? []
+        return {
+          sectionLabel: section.label,
+          sectionKey: section.key,
+          sectionPath: section.items.map(firstPath).find((p) => p) ?? null,
+          crumbs: [...parentItems.map((item) => item.label), detailPageTitle(detailRoute.key)],
+          crumbPaths: [...parentItems.map(firstPath), null],
+        }
       }
     }
 
@@ -209,26 +240,39 @@ export function Breadcrumb({ sections, isModern }: { sections: NavSection[]; isM
 
   const textClass = isModern ? 'text-white/70' : 'text-text-muted'
   const activeTextClass = isModern ? 'text-white' : 'text-text'
-  const sepClass = isModern ? 'text-white/30' : 'text-text-faint'
+  const sepClass = isModern ? 'text-white/70' : 'text-text-muted'
 
   return (
-    <nav aria-label="Breadcrumb" className="hidden md:flex items-center gap-1 min-w-0 text-xs shrink-0">
+    <nav aria-label="Breadcrumb" className="hidden md:flex items-center gap-0 min-w-0 text-xs shrink-0">
       <button
         type="button"
         onClick={() => navigate('/dashboard')}
-        className={`shrink-0 transition-colors hover:opacity-80 ${textClass}`}
+        className={`shrink-0 !p-0 !m-0 !min-h-0 !min-w-0 transition-colors hover:opacity-80 ${textClass}`}
         title="Dashboard"
       >
         <Home size={13} />
       </button>
-      <ChevronRight size={11} className={`shrink-0 ${sepClass}`} />
-      <span className={`shrink-0 font-medium ${activeTextClass}`}>{trail.sectionLabel}</span>
+      <span aria-hidden="true" className={`shrink-0 mx-1 ${sepClass}`}>/</span>
+      {trail.sectionPath && trail.crumbs.length > 0 ? (
+        <button type="button" onClick={() => navigate(trail.sectionPath!)} className={`shrink-0 !p-0 !m-0 !min-h-0 !min-w-0 font-medium hover:underline ${activeTextClass}`}>
+          {trail.sectionLabel}
+        </button>
+      ) : (
+        <span className={`shrink-0 font-medium ${activeTextClass}`}>{trail.sectionLabel}</span>
+      )}
       {trail.crumbs.map((crumb, i) => {
         const isLast = i === trail.crumbs.length - 1
+        const to = isLast ? null : (trail.crumbPaths?.[i] ?? null)
         return (
-          <span key={`${crumb}-${i}`} className="flex items-center gap-1 min-w-0">
-            <ChevronRight size={11} className={`shrink-0 ${sepClass}`} />
-            <span className={`truncate ${isLast ? `font-semibold ${activeTextClass}` : textClass}`}>{crumb}</span>
+          <span key={`${crumb}-${i}`} className="flex items-center gap-0 min-w-0">
+            <span aria-hidden="true" className={`shrink-0 mx-1 ${sepClass}`}>/</span>
+            {to ? (
+              <button type="button" onClick={() => navigate(to)} className={`truncate !p-0 !m-0 !min-h-0 !min-w-0 hover:underline ${textClass}`}>
+                {crumb}
+              </button>
+            ) : (
+              <span className={`truncate ${isLast ? `font-semibold ${activeTextClass}` : textClass}`}>{crumb}</span>
+            )}
           </span>
         )
       })}

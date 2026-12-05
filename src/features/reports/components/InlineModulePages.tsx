@@ -5,6 +5,15 @@ import { RouteFallback } from '../../../shared/components/RouteFallback'
 // Reports whose data is the same as a page another module already has (same API): they open INSIDE the Reports Center (the address stays /reports/...
 // and the sidebar stays on Reports) instead of redirecting to that module's route.
 const page = (load: () => Promise<Record<string, ComponentType>>, name: string): LazyExoticComponent<ComponentType> => lazy(() => load().then((m) => ({ default: m[name] })))
+// The General Ledger turnover page with the accounting basis of the classic link (the entry's appRoute carries it as ?basis=)
+const turnover = (basis: string): LazyExoticComponent<ComponentType> =>
+  lazy(() =>
+    import('../../generalLedger/components/ReportTurnoverPage').then((m) => ({
+      default: function TurnoverReport() {
+        return <m.ReportTurnoverPage basis={basis} />
+      },
+    })),
+  )
 
 const PAGES: Record<string, LazyExoticComponent<ComponentType>> = {
   [ROUTES.vendorPaymentsList]: page(() => import('../../../modules/purchases/VendorPaymentsListModule'), 'VendorPaymentsListModule'),
@@ -18,6 +27,8 @@ const PAGES: Record<string, LazyExoticComponent<ComponentType>> = {
   [ROUTES.ledgerVatReportByMonth]: page(() => import('../../../modules/ledger/VatReportByMonthModule'), 'VatReportByMonthModule'),
   [ROUTES.ledgerVatReportByCustomer]: page(() => import('../../../modules/ledger/VatReportByCustomerModule'), 'VatReportByCustomerModule'),
   [ROUTES.ledgerVatReportByRate]: page(() => import('../../../modules/ledger/VatReportByRateModule'), 'VatReportByRateModule'),
+  [`${ROUTES.ledgerReportTurnover}?basis=CREANCES-DETTES`]: turnover('CREANCES-DETTES'),
+  [`${ROUTES.ledgerReportTurnover}?basis=RECETTES-DEPENSES`]: turnover('RECETTES-DEPENSES'),
 }
 
 export function hasInlinePage(route: string | undefined): boolean {

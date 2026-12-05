@@ -143,6 +143,7 @@ export interface FapiLeaveFormData {
         fk_type?: number | string
         id?: number | string
         code?: string
+        days?: number | string | null
         balance?: number | string
         balance_days?: number | string
         nb_days?: number | string
@@ -177,7 +178,7 @@ export function mapLeaveCreateForm(d: FapiLeaveFormData): LeaveCreateForm {
     if (Array.isArray(d.balances)) {
       for (const b of d.balances) {
         const key = String(b.type_id ?? b.fk_type ?? b.id ?? b.code ?? '')
-        const val = Number(b.balance ?? b.balance_days ?? b.nb_days ?? 0)
+        const val = Number(b.days ?? b.balance ?? b.balance_days ?? b.nb_days ?? 0)
         if (key) balanceMap.set(key, val)
       }
     } else if (typeof d.balances === 'object') {
@@ -245,45 +246,29 @@ export const loadLeaveCreateForm = async (): Promise<LeaveCreateForm> => {
   return mapLeaveCreateForm(d)
 }
 
-export const createLeaveRequestFapi = async (input: NewLeaveRequestInput): Promise<string> => {
-  const payload = {
-    user_id: Number(input.employeeId) || input.employeeId,
-    fuserid: Number(input.employeeId) || input.employeeId,
-    fk_user: Number(input.employeeId) || input.employeeId,
-    employee_id: Number(input.employeeId) || input.employeeId,
+// The body of holiday/fapi/leave.php?action=create as the API reference documents it (#393, 10 Nov 2026):
+// {fuserid?, type, valideur, description?, leave_mode: single|range, date_debut, date_fin?, start_session_type, end_session_type?}, sessions full|morning|afternoon.
+const SESSION_CODE: Record<LeaveDayPortion, string> = { fullday: 'full', morning: 'morning', afternoon: 'afternoon' }
 
-    type_id: Number(input.typeId) || input.typeId,
-    type: Number(input.typeId) || input.typeId,
-    fk_type: Number(input.typeId) || input.typeId,
-
-    mode: input.mode,
-    leave_mode: input.mode,
-
-    date_start: input.startDate,
+export function leaveCreateBody(input: NewLeaveRequestInput) {
+  const range = input.mode === 'multi'
+  return {
+    ...(input.employeeId ? { fuserid: Number(input.employeeId) } : {}),
+    type: Number(input.typeId),
+    valideur: Number(input.approverId),
+    ...(input.description.trim() ? { description: input.description.trim() } : {}),
+    leave_mode: range ? 'range' : 'single',
     date_debut: input.startDate,
-    date_debut_: input.startDate,
-
-    start_session: input.startSession,
-    start_session_type: input.startSession,
-
-    date_end: input.mode === 'multi' ? input.endDate : input.startDate,
-    date_fin: input.mode === 'multi' ? input.endDate : input.startDate,
-    date_fin_: input.mode === 'multi' ? input.endDate : '',
-
-    end_session: input.mode === 'multi' ? input.endSession : input.startSession,
-    end_session_type: input.mode === 'multi' ? input.endSession : input.startSession,
-
-    valideur: Number(input.approverId) || input.approverId,
-    valideur_id: Number(input.approverId) || input.approverId,
-    approver_id: Number(input.approverId) || input.approverId,
-    fk_validator: Number(input.approverId) || input.approverId,
-
-    description: input.description,
+    ...(range ? { date_fin: input.endDate } : {}),
+    start_session_type: SESSION_CODE[input.startSession],
+    ...(range ? { end_session_type: SESSION_CODE[input.endSession] } : {}),
   }
+}
 
+export const createLeaveRequestFapi = async (input: NewLeaveRequestInput): Promise<string> => {
   const res = await fapiPost<{ id?: number | string; holiday_id?: number | string; ref?: string }>(
     '/holiday/fapi/leave.php',
-    payload,
+    leaveCreateBody(input),
     { action: 'create' },
   )
   const id = res?.id ?? res?.holiday_id

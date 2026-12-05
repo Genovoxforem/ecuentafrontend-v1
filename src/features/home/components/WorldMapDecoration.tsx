@@ -3,7 +3,7 @@
 // widget (a jsVectorMap "world_merc" map), with path points reduced via
 // Douglas-Peucker simplification since it doesn't need per-country precision.
 // The markers and lines are the classic widget's own (mapMarkers / mapLines,
-// see mainDashboardParser.ts), placed with that map's projection below.
+// see homeDashboard.data.ts), placed with that map's projection below.
 const CONTINENT_PATHS = [
   'M652 360L650 356L644 358L642 351L643 347L652 350L652 360Z',
   'M421 377L424 386L408 387L421 377Z',

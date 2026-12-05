@@ -40,6 +40,13 @@ function TableSelectorModal({ onClose }) {
                             {tables.map((table) => {
                                 const isSelected = selectedTable?.id === table.id;
                                 const isResuming = resumingId === table.id;
+                                const kitchenCounts = [
+                                    { label: "O", count: table.orderedCount },
+                                    { label: "P", count: table.preparingCount },
+                                    { label: "R", count: table.readyCount },
+                                    { label: "S", count: table.servedCount },
+                                ];
+                                const hasKitchenCounts = kitchenCounts.some(({ count }) => count !== null);
                                 return (
                                     <button
                                         key={table.id}
@@ -71,7 +78,9 @@ function TableSelectorModal({ onClose }) {
                                         <span className="font-bold">{table.label}</span>
                                         {table.floor && <span className="text-[11px] font-normal text-gray-400 dark:text-slate-500">Floor {table.floor}</span>}
                                         {table.occupied && !isSelected && (
-                                            <span className="text-[9px] uppercase tracking-wide opacity-75">Reserved</span>
+                                            <span className="text-[9px] uppercase tracking-wide opacity-75">
+                                                {table.status || "Occupied"}
+                                            </span>
                                         )}
                                         {table.occupied && table.itemCount > 0 && (
                                             <span
@@ -81,6 +90,11 @@ function TableSelectorModal({ onClose }) {
                                             >
                                                 <ShoppingBasket size={9} />
                                                 {table.itemCount} item{table.itemCount === 1 ? "" : "s"}
+                                            </span>
+                                        )}
+                                        {table.occupied && hasKitchenCounts && (
+                                            <span className="text-[9px] text-gray-500 dark:text-slate-400">
+                                                {kitchenCounts.map(({ label, count }) => `${label} ${count ?? "—"}`).join(" · ")}
                                             </span>
                                         )}
                                     </button>

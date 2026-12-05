@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, Download, Plus } from 'lucide-react'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ListPagination } from '../../../shared/components/ListPagination'
+import { StickyListLayout, STICKY_THEAD } from '../../../shared/components/layout/StickyListLayout'
 import { inputClasses } from '../../../shared/components/forms/FormField'
 import { ROUTES } from '../../../routes'
 import { downloadSemicolonCsv } from '../../../utils/csvDownload'
@@ -72,22 +73,27 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
   const t = data?.totals
   const lc = t?.by_lifecycle ?? {}
 
+  // The title and tabs stay at the top, the table card fills the rest of the page (its rows scroll inside it) and the pager stays in the footer,
+  // also when the list is short (the same frame as the other long lists: StickyListLayout).
   return (
-    <div className="space-y-4">
-      <InBanner>
-        {data?.rights.write && (
-          <Link to={ROUTES.fixedAssetNew} className={PRIMARY_BTN}>
-            <Plus size={14} /> New asset
-          </Link>
-        )}
-      </InBanner>
-
-      <PageHeading icon={icon} title="Fixed assets" action={<ClassicViewLink view="list" />}>
-        Every asset with its cost, depreciation to date and net book value.
-      </PageHeading>
-      <AssetSubNav group="main" active="list" />
-      <NoticeStrip notice={notice} />
-
+    <StickyListLayout
+      header={
+        <>
+          <InBanner>
+            {data?.rights.write && (
+              <Link to={ROUTES.fixedAssetNew} className={PRIMARY_BTN}>
+                <Plus size={14} /> New asset
+              </Link>
+            )}
+          </InBanner>
+          <PageHeading icon={icon} title="Fixed assets" action={<ClassicViewLink view="list" />}>
+            Every asset with its cost, depreciation to date and net book value.
+          </PageHeading>
+          <AssetSubNav group="main" active="list" />
+          <NoticeStrip notice={notice} />
+        </>
+      }
+    >
       {list.isLoading && <LegacyLoadingCard label="Loading fixed assets…" />}
       {list.isError && <LegacyErrorCard title="Couldn't load fixed assets" message={list.error instanceof Error ? list.error.message : 'Unknown error.'} onRetry={() => list.refetch()} />}
 
@@ -100,8 +106,8 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
             <AssetKpi label="Net book value" value={<Cur value={t.nbv} currency={currency} />} note="cost − depreciation" tone="ok" />
           </KpiRow>
 
-          <Card className="!h-auto !p-0">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
+          <Card className="!h-auto !p-0 flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   value={search}
@@ -175,9 +181,9 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
                 )}
               </EmptyState>
             ) : (
-              <div className={`overflow-x-auto ${list.isPlaceholderData ? 'opacity-60' : ''}`}>
+              <div className={`flex-1 min-h-0 overflow-auto ${list.isPlaceholderData ? 'opacity-60' : ''}`}>
                 <table className="w-full text-sm">
-                  <thead>
+                  <thead className={STICKY_THEAD}>
                     <tr className="border-b border-border bg-surface">
                       <SortTh label="Ref" sortKey="ref" sort={sort} dir={dir} onSort={onSort} />
                       <SortTh label="Asset" sortKey="label" sort={sort} dir={dir} onSort={onSort} />
@@ -224,6 +230,6 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
           <ListPagination page={data.pagination.page} perPage={data.pagination.limit} total={data.pagination.total} onPageChange={setPage} />
         </>
       )}
-    </div>
+    </StickyListLayout>
   )
 }

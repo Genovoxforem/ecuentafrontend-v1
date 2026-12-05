@@ -1,5 +1,4 @@
 import { get, post } from "../../../services/axios";
-import { isSameOriginBackend, buildRequestUrl, dynamicProxyHeaders } from "../../../services/apiConfig";
 
 
 export const fetchCustomers = async (search = "", limit = 20) => {
@@ -21,8 +20,12 @@ export const fetchCustomerById = async (id) => {
     return res.customer;
 };
  
-const createCustomerViaLegacy = async (payload) => {
-    const body = new URLSearchParams({
+// Add customer from the POS on takepos/fapi/customer.php (API #479, key-authenticated, 3 Dec 2026; POS-8): the same third party as the classic
+// takeposnew/api/customer.php (customer flag, numbered customer code, TPIN in idprof1, country, not VAT-liable) plus the TPIN rule of societe/fapi
+// (10 digits for Zambia); every error is a 422 before any write. It replaces both the session-only customer.php and the earlier fallback
+// /api/customers create, which fails on this instance (customer code required) and loses the TPIN.
+export const createCustomer = async (payload) => {
+    const res = await post("/takepos/fapi/customer.php", {
         name: payload.name,
         email: payload.email || "",
         phone: payload.phone || "",
@@ -31,38 +34,15 @@ const createCustomerViaLegacy = async (payload) => {
         zipcode: payload.zip || "",
         town: payload.town || "",
     });
-
-    const response = await fetch(buildRequestUrl("/takeposnew/api/customer.php?action=create"), {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/x-www-form-urlencoded", ...dynamicProxyHeaders() },
-        body,
-    });
-
-    const data = await response.json();
-    if (!data.success) {
-        const error = new Error(data.message || data.error || "Failed to create customer");
-        error.response = { data };
-        throw error;
-    }
-
+    const d = res?.data ?? {};
     return {
-        id: Number(data.data.id),
-        name: data.data.name,
-        email: data.data.email,
-        phone: data.data.phone,
-        code_client: data.data.code_client,
-        tpin: data.data.tpin,
-        address: data.data.address,
-        zip: data.data.zip,
-        town: data.data.town,
+        id: Number(d.id),
+        name: d.name,
+        email: d.email,
+        phone: d.phone,
+        tpin: d.tpin ?? d.idprof1,
+        address: d.address,
+        zip: d.zip,
+        town: d.town,
     };
-};
-
-export const createCustomer = async (payload) => {
-    if (isSameOriginBackend()) {
-        return createCustomerViaLegacy(payload);
-    }
-    const res = await post("/api/customers/index.php?action=create", payload);
-    return res.customer;
 };

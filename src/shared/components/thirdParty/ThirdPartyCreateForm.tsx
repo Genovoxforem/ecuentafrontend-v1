@@ -45,19 +45,26 @@ import { Card } from '../dashboard/DashboardKit'
 import { StickyFormShell, WizardStepper } from '../layout/StickyFormShell'
 import { SOCIAL_LINK_FIELDS, SocialLinksStep } from '../forms/SocialLinksStep'
 import { type IconType, type FieldSpec, StepFields } from '../forms/StepFormFields'
-import axios from 'axios'
-import { createThirdParty, updateThirdParty } from '../../../api/customers'
+import { createThirdParty, deleteThirdPartyLogo, updateThirdParty, uploadThirdPartyLogo } from '../../../api/customers'
 import type { CustomerProfile, ThirdPartyExtra } from '../../../features/customers/customerDetail.queries'
 import { useThirdPartyFormOptions, useStatesByCountry } from '../../../features/customers/thirdPartyOptions.queries'
 import { ROUTES } from '../../../routes'
+import { isZambia, serverError, validateTpin } from './thirdPartyFormValidation'
+import { CompanyLogoField } from './CompanyLogoField'
+
+// A refusal the form can point at: `step` is the wizard step that holds the field (0 = Basic details, where the Tpin and the logo are).
+class FormStepError extends Error {
+  step?: number
+  constructor(message: string, step?: number) {
+    super(message)
+    this.step = step
+  }
+}
 
 const TITLE_OPTIONS = ['Mr', 'Mrs', 'Ms', 'Miss']
 
-// No TPIN format is documented or enforced anywhere in this codebase or its
-// backend (only presence is checked server-side — see the mutationFn
-// comment below) — this is Zambia's published ZRA TPIN format (10 digits),
-// applied here as a client-side format hint, not a verified backend rule.
-const TPIN_PATTERN = /^\d{10}$/
+// The 10-digit check is a client-side format rule; the backend contract does
+// not currently document an authoritative TPIN format.
 
 // Dolibarr's societe/card.php?type=c|f|p — same "New Third Party" wizard for
 // customers, vendors, and prospects, just with the Prospect/Customer +
@@ -116,13 +123,13 @@ function buildStep1(variant: Variant, formOptions: ReturnType<typeof useThirdPar
       section: 'Identity',
       digitsOnly: true,
       maxLength: 10,
-      validate: (v) => (TPIN_PATTERN.test(v) ? null : 'Must be exactly 10 digits'),
+      validate: (v) => validateTpin(v),
     },
     // Labeled "ID Prof 2" on the real legacy wizard — this is Dolibarr's
     // idprof2 field (confirmed by this form's own create payload, which
     // already sends it as idprof2), not a distinct "tracking" concept.
     { key: 'trackingId', label: 'ID Prof 2', type: 'text', icon: Hash, section: 'Identity' },
-    { key: 'aliasName', label: 'Alias name (commercial, trademark, ...)', type: 'text', icon: Tag, section: 'Identity' },
+    { key: 'aliasName', label: 'Company Name', type: 'text', icon: Tag, section: 'Identity' },
     { key: 'customerGroup', label: 'Customer Group', type: 'select', options: customerGroupOptions, icon: Users, placeholder: 'Select a group', section: 'Identity' },
     { key: 'phone', label: 'Phone', type: 'text', icon: Phone, section: 'Contact Info' },
     { key: 'customerCode', label: 'Customer code', type: 'text', defaultValue: formOptions?.nextCustomerCode ?? '', icon: Hash, section: 'Contact Info' },
@@ -215,33 +222,12 @@ function buildStep2(formOptions: ReturnType<typeof useThirdPartyFormOptions>['da
   ]
 }
 
-function ReviewStep({ fields, values }: { fields: FieldSpec[]; values: Record<string, string> }) {
-  const filled = fields.filter((fl) => (values[fl.key] ?? '').toString().trim() !== '' && fl.type !== 'file')
-  return (
-    <div>
-      <h3 className="mb-3 text-sm font-semibold text-text!">Review details</h3>
-      {filled.length === 0 ? (
-        <p className="text-sm text-text-faint">Nothing entered yet.</p>
-      ) : (
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-4">
-          {filled.map((fl) => (
-            <div key={fl.key} className="min-w-0">
-              <dt className="text-xs text-text-faint">{fl.label}</dt>
-              <dd className="truncate text-sm text-text!">{values[fl.key]}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </div>
-  )
-}
 
-
+// The server's wizard has three steps since 30 Nov 2026 (Basic details, Professional details, Social Media; societe/assets/js/components/societe-wizard.js). Basic details holds the name,
+// Prospect / Customer, Tpin, ID Prof 2, company name, group, phone, code, email, vendor, country, address, currency and type; Professional details the rest; Social Media the links.
 const STEP_SECTIONS: string[][] = [
-  ['Identity', 'Contact Info', 'Classification'],
-  ['Location & Currency', 'Address Details'],
-  ['Business & Tax', 'Status & Assignment'],
-  ['Categories & Links', 'Tags & Documents'],
+  ['Identity', 'Contact Info', 'Classification', 'Location & Currency'],
+  ['Address Details', 'Status & Assignment', 'Business & Tax', 'Categories & Links', 'Tags & Documents'],
   [],
 ]
 
@@ -323,6 +309,11 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
   const { data: formOptions, isLoading: formOptionsLoading } = useThirdPartyFormOptions()
 
   const [step, setStep] = useState(0)
+  // Company logo (societe/fapi/logo.php): a chosen file is sent after the third party is saved; `removeLogo` deletes the saved one (edit only).
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [removeLogo, setRemoveLogo] = useState(false)
+  // Once created, a retry (e.g. after a refused logo) must not create the third party again.
+  const createdIdRef = useRef<number | null>(null)
 
   const [values, setValues] = useState<Record<string, string>>(() => {
     // firstName/lastName/nameTitle back the compound NameField below; `name`
@@ -487,15 +478,15 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
 
   // Build steps with dynamic form options — cheap pure functions, no need to
   // memoize across every field-level state update this component makes.
-  const allFields = [...buildStep1(variant, formOptions), ...buildStep2(formOptions, stateOptions)]
+  // The classic create wizard has no Employer Name / Employee Number (read 17 Nov 2026), so a new third party does not show them; editing one still does.
+  const CREATE_HIDDEN = ['employerName', 'employeeNumber']
+  const allFields = [...buildStep1(variant, formOptions), ...buildStep2(formOptions, stateOptions)].filter((f) => profile || !CREATE_HIDDEN.includes(f.key))
   const assigned = new Set(STEP_SECTIONS.flat())
   const stepFields = (i: number) => allFields.filter((fl) => (fl.section ? STEP_SECTIONS[i].includes(fl.section) : i === 0 && !assigned.has(fl.section ?? '')))
   const steps = [
-    { title: 'Personal Details', subtitle: 'Basic information', fields: stepFields(0) },
-    { title: 'Address Details', subtitle: 'Location information', fields: stepFields(1) },
-    { title: 'Business & Tax', subtitle: 'Legal and tax details', fields: stepFields(2) },
-    { title: 'Categories & Links', subtitle: 'Additional information', fields: stepFields(3) },
-    { title: 'Review & Save', subtitle: 'Confirm and submit', fields: [] as FieldSpec[] },
+    { title: 'Basic details', subtitle: 'Setup basic details', fields: stepFields(0) },
+    { title: 'Professional details', subtitle: 'Add professional info', fields: stepFields(1) },
+    { title: 'Social Media', subtitle: 'Add social links', fields: stepFields(2) },
   ]
 
   const [formError, setFormError] = useState('')
@@ -513,6 +504,11 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
       // societe/fapi/create.php takes the main fields and, since 16 Oct 2026, the 29 extended ones the wizard collects
       // (last name, group, sales rep, tags, legal form, workforce, incoterms, state, barcode, social links ...). Empty
       // values are left out; the response lists anything the class could not apply under `notes`.
+      // Already created by an earlier attempt whose logo was refused: only the logo is sent again.
+      if (createdIdRef.current) {
+        if (logoFile) await sendLogo(createdIdRef.current)
+        return { ok: true, id: createdIdRef.current }
+      }
       try {
         const social = Object.fromEntries(SOCIAL_LINK_FIELDS.map((sf) => [sf.key.toLowerCase(), values[sf.key]?.trim() ?? '']).filter(([, v]) => v))
         const num = (v: string | undefined) => (v ? Number(v) : undefined)
@@ -557,10 +553,13 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
           suppcats: selectedVendorCategoryId ? [Number(selectedVendorCategoryId)] : undefined,
           ...social,
         })
+        createdIdRef.current = created.id
+        if (logoFile) await sendLogo(created.id)
         return { ok: true, id: created.id }
       } catch (err) {
-        if (axios.isAxiosError(err) && typeof err.response?.data?.message === 'string') throw new Error(err.response.data.message)
-        throw err
+        if (err instanceof FormStepError) throw err
+        const e = serverError(err)
+        throw new FormStepError(e.message, e.field === 'tpin' ? 0 : undefined)
       }
     },
     onSuccess: (data) => {
@@ -572,8 +571,20 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
       // checked above, but this mutation's return type marks id optional).
       navigate(data.id ? ROUTES.customerDetail.replace(':id', String(data.id)) : cancelPath)
     },
-    onError: (err: unknown) => setFormError(err instanceof Error ? err.message : 'Failed to create third party'),
+    onError: (err: unknown) => {
+      setFormError(err instanceof Error ? err.message : 'Failed to create third party')
+      if (err instanceof FormStepError && err.step !== undefined) setStep(err.step)
+    },
   })
+
+  // The chosen logo, after the third party is saved; a refusal names the reason (not an image: 415, too large: 413) and keeps the form open.
+  async function sendLogo(id: number) {
+    try {
+      await uploadThirdPartyLogo(id, logoFile!)
+    } catch (err) {
+      throw new FormStepError(`The third party is saved, but the logo was not: ${serverError(err).message}`, 0)
+    }
+  }
 
   // POST societe/fapi/update.php?id= with only the fields that differ from what was loaded.
   const updateMutation = useMutation({
@@ -636,8 +647,16 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
         try {
           await updateThirdParty({ id: profile!.id, ...body })
         } catch (err) {
-          if (axios.isAxiosError(err) && typeof err.response?.data?.message === 'string') throw new Error(err.response.data.message)
-          throw err
+          const e = serverError(err)
+          throw new FormStepError(e.message, e.field === 'tpin' ? 0 : undefined)
+        }
+      }
+      if (logoFile) await sendLogo(profile!.id)
+      else if (removeLogo) {
+        try {
+          await deleteThirdPartyLogo(profile!.id)
+        } catch (err) {
+          throw new FormStepError(`The changes are saved, but the logo was not removed: ${serverError(err).message}`, 0)
         }
       }
       return profile!.id
@@ -646,25 +665,25 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
       queryClient.invalidateQueries({ queryKey: ['customers'] })
       navigate(ROUTES.customerDetail.replace(':id', String(id)))
     },
-    onError: (err: unknown) => setFormError(err instanceof Error ? err.message : 'Failed to save the third party'),
+    onError: (err: unknown) => {
+      setFormError(err instanceof Error ? err.message : 'Failed to save the third party')
+      if (err instanceof FormStepError && err.step !== undefined) setStep(err.step)
+    },
   })
   const submitting = createMutation.isPending || updateMutation.isPending
 
+  function validateBasicDetails() {
+    if (!values.name.trim()) return 'First name is required.'
+    // An older record may have no TPIN: only insist on it when creating or when it is being changed.
+    const tpinRequired = !profile || values.tpin !== (initialRef.current.tpin ?? '')
+    return validateTpin(values.tpin, tpinRequired, isZambia(values.country))
+  }
+
   function handleSubmit() {
     setFormError('')
-    if (!values.name.trim()) {
-      setFormError('First name is required.')
-      setStep(0)
-      return
-    }
-    // An older record may have no TPIN: only insist on it when creating or when it is being changed.
-    if (!values.tpin.trim() && (!profile || values.tpin !== (initialRef.current.tpin ?? ''))) {
-      setFormError('Tpin is required.')
-      setStep(0)
-      return
-    }
-    if (values.tpin.trim() && !TPIN_PATTERN.test(values.tpin.trim())) {
-      setFormError('Tpin must be exactly 10 digits.')
+    const basicDetailsError = validateBasicDetails()
+    if (basicDetailsError) {
+      setFormError(basicDetailsError)
       setStep(0)
       return
     }
@@ -685,6 +704,18 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
     }
     if (profile) updateMutation.mutate()
     else createMutation.mutate()
+  }
+
+  function handleNextStep() {
+    setFormError('')
+    if (step === 0) {
+      const basicDetailsError = validateBasicDetails()
+      if (basicDetailsError) {
+        setFormError(basicDetailsError)
+        return
+      }
+    }
+    setStep((current) => current + 1)
   }
 
   const isLastStep = step === steps.length - 1
@@ -725,9 +756,20 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
         </>
       }
       footerLeft={
-        <Link to={cancelPath} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-text hover:bg-surface-hover transition-colors">
-          <X size={14} /> Cancel
-        </Link>
+        <>
+          <Link to={cancelPath} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-text hover:bg-surface-hover transition-colors">
+            <X size={14} /> Cancel
+          </Link>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={handleSubmit}
+            className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60 transition-colors"
+          >
+            {submitting ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
+            {submitting ? (profile ? 'Saving…' : 'Creating…') : profile ? 'Save' : 'Add Third Party'}
+          </button>
+        </>
       }
       footerRight={
         <>
@@ -737,26 +779,16 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
               onClick={() => setStep((s) => s - 1)}
               className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-text hover:bg-surface-hover transition-colors"
             >
-              <ChevronLeft size={14} /> Back
+              <ChevronLeft size={14} /> Previous
             </button>
           )}
-          {isLastStep ? (
+          {!isLastStep && (
             <button
               type="button"
-              disabled={submitting}
-              onClick={handleSubmit}
-              className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60 transition-colors"
+              onClick={handleNextStep}
+              className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-text hover:bg-surface-hover transition-colors"
             >
-              {submitting ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
-              {submitting ? (profile ? 'Saving…' : 'Creating…') : profile ? 'Save changes' : 'Create third party'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setStep((s) => s + 1)}
-              className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-hover transition-colors"
-            >
-              Next: {steps[step + 1].title} <ChevronRight size={14} />
+              Next <ChevronRight size={14} />
             </button>
           )}
         </>
@@ -774,10 +806,7 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
           visually covers the Business & Tax section's last row and the Tags & Documents
           section header sitting right above it. */}
       <Card className="!h-auto flex-1 min-h-0 !pb-20">
-        {step === 4 ? (
-          <ReviewStep fields={allFields} values={values} />
-        ) : (
-          <>
+        <>
           <StepFields
             fields={steps[step].fields}
             values={values}
@@ -786,9 +815,20 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
             columns={4}
             renderField={(field) => (field.type === 'name' ? <NameField key={field.key} values={values} setValues={setValues} required={field.required} /> : undefined)}
           />
-          {step === 3 && <SocialLinksStep values={values} onChange={setField} />}
-          </>
-        )}
+          {step === 0 && (
+            <CompanyLogoField
+              file={logoFile}
+              onFile={(f) => {
+                setLogoFile(f)
+                if (f) setRemoveLogo(false)
+              }}
+              currentUrl={profile?.logoUrl || ''}
+              remove={removeLogo}
+              onRemove={setRemoveLogo}
+            />
+          )}
+          {step === 2 && <SocialLinksStep values={values} onChange={setField} />}
+        </>
       </Card>
 
       {formError && <p className="text-sm text-danger">{formError}</p>}

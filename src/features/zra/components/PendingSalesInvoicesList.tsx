@@ -44,7 +44,7 @@ const COLUMNS: { label: string; key: SortKey }[] = [
   { label: 'City', key: 'city' },
   { label: 'Payment Type', key: 'paymentType' },
   { label: 'Payment Terms', key: 'paymentTerms' },
-  { label: 'Amount (excl. tax)', key: 'amount' },
+  { label: 'Amount (incl. tax)', key: 'amount' },
   { label: 'Author', key: 'author' },
   { label: 'Status', key: 'status' },
   { label: 'Zra Status', key: 'zraStatus' },

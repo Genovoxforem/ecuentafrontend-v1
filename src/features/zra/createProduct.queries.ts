@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { createProductCategory, isMissingEndpoint, searchZraClassification } from '../../api/products'
+import { createProductCategory, searchZraClassification } from '../../api/products'
 import { looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
 import type { FormOption } from '../products/productConstants'
 import { collapse, FORM_OPTIONS_KEY, fetchProductFormOptions } from '../products/productFormOptions.queries'
@@ -113,35 +113,15 @@ export interface ProductClassification {
   label: string
 }
 
-interface RawClassification {
-  id?: string | number
-  code?: string
-  value?: string
-  label?: string // an HTML fragment: <h6>CODE_Name</h6>
-}
-
+// product/fapi/zra_classification.php?q= only (21 Nov 2026: the classic custom/zra/productclassification.php fallback was removed; the endpoint
+// answered live that day, q=beer -> 50202201 Beer).
 export function useProductClassificationSearch(term: string) {
   return useQuery({
     queryKey: ['zra', 'product-classifications', term],
     queryFn: async (): Promise<ProductClassification[]> => {
-      try {
-        // The dictionary holds ~150,000 rows, so the endpoint wants two characters or more.
-        const found = await searchZraClassification(term.trim())
-        return found.items.map((r) => ({ id: r.code, code: r.code, label: collapse(r.label) }))
-      } catch (error) {
-        if (!isMissingEndpoint(error)) throw error
-      }
-      const res = await fetch(`/custom/zra/productclassification.php?term=${encodeURIComponent(term.trim())}`, { credentials: 'same-origin' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const text = (await res.text()).trim()
-      if (looksLikeLegacyLoginPageText(text)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-      if (text === '') return []
-      const rows: RawClassification[] = JSON.parse(text)
-      return rows.map((r) => {
-        const shown = collapse((r.label ?? '').replace(/<[^>]*>/g, ' '))
-        const code = String(r.code ?? r.value ?? '')
-        return { id: String(r.id ?? code), code, label: shown.startsWith(`${code}_`) ? shown.slice(code.length + 1) : shown }
-      })
+      // The dictionary holds ~150,000 rows, so the endpoint wants two characters or more.
+      const found = await searchZraClassification(term.trim())
+      return found.items.map((r) => ({ id: r.code, code: r.code, label: collapse(r.label) }))
     },
     enabled: term.trim().length >= 2,
     staleTime: 1000 * 30,
@@ -160,55 +140,17 @@ export interface CreateCategoryInput {
   selected?: string[]
 }
 
-// POST /product/fapi/categories.php?action=create returns the new category's id
-// straight away (a duplicate name at the same level is a 409 with its own
-// message). A backend without that endpoint falls back to product/ajax/products.php
-// action=save_categories, which replies [{ a: 1 }] when the name already exists and
-// [{ a: 2 }] once it is created, without saying which category it made — so the new
-// category is found by re-reading the form's own tag list afterwards.
+// POST /product/fapi/categories.php?action=create returns the new category's id straight away (a duplicate name at the same level is a 409 with
+// its own message). The only path since 21 Nov 2026: the classic product/ajax/products.php save_categories fallback (used only when that
+// endpoint was missing) was removed.
 export function useCreateCategory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: CreateCategoryInput): Promise<{ categoryId: string; label: string }> => {
-      try {
-        const created = await createProductCategory({ label: input.label, parent: input.parentId ? Number(input.parentId) : 0 })
-        // The form's own tag list must show it too.
-        await queryClient.fetchQuery({ queryKey: FORM_OPTIONS_KEY, queryFn: fetchProductFormOptions, staleTime: 0 })
-        return { categoryId: String(created.id), label: created.label }
-      } catch (error) {
-        if (!isMissingEndpoint(error)) throw error
-      }
-      const before = await queryClient.ensureQueryData({ queryKey: FORM_OPTIONS_KEY, queryFn: fetchProductFormOptions, staleTime: 1000 * 60 * 10 })
-      const res = await fetch('/product/ajax/products.php', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          cat_label: input.label,
-          prod_cat: input.parentId ?? '',
-          cat_description: input.description ?? '',
-          action: 'save_categories',
-          categories: (input.selected ?? []).join(','),
-        }),
-      })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const text = (await res.text()).trim()
-      if (looksLikeLegacyLoginPageText(text)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-      let reply: { a?: number | string }[]
-      try {
-        reply = JSON.parse(text)
-      } catch {
-        throw new Error('The backend returned an unreadable reply for the new category.')
-      }
-      const outcome = Number(reply[0]?.a)
-      if (outcome === 1) throw new Error('Category Name already exists')
-      if (outcome !== 2) throw new Error('The backend did not confirm the new category.')
-
-      const after = await queryClient.fetchQuery({ queryKey: FORM_OPTIONS_KEY, queryFn: fetchProductFormOptions, staleTime: 0 })
-      const known = new Set(before.categories.map((c) => c.value))
-      const created = after.categories.find((c) => !known.has(c.value)) ?? after.categories.find((c) => c.label === input.label || c.label.endsWith(`>> ${input.label}`))
-      if (!created) throw new Error('The category was created but could not be found in the refreshed list.')
-      return { categoryId: created.value, label: created.label }
+      const created = await createProductCategory({ label: input.label, parent: input.parentId ? Number(input.parentId) : 0 })
+      // The form's own tag list must show it too.
+      await queryClient.fetchQuery({ queryKey: FORM_OPTIONS_KEY, queryFn: fetchProductFormOptions, staleTime: 0 })
+      return { categoryId: String(created.id), label: created.label }
     },
   })
 }
@@ -228,6 +170,9 @@ export interface CreateProductFullInput {
   // is sent the code (that is what its own typeahead puts in the field).
   itemClassification: string
   itemClassificationCode?: string
+  // "Use lot/serial number": status_batch 0 = No, 1 = Yes (lot/serial required). Checked live on newecuenta on 21 Nov 2026: a product created with
+  // status_batch=1 through ajax_products.php reads back tobatch 1 (the throwaway product was deleted afterwards).
+  lotSerial?: boolean
   countryId: string
   warehouseId?: string
   stockAlertLimit?: string
@@ -334,6 +279,7 @@ export function useCreateProduct() {
       set('accountancy_code_buy_export', pick(input.accountancyBuyExport, 'accountancy_code_buy_export', ' '))
       for (const c of input.categories ?? []) set('categories[]', c)
       if (input.isWebsite) set('is_website', '1') // a checkbox: only posted when ticked
+      set('status_batch', input.lotSerial ? '1' : '0')
       set('type', 'addproducts')
 
       const res = await fetch('/custom/zra/ajax_products.php', {

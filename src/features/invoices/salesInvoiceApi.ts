@@ -46,6 +46,7 @@ export interface SalesInvoiceLine {
   lot_number: string
   lot_eatby: string
   lot_sellby: string
+  expiry_date: string
   fk_unit: number
   packing_unit_label: string
   packing_factor: number

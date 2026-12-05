@@ -11,6 +11,7 @@ export interface TurnoverFilters {
   start: string // MM/dd/yyyy; empty = the backend's own default period
   end: string
   basis: string
+  purchases?: boolean // the purchase turnover (supplier_turnover.php) instead of the sales one
 }
 
 export function useTurnoverInvoiced(filters: TurnoverFilters) {

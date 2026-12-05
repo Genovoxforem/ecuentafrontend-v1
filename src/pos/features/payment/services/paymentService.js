@@ -1,11 +1,19 @@
 import { post } from "../../../services/axios";
 import { getApiBaseUrl, isSameOriginBackend, buildRequestUrl, dynamicProxyHeaders } from "../../../services/apiConfig";
+import { loadBankAccountOptions, loadPaymentTypeOptions } from "../../../../api/paymentLists";
 
 
 export const submitPayment = (payload) => post("/api/pos/payment/index.php", payload);
 
 
+// Both lists come from compta/bank/various_payment/fapi/meta.php with the API key (works cross-origin too); the session APIs
+// /api/bank_accounts.php and /api/payment_types.php stay as the fallback.
 export const fetchBankAccounts = async () => {
+    try {
+        return await loadBankAccountOptions();
+    } catch {
+        // fall back to the session API below
+    }
     if (!isSameOriginBackend()) return [];
     try {
         const response = await fetch(buildRequestUrl("/api/bank_accounts.php"), {
@@ -21,6 +29,11 @@ export const fetchBankAccounts = async () => {
 
 
 export const fetchPaymentTypes = async () => {
+    try {
+        return await loadPaymentTypeOptions();
+    } catch {
+        // fall back to the session API below
+    }
     if (!isSameOriginBackend()) return [];
     try {
         const response = await fetch(buildRequestUrl("/api/payment_types.php"), {

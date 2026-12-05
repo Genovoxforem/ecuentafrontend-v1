@@ -79,14 +79,16 @@ export function mapTurnover(d: FapiTurnover): TurnoverReport {
   }
 }
 
-export const loadTurnover = async (filters: { start: string; end: string; basis: string }): Promise<TurnoverReport> => {
+// purchases: compta/stats/fapi/supplier_turnover.php, the Payables mirror (same monthly matrix and year-over-year shape).
+export const loadTurnover = async (filters: { start: string; end: string; basis: string; purchases?: boolean }): Promise<TurnoverReport> => {
   const iso = (us: string) => {
     const m = us.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
     return m ? `${m[3]}-${m[1]}-${m[2]}` : undefined
   }
   const start = iso(filters.start)
   const end = iso(filters.end)
-  return mapTurnover(await fapiGet<FapiTurnover>('/compta/stats/fapi/turnover.php', { modecompta: filters.basis, start: start && end ? start : undefined, end: start && end ? end : undefined }))
+  const path = filters.purchases ? '/compta/stats/fapi/supplier_turnover.php' : '/compta/stats/fapi/turnover.php'
+  return mapTurnover(await fapiGet<FapiTurnover>(path, { modecompta: filters.basis, start: start && end ? start : undefined, end: start && end ? end : undefined }))
 }
 
 // ---- Result by account groups: compta/resultat/fapi/groups.php?mode=predefined | personalized -------------------------------------

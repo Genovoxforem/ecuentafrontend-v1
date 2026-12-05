@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { getStoredToken, setStoredToken, registerUnauthorizedHandler } from '../../api/axios'
+import { fapiGet } from '../../api/fapiEnvelope'
 import { loginRequest, fetchMe, type LoginCredentials } from './auth.api'
+import { watchTokenExpiry } from './tokenExpiry'
 import { establishLegacySession } from './legacySession'
 import { clearSessionCache } from '../../utils/sessionCache'
 
@@ -69,10 +71,6 @@ function clearCachedMe() {
   }
 }
 
-// Upper bound on how long sign-in waits for the legacy session (the backend's
-// login answer takes about 0.6 s).
-const LEGACY_SESSION_WAIT_MS = 8000
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [cached] = useState(readCachedMe)
   const [user, setUser] = useState<AuthUser | null>(cached?.user ?? null)
@@ -127,19 +125,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
   }, [])
 
+  // BUG-108: when the key's own expiry (the JWT exp) passes, make one cheap authenticated call so the server answers 401 and the user is signed out
+  // with the session-expired message at that moment, not in the middle of the next save. The server decides: a 200 changes nothing. There is no
+  // renew or revoke call in the backend yet (AN-153), so those two parts of BUG-108 stay open.
+  useEffect(() => {
+    if (status !== 'authenticated') return
+    return watchTokenExpiry(getStoredToken(), () => {
+      void fapiGet('/core/fapi/users.php', { limit: 1 }).catch(() => {})
+    })
+  }, [status])
+
   const login = useCallback(async (credentials: LoginCredentials) => {
     setSessionExpiredMessage(null)
     const data = await loginRequest(credentials)
     setStoredToken(data.bearer_token)
-    // Waited for (alongside fetchMe) before the app opens: the dashboard and most
-    // list pages read legacy endpoints, and one that reaches the backend before
-    // this login finishes gets the login page back. It never throws, and the
-    // wait is capped so a slow backend can't hold up the sign-in itself.
+    // The classic (index.php) login runs in the background: sign-in no longer waits for it (2-4 s on newecuenta, and the dashboard reads only
+    // fapi JSON). Classic reads wait for it themselves (waitForLegacySession in legacySession.ts). It never throws.
     // Started only after the API login has answered: started together with it (tried 22 Oct 2026) the two logins raced on the PHP
     // session cookie, the legacy login was refused, and every session-only call (menu, users, projects) got the login page back.
-    const legacySession = establishLegacySession(credentials.login, credentials.password)
-    const me = await fetchMe()
-    await Promise.race([legacySession, new Promise((resolve) => window.setTimeout(resolve, LEGACY_SESSION_WAIT_MS))])
+    void establishLegacySession(credentials.login, credentials.password)
+    const me = await fetchMe(data.user_id)
     setUser(me.user)
     setRights(me.permissions)
     setStatus('authenticated')

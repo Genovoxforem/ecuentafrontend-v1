@@ -36,6 +36,7 @@ const MAINMENU_TO_INTERNAL_KEY: Record<string, string> = {
   kitchen: 'kitchen',
   asset: 'fixed-asset',
   installment: 'installment',
+  leads: 'leads',
   fixedasset: 'fixed-asset',
   generalledger: 'general-ledger',
   ticket: 'ticket',
@@ -72,15 +73,16 @@ for (const [k, v] of Object.entries(MAINMENU_TO_INTERNAL_KEY)) {
 // shows what the backend returns - the "All Reports" link - and the categories live on the Reports Center page itself. Members is deliberately NOT in this set either.
 const FALLBACK_TO_LOCAL_NAV_KEYS = new Set(['expenses'])
 
-// Sections whose live backend rows are FLAT: every row has fk_menu=-1, so the
-// backend carries no grouping to rebuild (ZRA's ASYCUDA/Sales/Customer/Purchase/...
+// Sections whose live backend rows all carry fk_menu=-1 (ZRA's ASYCUDA/Sales/Customer/Purchase/...
 // headings and Ticket's list; Hotel and Payroll have the same shape on installs
-// that expose them). For these, the hand-built *.nav.ts file supplies only the
+// that expose them). The backend does name each row's parent, by leftmenu code in
+// fk_leftmenu, and buildAppMenuFromRows follows that for every section (Fixed Asset's
+// Assets/Setup groups come from it). For these four, the hand-built *.nav.ts file still supplies only the
 // NESTING and the React paths — what is shown is limited to the items the backend
 // lists (and lists as enabled and permitted for this user): a local item the
 // backend does not return is dropped, and a backend item with no local page is
-// added as an unlinked entry (the same way every other section shows one). The
-// grouping itself is the local structure, not a live one.
+// added as an unlinked entry (the same way every other section shows one). For
+// these four the grouping shown is the local structure, not the live one.
 const LOCAL_STRUCTURE_NAV_KEYS = new Set(['hotel', 'payroll', 'zra', 'ticket'])
 
 function normalizeLabel(label: string): string {
@@ -231,7 +233,9 @@ export function buildNavSections(menu: AppMenuResponse, existingSections: NavSec
           : tree.map((node) => mapNode(internalKey, node, pathIndex))
     return {
       key: internalKey,
-      label: existing?.label ?? tm.title,
+      // the section's own name on this instance (e.g. "Layby" for mainmenu=installment since 3 Dec 2026); the local file's label only when the
+      // backend gives none
+      label: tm.title?.trim() || existing?.label || tm.key,
       icon: existing?.icon ?? fallbackIcon,
       items: internalKey === 'reports' ? withAllReportsLink(items) : items,
     }

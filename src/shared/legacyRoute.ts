@@ -1,4 +1,5 @@
 import { ROUTES } from '../routes'
+import { SALON_PAGE_BY_PATH } from '../features/salon/salonNav'
 
 // Backend object-card pages that have a native React detail page, keyed by the
 // card's path. `params` lists the query parameters that carry the object id
@@ -47,6 +48,8 @@ const CARD_ROUTES: { path: string; params: string[]; route: string }[] = [
   { path: '/compta/bank/card.php', params: ['id'], route: ROUTES.bankingAccountDetail },
   { path: '/compta/bank/line.php', params: ['rowid', 'id'], route: ROUTES.bankingEntryDetail },
   { path: '/accountancy/admin/card.php', params: ['id'], route: ROUTES.ledgerAccountCard },
+  // One miscellaneous payment (the Ref. links of the special payment lists and of the bank entries).
+  { path: '/compta/bank/various_payment/card.php', params: ['id'], route: ROUTES.ledgerMiscPaymentDetail },
 ].sort((a, b) => b.path.length - a.path.length)
 
 // Backend list / setup pages that have a native React page, keyed by the page's
@@ -55,6 +58,10 @@ const CARD_ROUTES: { path: string; params: string[]; route: string }[] = [
 // tags page, type=4 the contact tags page); the first entry that matches wins,
 // so a more specific entry goes before a plain one.
 const LIST_ROUTES: { path: string; when?: { param: string; value: string }; route: string }[] = [
+  // The live Administrator "Settings" menu item is the classic company setup page.
+  { path: '/admin/company.php', route: ROUTES.companyOrganization },
+  // Salon & Spa > Setup of the backend menu.
+  { path: '/custom/salon/admin/setup.php', route: ROUTES.salonSetup },
   { path: '/compta/facture/card.php', when: { param: 'action', value: 'create' }, route: ROUTES.invoiceCreate },
   { path: '/compta/facture/invoice.php', when: { param: 'action', value: 'create' }, route: ROUTES.invoiceCreateQuick },
   { path: '/fourn/facture/card.php', when: { param: 'action', value: 'create' }, route: ROUTES.vendorInvoiceCreate },
@@ -162,6 +169,29 @@ const PAYROLL_V2_HASH_ROUTES: Record<string, string> = {
   setup: ROUTES.payrollV2Setup,
 }
 
+const LEADS_TABS: Record<string, string> = {
+  dashboard: ROUTES.leadsDashboard,
+  leads: ROUTES.leadsLeads,
+  deals: ROUTES.leadsDeals,
+  activities: ROUTES.leadsActivities,
+  followups: ROUTES.leadsActivities,
+  calendar: ROUTES.leadsCalendar,
+  settings: ROUTES.leadsSettings,
+}
+
+// parts: the fragment split on "/" — [tab], ["lead"|"deal", id, sub-tab?] or ["settings", sub-tab?]
+function leadsHashRoute(parts: string[]): string {
+  const [tab, a, b] = parts
+  if ((tab === 'lead' || tab === 'deal') && /^\d+$/.test(a ?? '')) {
+    const base = (tab === 'lead' ? ROUTES.leadDetail : ROUTES.dealDetail).replace(':id', a)
+    return b && b !== 'overview' ? `${base}/${b}` : base
+  }
+  if (tab === 'lead') return ROUTES.leadsLeads
+  if (tab === 'deal') return ROUTES.leadsDeals
+  if (tab === 'settings' && a && a !== 'general') return ROUTES.leadsSettingsTab.replace(':tab', a)
+  return LEADS_TABS[tab ?? ''] ?? ROUTES.leadsDashboard
+}
+
 export function resolveLegacyRoute(url: string | null | undefined): string | null {
   if (!url) return null
   let parsed: URL
@@ -177,6 +207,18 @@ export function resolveLegacyRoute(url: string | null | undefined): string | nul
     // The fragment is "#reports/summary?idmenu=…": the key is what precedes any / or ?.
     const key = parsed.hash.replace(/^#/, '').split(/[/?]/)[0]
     return PAYROLL_V2_HASH_ROUTES[key] ?? ROUTES.payrollV2Dashboard
+  }
+  if (path.endsWith('/custom/salon/app.php')) {
+    // The Salon app is one page; each menu entry names its screen in the fragment ("#/calendar?idmenu=…"): the key is what follows "#/" up to any / or ?.
+    const key = parsed.hash.replace(/^#\/?/, '').split(/[/?]/)[0]
+    return SALON_PAGE_BY_PATH[`/salon/${key}`] ? `/salon/${key}` : ROUTES.salonDashboard
+  }
+  // Lead Management is one page; the menu names the section in the fragment ("#deals?idmenu=…", "#lead/24/history", "#settings/scoring"),
+  // and the classic router also accepts lead.php?id=, deal.php?id= and settings.php (leads-index.js routeFor).
+  if (/\/leads\/(index\.php)?$/.test(path) || path.endsWith('/leads/lead.php') || path.endsWith('/leads/deal.php') || path.endsWith('/leads/settings.php')) {
+    const frag = parsed.hash.replace(/^#/, '').split('?')[0]
+    const parts = path.endsWith('/lead.php') ? ['lead', parsed.searchParams.get('id') ?? '', frag] : path.endsWith('/deal.php') ? ['deal', parsed.searchParams.get('id') ?? '', frag] : path.endsWith('/settings.php') ? ['settings', frag] : frag.split('/')
+    return leadsHashRoute(parts)
   }
   for (const page of LIST_ROUTES) {
     if (!path.endsWith(page.path)) continue

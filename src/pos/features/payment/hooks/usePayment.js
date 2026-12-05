@@ -103,10 +103,9 @@ export function usePayment() {
     // (api/pos/payment only validates `if ($invoice->statut == STATUS_DRAFT)`).
     //
     // Three-tier fallback, tried in order of "closest to a real draft":
-    //  1. takeposnew/ajax/ajax.php's saveDraft (same-origin only) — the
-    //     legacy TakePOS UI's own mechanism, which produces a statut=0
-    //     draft. Preferred whenever available since this app is normally
-    //     deployed same-origin.
+    //  1. takepos/fapi/draft.php (API #474, key-authenticated, 3 Dec 2026) —
+    //     the same statut=0 draft as the classic TakePOS saveDraft, and it
+    //     works from the deployed (cross-origin) site too.
     //  2. api/pos/draft/index.php — also a true draft, for whenever this app
     //     is running cross-origin against a backend that happens to have
     //     this file deployed (isn't deployed everywhere — see saveDraftInvoice).

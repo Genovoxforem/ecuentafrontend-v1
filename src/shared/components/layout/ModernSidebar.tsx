@@ -22,6 +22,7 @@ import {
   Ticket,
   Gear,
   UsersThree,
+  UserFocus,
   FileText,
   ChatCircle,
   Bed,
@@ -49,6 +50,7 @@ import { nav as kitchenNav } from '../../../features/kitchen/kitchen.nav'
 import { nav as supplementNav } from '../../../features/kitchen/supplement.nav'
 import { nav as fixedAssetNav } from '../../../features/fixedAsset/fixedAsset.nav'
 import { nav as installmentNav } from '../../../features/installments/installments.nav'
+import { nav as leadsNav } from '../../../features/leads/leads.nav'
 import { nav as generalLedgerNav } from '../../../features/generalLedger/generalLedger.nav'
 import { nav as ticketNav } from '../../../features/ticket/ticket.nav'
 import { nav as membersNav } from '../../../features/members/members.nav'
@@ -87,6 +89,7 @@ const PATH_SOURCE_SECTIONS: NavSection[] = [
   supplementNav,
   fixedAssetNav,
   installmentNav,
+  leadsNav,
   generalLedgerNav,
   ticketNav,
   membersNav,
@@ -124,6 +127,7 @@ const PHOSPHOR_ICON: Record<string, PhosphorIcon> = {
   kitchen: ForkKnife,
   'fixed-asset': Buildings,
   installment: CurrencyCircleDollar,
+  leads: UserFocus,
   'general-ledger': BookOpenText,
   ticket: Ticket,
   administrator: Gear,
@@ -147,6 +151,8 @@ function sectionContainsCurrent(section: NavSection, location: Location): boolea
   if (section.key === 'fixed-asset' && location.pathname.startsWith('/fixed-assets/')) return true
   // A plan, its payment form and a receipt (/installments/view|pay|receipt/:id) open from the installment lists.
   if (section.key === 'installment' && location.pathname.startsWith('/installments/')) return true
+  // A lead or deal record (/lead-management/leads|deals/:id) opens from the lead lists.
+  if (section.key === 'leads' && location.pathname.startsWith('/lead-management/')) return true
   if (reportsMenuHolds(section.key, location.pathname)) return true
   return section.items.some((item) => itemContainsCurrent(item, location.pathname, location.search))
 }

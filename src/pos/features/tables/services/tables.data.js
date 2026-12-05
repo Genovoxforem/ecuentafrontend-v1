@@ -1,12 +1,10 @@
 import { get } from "../../../services/axios";
 
-// GET takepos/fapi/tables.php (API #386, X-API-Key, {success, data, message, errors}). Read on newecuenta on 6 Nov 2026 (134 tables):
+// GET takepos/fapi/tables.php (API #386, X-API-Key, {success, data, message, errors}):
 //   data.floors  [{ floor: "1", tables: 34, occupied: 1 }, ...]          (floor is a string)
-//   data.tables  [{ id, label, floor: "1", occupied, open_order: null | { id, ref, token, total_ttc, date } }, ...]
+//   data.tables  [{ id, label, floor, occupied, status, leftpos, toppos, open_order: null | { id, ref, token, total_ttc, date, item_count, ordered_count, preparing_count, ready_count, served_count } }, ...]
 //   data.totals  { tables, occupied }, data.basis (the endpoint's own words for what "occupied" means)
 // `id` is the POS place of the table (VIP1 = 1 = the "POS1-1" ref_client of its open invoice), so it is what the order is saved against.
-// Not in the answer (the classic takeposnew/api/tables.php?action=list has them): item and kitchen-status counts of the open order,
-// leftpos / toppos. They are not invented here: itemCount is null (unknown), and nothing is placed by position.
 
 export const fetchTablesPayload = async () => {
     const res = await get("/takepos/fapi/tables.php");
@@ -18,14 +16,27 @@ export const fetchTablesPayload = async () => {
     return data;
 };
 
-// The shape the POS screens already use (useTables / TableSelectorModal / TableChooserV2 / WaiterOrderV2).
+const toNullableNumber = (value) => {
+    if (value === null || value === undefined || value === "") return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+};
+
+// The shape used by the POS table modal and selector.
 export const toPosTable = (t) => ({
     id: t.id,
     label: t.label,
     occupied: t.occupied === true,
+    status: typeof t.status === "string" ? t.status.trim() : null,
     invoiceId: t.open_order?.id ?? null,
     invoiceRef: t.open_order?.ref ?? null,
-    itemCount: null,
+    leftPosition: toNullableNumber(t.leftpos),
+    topPosition: toNullableNumber(t.toppos),
+    itemCount: toNullableNumber(t.open_order?.item_count),
+    orderedCount: toNullableNumber(t.open_order?.ordered_count),
+    preparingCount: toNullableNumber(t.open_order?.preparing_count),
+    readyCount: toNullableNumber(t.open_order?.ready_count),
+    servedCount: toNullableNumber(t.open_order?.served_count),
     floor: t.floor ?? null,
     totalTtc: Number(t.open_order?.total_ttc) || 0,
 });

@@ -1,18 +1,17 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Loader2, Plus, ReceiptText, UploadCloud } from 'lucide-react'
+import { Loader2, Plus, UploadCloud } from 'lucide-react'
 import { ROUTES } from '../../../routes'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
+import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useRebatesEnabled, useSyncRebates, type RebateSyncResult } from '../rebate.queries'
-import { useRebateList } from '../rebateList.data'
+import { useRebateList, type RebateListRow } from '../rebateList.data'
 
-const th = 'px-3 py-2.5 text-left text-xs font-semibold text-text whitespace-nowrap'
+const PER_PAGE_OPTIONS = [25, 50, 100]
 
 // "Rebate Invoices (Value Credit Notes)": one row per rebate with its own ZRA status and message. The rows come from
-// custom/zra/fapi/rebate_list.php (see rebateList.data.ts).
+// custom/zra/fapi/rebate_list.php (see rebateList.data.ts), paged by the server; the endpoint takes no search or sort, so the table shows neither.
 //
 // Tick rebates and press "Sync selected to ZRA": that sends the ticked ids to the live ZRA gateway and answers per rebate
 // (shown below and, after the refresh, in each row's ZRA Status / ZRA Message), exactly like the backend page. Rebates the
@@ -20,12 +19,89 @@ const th = 'px-3 py-2.5 text-left text-xs font-semibold text-text whitespace-now
 export function RebateInvoicesList() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [outcome, setOutcome] = useState<RebateSyncResult | null>(null)
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(25)
+  const [query, setQuery] = useState<DataTableQuery>({ page: 1, per: PER_PAGE_OPTIONS[0], q: '', sort: '', dir: 'asc' })
   const sync = useSyncRebates()
   const confirm = useConfirm()
   const gate = useRebatesEnabled()
-  const list = useRebateList(page, perPage)
+  const list = useRebateList(query.page, query.per)
+
+  const rows = list.data?.rows
+  const selectable = useMemo(() => (rows ?? []).filter((r) => !r.synced), [rows])
+  const allTicked = selectable.length > 0 && selectable.every((r) => selected.has(String(r.id)))
+
+  const columns = useMemo<DataColumn<RebateListRow>[]>(() => {
+    const toggle = (id: string) =>
+      setSelected((s) => {
+        const next = new Set(s)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      })
+    return [
+      {
+        key: 'select',
+        header: (
+          <input
+            type="checkbox"
+            aria-label="Select all"
+            checked={allTicked}
+            disabled={selectable.length === 0}
+            onChange={() => setSelected(allTicked ? new Set() : new Set(selectable.map((r) => String(r.id))))}
+          />
+        ),
+        cell: (r) => <input type="checkbox" aria-label={`Select ${r.ref}`} checked={selected.has(String(r.id))} disabled={r.synced} onChange={() => toggle(String(r.id))} />,
+      },
+      {
+        key: 'ref',
+        header: 'Ref',
+        cell: (r) => (
+          <Link to={ROUTES.invoiceDetail.replace(':id', r.invoiceId)} className="font-medium text-brand hover:underline">
+            {r.ref}
+          </Link>
+        ),
+      },
+      { key: 'date', header: 'Date', cell: (r) => <span className="whitespace-nowrap text-text-muted">{r.date}</span> },
+      {
+        key: 'customerName',
+        header: 'Customer',
+        cell: (r) =>
+          r.customerId ? (
+            <Link to={ROUTES.customerDetail.replace(':id', String(r.customerId))} className="text-brand hover:underline">
+              {r.customerName}
+            </Link>
+          ) : (
+            r.customerName
+          ),
+      },
+      {
+        key: 'sourceRefs',
+        header: 'Against Invoice(s)',
+        cell: (r) => (
+          <span className="text-text-muted">
+            {r.sourceInvoices.length === 0
+              ? r.sourceRefs
+              : r.sourceInvoices.map((s, i) => (
+                  <span key={`${s.ref}-${i}`}>
+                    {i > 0 && ', '}
+                    {s.id ? (
+                      <Link to={ROUTES.invoiceDetail.replace(':id', String(s.id))} className="text-brand hover:underline">
+                        {s.ref}
+                      </Link>
+                    ) : (
+                      s.ref
+                    )}
+                  </span>
+                ))}
+          </span>
+        ),
+      },
+      { key: 'percent', header: 'Rebate %' },
+      { key: 'totalTtc', header: 'Amount TTC', num: true },
+      { key: 'status', header: 'Status' },
+      { key: 'zraStatus', header: 'ZRA Status', cell: (r) => <span className="whitespace-nowrap">{r.zraStatus}</span> },
+      { key: 'zraMessage', header: 'ZRA Message', cell: (r) => <span className="text-text-muted">{r.zraMessage}</span> },
+    ]
+  }, [allTicked, selectable, selected])
 
   const send = async () => {
     if (selected.size === 0) return
@@ -52,20 +128,9 @@ export function RebateInvoicesList() {
     return <LegacyErrorCard title="Couldn't load rebate invoices (value credit notes)" message={gate.data.message} onRetry={() => gate.refetch()} />
   }
 
-  const syncButton = (
-    <button
-      type="button"
-      onClick={send}
-      disabled={sync.isPending || selected.size === 0}
-      className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-brand text-white hover:opacity-90 disabled:opacity-60"
-    >
-      {sync.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-      {sync.isPending ? 'Syncing…' : `Sync selected to ZRA${selected.size ? ` (${selected.size})` : ''}`}
-    </button>
-  )
-
-  const banner = (
-    <>
+  const total = list.data?.total ?? 0
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       {outcome && (
         <div className={`rounded-lg border px-4 py-3 text-sm ${outcome.synced === outcome.total ? 'border-success/40 bg-success-bg/50 text-success-fg' : 'border-warning/40 bg-warning-bg/50 text-text'}`}>
           <p className="font-medium">
@@ -86,120 +151,38 @@ export function RebateInvoicesList() {
           {sync.error instanceof Error ? sync.error.message : 'Sync request failed'}
         </div>
       )}
-    </>
-  )
-
-  if (list.isLoading) return <LegacyLoadingCard label="Loading rebate invoices (value credit notes)…" />
-  if (list.isError) {
-    return <LegacyErrorCard title="Couldn't load rebate invoices (value credit notes)" message={list.error instanceof Error ? list.error.message : 'Unknown error.'} onRetry={() => list.refetch()} />
-  }
-
-  const rows = list.data?.rows ?? []
-  const selectable = rows.filter((r) => !r.synced)
-  const allTicked = selectable.length > 0 && selectable.every((r) => selected.has(String(r.id)))
-  const toggle = (id: string) =>
-    setSelected((s) => {
-      const next = new Set(s)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-
-  return (
-    <div className="space-y-4">
-      {banner}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <ReceiptText size={20} className="text-brand" /> Rebate Invoices (Value Credit Notes)
-        </h2>
-        <div className="flex items-center gap-2">
-          {syncButton}
-          <Link to={ROUTES.rebateInvoiceCreate} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-            <Plus size={14} /> New Rebate
-          </Link>
-        </div>
-      </div>
-      <Card className={`!h-auto !p-0 overflow-hidden transition-opacity ${list.isFetching ? 'opacity-60' : ''}`}>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-surface">
-                <th className="w-9 px-3 py-2.5">
-                  <input
-                    type="checkbox"
-                    aria-label="Select all"
-                    checked={allTicked}
-                    disabled={selectable.length === 0}
-                    onChange={() => setSelected(allTicked ? new Set() : new Set(selectable.map((r) => String(r.id))))}
-                  />
-                </th>
-                <th className={th}>Ref</th>
-                <th className={th}>Date</th>
-                <th className={th}>Customer</th>
-                <th className={th}>Against Invoice(s)</th>
-                <th className={th}>Rebate %</th>
-                <th className={`${th} text-right`}>Amount TTC</th>
-                <th className={th}>Status</th>
-                <th className={th}>ZRA Status</th>
-                <th className={th}>ZRA Message</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={10} className="px-3 py-8 text-center italic text-text-faint">
-                    No rebate invoices found
-                  </td>
-                </tr>
-              )}
-              {rows.map((r) => (
-                <tr key={r.id} className="border-b border-border">
-                  <td className="px-3 py-2.5">
-                    <input type="checkbox" aria-label={`Select ${r.ref}`} checked={selected.has(String(r.id))} disabled={r.synced} onChange={() => toggle(String(r.id))} />
-                  </td>
-                  <td className="px-3 py-2.5 font-medium">
-                    <Link to={ROUTES.invoiceDetail.replace(':id', r.invoiceId)} className="text-brand hover:underline">
-                      {r.ref}
-                    </Link>
-                  </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-text-muted">{r.date}</td>
-                  <td className="px-3 py-2.5">
-                    {r.customerId ? (
-                      <Link to={ROUTES.customerDetail.replace(':id', String(r.customerId))} className="text-brand hover:underline">
-                        {r.customerName}
-                      </Link>
-                    ) : (
-                      r.customerName
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-text-muted">
-                    {r.sourceInvoices.length === 0
-                      ? r.sourceRefs
-                      : r.sourceInvoices.map((s, i) => (
-                          <span key={`${s.ref}-${i}`}>
-                            {i > 0 && ', '}
-                            {s.id ? (
-                              <Link to={ROUTES.invoiceDetail.replace(':id', String(s.id))} className="text-brand hover:underline">
-                                {s.ref}
-                              </Link>
-                            ) : (
-                              s.ref
-                            )}
-                          </span>
-                        ))}
-                  </td>
-                  <td className="px-3 py-2.5 text-text-muted">{r.percent}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{r.totalTtc}</td>
-                  <td className="px-3 py-2.5 text-text-muted">{r.status}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">{r.zraStatus}</td>
-                  <td className="px-3 py-2.5 text-text-muted">{r.zraMessage}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <ListPagination page={page} perPage={perPage} total={list.data?.total ?? 0} onPageChange={setPage} onPerPageChange={(n) => { setPerPage(n); setPage(1) }} perPageOptions={[25, 50, 100]} />
-      </Card>
+      <DataTable
+        mode="server"
+        columns={columns}
+        rows={rows}
+        query={query}
+        onQueryChange={setQuery}
+        pageInfo={list.data ? { page: query.page, pages: Math.ceil(total / query.per), filtered: total } : undefined}
+        loading={list.isLoading}
+        fetching={list.isFetching}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        perPageOptions={PER_PAGE_OPTIONS}
+        loadingText="Loading rebate invoices (value credit notes)…"
+        emptyTitle="No rebate invoices found"
+        getRowId={(r) => String(r.id)}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={send}
+              disabled={sync.isPending || selected.size === 0}
+              className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
+            >
+              {sync.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
+              {sync.isPending ? 'Syncing…' : `Sync selected to ZRA${selected.size ? ` (${selected.size})` : ''}`}
+            </button>
+            <Link to={ROUTES.rebateInvoiceCreate} className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover">
+              <Plus size={14} /> New Rebate
+            </Link>
+          </>
+        }
+      />
     </div>
   )
 }

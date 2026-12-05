@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, Coins, Trash2 } from 'lucide-react'
+import { ChevronLeft, Coins, Copy, Trash2 } from 'lucide-react'
 import { ROUTES } from '../../../../routes'
 import { useConfirm } from '../../../../shared/components/ConfirmDialog'
 import { Card } from '../../../../shared/components/dashboard/DashboardKit'
@@ -53,9 +53,14 @@ export function MiscPaymentDetailPage() {
             <Coins size={18} /> Miscellaneous payment {data.ref}
           </h1>
         </div>
-        <button type="button" onClick={handleDelete} disabled={del.isPending} className="flex items-center gap-1.5 rounded-md bg-danger px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
-          <Trash2 size={14} /> Delete
-        </button>
+        <div className="flex items-center gap-2">
+          <Link to={`${ROUTES.ledgerMiscPaymentCreate}?clone=${data.id}`} className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-2">
+            <Copy size={14} /> Clone
+          </Link>
+          <button type="button" onClick={handleDelete} disabled={del.isPending} className="flex items-center gap-1.5 rounded-md bg-danger px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+            <Trash2 size={14} /> Delete
+          </button>
+        </div>
       </div>
       {del.isError && <p className="text-sm text-danger">{del.error instanceof Error ? del.error.message : 'Could not delete the payment.'}</p>}
 

@@ -1,4 +1,6 @@
 import axios from 'axios'
+import { getBackendUrl, isCrossOriginDeployment } from './backends'
+import { waitForLegacySession } from '../features/auth/legacySession'
 
 const TOKEN_STORAGE_KEY = 'ecuenta_token'
 
@@ -14,27 +16,45 @@ export function setStoredToken(token: string | null) {
   }
 }
 
-// Relative path only — never an absolute backend URL here, in dev or prod.
-//
-// Dev: Vite's dev-server proxy (vite.config.ts, driven by the same
-// backends.ts this would otherwise duplicate) forwards "/api/*" same-origin
-// to the backend selected by VITE_BACKEND_URL.
-//
-// Prod: this build is deployed onto the backend's own origin (e.g. the
-// dist/ output served from https://demo1.ecuenta.online alongside its
-// existing PHP/api/* routes — see deploy/vhost-frontend.conf.example for
-// the reverse-proxy variant if the frontend instead lives on its own
-// domain), so "/api" already resolves to the real backend with zero
-// cross-origin request involved. Either way every request stays
-// same-origin with the page, which is what avoids CORS entirely: the
-// backend's incomplete CORS headers block the authenticated follow-up
-// calls when requests are cross-origin.
+// In same-origin deployments or local dev (with Vite proxy), relative paths are used.
+// In cross-origin deployments (e.g. frontend hosted on separate domain like cPanel),
+// requests point directly to the configured VITE_BACKEND_URL with CORS credentials.
+const crossOrigin = isCrossOriginDeployment()
+const backendBase = crossOrigin ? getBackendUrl() : ''
+
 export const api = axios.create({
-  baseURL: '/api',
+  baseURL: crossOrigin ? `${backendBase}/api` : '/api',
   timeout: 15000,
+  withCredentials: false,
 })
 
+// The sign-in call carries no credentials of its own. A token left in the browser (an earlier session) would add X-API-Key to it, and the sign-in preflight of
+// api/login/ does not allow that header (checked live 30 Nov 2026: "Request header field x-api-key is not allowed by Access-Control-Allow-Headers"), so the
+// browser blocks the sign-in with "Unable to reach the server".
+const isSignIn = (url?: string) => /(^|\/)login\/?(\?.*)?$/.test(url ?? '')
+
 api.interceptors.request.use((config) => {
+  const token = getStoredToken()
+  if (token && !isSignIn(config.url)) {
+    // Both headers on every call. Checked from the deployed origin on 18 Nov 2026 against the six /api endpoints this client calls
+    // (attendance, products, user/leave-types.php, general, entities, languages): with Authorization alone attendance, products and
+    // leave-types answer 401 (which the 401 handler below turns into a logout right after sign-in); with both headers all six answer
+    // normally and none is blocked by CORS. Skipping X-API-Key cross-origin was the mistake.
+    config.headers['Authorization'] = token
+    config.headers['X-API-Key'] = token
+  }
+  return config
+})
+
+// fapi axios instance — for module-level fapi endpoints (e.g. /societe/fapi/*,
+// /contact/fapi/*, /compta/facture/fapi/*).
+export const fapi = axios.create({
+  baseURL: backendBase,
+  timeout: 15000,
+  withCredentials: true,
+})
+
+fapi.interceptors.request.use((config) => {
   const token = getStoredToken()
   if (token) {
     config.headers['X-API-Key'] = token
@@ -42,21 +62,24 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-// fapi axios instance — for module-level fapi endpoints (e.g. /societe/fapi/*,
-// /contact/fapi/*, /compta/facture/fapi/*). These are bearer-token-authenticated
-// JSON API adapters that wrap the existing Dolibarr business classes. Uses an
-// empty baseURL so the full path (e.g. /societe/fapi/list.php) is resolved
-// same-origin via the Vite dev proxy (which already proxies /societe/*) or
-// directly in production (same-origin deployment).
-export const fapi = axios.create({
-  baseURL: '',
-  timeout: 15000,
+// Configure default axios for direct calls across the app
+// Classic session-only calls (DataTables *_ajax.php, classic pages) wait for the classic login started at sign-in; /api/ and fapi calls never wait.
+axios.interceptors.request.use(async (config) => {
+  const path = config.url ?? ''
+  if (!path.startsWith('/api/') && !path.includes('/fapi/')) await waitForLegacySession()
+  return config
 })
-
-fapi.interceptors.request.use((config) => {
+axios.interceptors.request.use((config) => {
+  const isCrossOrigin = isCrossOriginDeployment()
+  if (isCrossOrigin && config.url && config.url.startsWith('/') && !/^https?:\/\//i.test(config.url)) {
+    const isCoreApi = config.url.startsWith('/api/') || config.url === '/api'
+    config.url = `${getBackendUrl()}${config.url}`
+    config.withCredentials = !isCoreApi
+  }
   const token = getStoredToken()
   if (token) {
-    config.headers['X-API-Key'] = token
+    if (!config.headers['Authorization']) config.headers['Authorization'] = token
+    if (!config.headers['X-API-Key']) config.headers['X-API-Key'] = token
   }
   return config
 })

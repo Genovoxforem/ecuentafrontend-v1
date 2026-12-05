@@ -403,8 +403,8 @@ function ContractCardTab({ id }: { id: string | undefined }) {
                         {l.vat_src_code ? ` (${l.vat_src_code})` : ''}
                       </td>
                       <td className="px-4 py-2.5 text-right text-text-muted">{l.price_ht.toFixed(2)}</td>
-                      <td className="px-4 py-2.5 text-right text-text-muted">{l.price_ttc.toFixed(2)}</td>
-                      <td className="px-4 py-2.5 text-right text-text-muted">{l.remise_percent}%</td>
+                      <td className="px-4 py-2.5 text-right text-text-muted">{l.price_ttc === null ? '—' : l.price_ttc.toFixed(2)}</td>
+                      <td className="px-4 py-2.5 text-right text-text-muted">{l.remise_percent === null ? '—' : `${l.remise_percent}%`}</td>
                       <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{l.date_start || '—'}</td>
                       <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{l.date_end || '—'}</td>
                       <td className="px-4 py-2.5 text-text-muted">{contractLineStatusLabel(l.statut)}</td>

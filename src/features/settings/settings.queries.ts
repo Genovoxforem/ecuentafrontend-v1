@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../api/axios'
 import { fapiGet } from '../../api/fapiEnvelope'
+import { isCrossOriginDeployment, resolveBackendUrl } from '../../api/backends'
 
 interface GeneralSettings {
   app_name: string
@@ -25,12 +26,45 @@ interface GeneralSettingsResponse {
 
 // GET /api/general/ — company/currency/entity settings, shared by every
 // backend this app talks to (see src/api/backends.ts).
+// On the deployed site (another origin than the backend) GET /api/general/ is blocked by the browser: its preflight answer carries no
+// Access-Control-Allow-Origin (seen 28 Nov 2026 from https://ecuentafrontend.ecuenta.app). core/fapi/company.php sends the CORS headers for
+// that origin and carries the same company fields (name, currency, TPIN, branch, country, time zone; checked live 28 Nov 2026), so it is read
+// there, and whenever /api/general/ fails. It has no logo and no entity: the logo is left out (the initials show) and the entity is the
+// signed-in user's own (kept from the sign-in).
+async function generalFromCompany(): Promise<GeneralSettings> {
+  const d = await fapiGet<{ name?: string; currency?: string; tpin?: string; branch_code?: string; timezone?: string; country?: { id?: number; code?: string; name?: string } | null }>(
+    '/core/fapi/company.php',
+  )
+  let entity = 1
+  try {
+    const me = JSON.parse(localStorage.getItem('ecuenta_me') ?? 'null') as { user?: { entity?: string | number }; entity?: string | number } | null
+    entity = Number(me?.user?.entity ?? me?.entity ?? 1) || 1
+  } catch {
+    /* no kept user: entity 1 */
+  }
+  return {
+    app_name: d.name ?? '',
+    tpin: d.tpin ?? '',
+    branch_code: d.branch_code ?? '',
+    country: d.country ? `${d.country.id ?? ''}:${d.country.code ?? ''}:${d.country.name ?? ''}` : '',
+    currency: d.currency ?? '',
+    timezone: d.timezone ?? '',
+    entity,
+  }
+}
+
 export function useGeneralSettings() {
   return useQuery({
     queryKey: ['settings', 'general'],
     queryFn: async () => {
-      const { data } = await api.get<GeneralSettingsResponse>('/general/')
-      return data.settings
+      if (isCrossOriginDeployment()) return generalFromCompany()
+      try {
+        const { data } = await api.get<GeneralSettingsResponse>('/general/')
+        if (data?.settings) return data.settings
+      } catch {
+        // fall back to core/fapi/company.php below
+      }
+      return generalFromCompany()
     },
     staleTime: 1000 * 60 * 10,
   })
@@ -40,15 +74,50 @@ export interface CompanyAccountDetails {
   tpin: string
   branchCode: string
   country: string
+  // The dictionary id of the country (239 = Zambia on newecuenta): what the Company page's Country select holds.
+  countryId: number | null
   // The company time zone (core/fapi/company.php timezone = MAIN_SERVER_TZ). /api/general/ always answers "UTC" (BUG-69).
   timezone: string
+  // The company contact fields core/fapi/company.php returns (all empty on newecuenta, like the classic Company page).
+  address: string
+  town: string
+  zip: string
+  email: string
+  phone: string
+  vrn: string
+  vatId: string
 }
 
 // core/fapi/company.php carries the company's TPIN, branch code and country (key-authenticated JSON); /api/general/ omits
 // them, and the company time zone. The classic account summary (admin/company.php) is no longer read.
 async function fetchCompanyAccountDetails(): Promise<CompanyAccountDetails> {
-  const d = await fapiGet<{ tpin?: string; branch_code?: string; country?: { name?: string } | null; timezone?: string }>('/core/fapi/company.php')
-  return { tpin: d.tpin ?? '', branchCode: d.branch_code ?? '', country: d.country?.name ?? '', timezone: d.timezone ?? '' }
+  const d = await fapiGet<{
+    tpin?: string
+    branch_code?: string
+    country?: { id?: number; name?: string } | null
+    timezone?: string
+    address?: string
+    town?: string
+    zip?: string
+    email?: string
+    phone?: string
+    vrn?: string
+    tva_intra?: string
+  }>('/core/fapi/company.php')
+  return {
+    tpin: d.tpin ?? '',
+    branchCode: d.branch_code ?? '',
+    country: d.country?.name ?? '',
+    countryId: d.country?.id ?? null,
+    timezone: d.timezone ?? '',
+    address: d.address ?? '',
+    town: d.town ?? '',
+    zip: d.zip ?? '',
+    email: d.email ?? '',
+    phone: d.phone ?? '',
+    vrn: d.vrn ?? '',
+    vatId: d.tva_intra ?? '',
+  }
 }
 
 export function useCompanyAccountDetails() {
@@ -72,11 +141,15 @@ interface EntitiesResponse {
 // GET /api/entities/ — public, no auth required. Its own PHP source is
 // explicitly commented "Used by React login page to show entity names
 // instead of IDs", so this is the intended source for any entity picker.
+// Asked with a plain fetch and no custom headers: on the deployed origin the preflight of this file allows only Content-Type and Authorization, so the app's own
+// X-API-Key header made every call after sign-in fail with a CORS error (checked on a real cross-origin run, 26 Nov 2026).
 export function useEntities() {
   return useQuery({
     queryKey: ['settings', 'entities'],
     queryFn: async () => {
-      const { data } = await api.get<EntitiesResponse>('/entities/')
+      const res = await fetch(resolveBackendUrl('/api/entities/'), { credentials: 'omit' })
+      if (!res.ok) throw new Error(`Entities request failed (${res.status}).`)
+      const data = (await res.json()) as EntitiesResponse
       return data.entities
     },
     staleTime: 1000 * 60 * 10,

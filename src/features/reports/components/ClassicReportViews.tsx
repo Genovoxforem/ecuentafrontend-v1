@@ -70,6 +70,9 @@ export function ClassicTableReportView({ reportKey }: { reportKey: string }) {
         <RangeBar key={`${fallback.start}|${fallback.end}`} start={fallback.start} end={fallback.end} label={def.period === 'daterange' ? 'Date range' : 'Report period'} buttonLabel={def.key === 'stock-movement' || def.key === 'warehouse-summary' ? 'Refresh' : 'View Report'} onApply={(start, end) => setPeriod({ start, end })}>
           {filterFields}
         </RangeBar>
+      ) : filterFields.length > 0 ? (
+        // a report with filters but no period (Stocks by lot/serial)
+        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface-alt p-3">{filterFields}</div>
       ) : null}
       <Heading text={def.heading} period={def.period === 'none' || def.period === 'single' ? null : period} />
       <Status q={q} label={`Loading ${def.title.toLowerCase()}…`} />
@@ -169,6 +172,11 @@ export function BalanceSheetView({ vertical, title }: { vertical: boolean; title
             </div>
           )}
           {sheet.footer && <p className="text-center text-xs text-text-faint">{sheet.footer}</p>}
+          {(sheet.notes ?? []).map((n) => (
+            <p key={n} role="note" className="rounded-md border border-warning-fg/30 bg-warning-bg px-3 py-2 text-center text-xs text-warning-fg">
+              {n}
+            </p>
+          ))}
         </>
       )}
     </div>

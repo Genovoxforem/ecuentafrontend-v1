@@ -34,7 +34,7 @@ async function writeWithApiKey({ name, on, value = '1' }: Toggle): Promise<void>
     value: String(value),
     note: current?.note ?? '',
     ...(current?.type ? { type: current.type } : {}),
-    // const_save sets visible to 0 when it is not sent: keep what the row has (a classic-listed constant stays listed)
+    // keep what the row has (a classic-listed constant stays listed). const_save now keeps it by itself when it is not sent (BUG-140 fixed 26 Nov 2026); sending it is harmless
     ...(current?.visible !== undefined ? { visible: current.visible } : {}),
   })
 }

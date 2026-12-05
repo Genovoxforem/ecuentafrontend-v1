@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { inputClasses } from '../../../shared/components/forms/FormField'
+import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
 import { ROUTES } from '../../../routes'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useAssetOptions, useCreateAsset, useSupplierLines } from '../assetList.data'
@@ -228,14 +229,41 @@ export function AssetNewPage({ icon }: { icon: ComponentType<{ size?: number; cl
   ]
   if (mode === 'opening') reviewRows.push(['Opening accumulated depreciation', `${money(num(v.opening_accum))} ${currency}`])
 
+  // Back / Cancel and Continue / Create asset sit in the footer bar pinned to the bottom of the page (the shell every create form uses).
   return (
-    <div className="space-y-4">
-      <PageHeading icon={icon} title="New asset" action={<ClassicViewLink view="list" />}>
-        Register an asset from a supplier invoice, a manual purchase or an opening balance.
-      </PageHeading>
-      <AssetSubNav group="main" active="new" />
-      <NoticeStrip notice={notice} />
-
+    <StickyFormShell
+      header={
+        <div className="space-y-3">
+          <PageHeading icon={icon} title="New asset" action={<ClassicViewLink view="list" />}>
+            Register an asset from a supplier invoice, a manual purchase or an opening balance.
+          </PageHeading>
+          <AssetSubNav group="main" active="new" />
+          <NoticeStrip notice={notice} />
+        </div>
+      }
+      footerLeft={
+        step > 1 ? (
+          <button type="button" className={GHOST_BTN} onClick={back}>
+            ← Back
+          </button>
+        ) : (
+          <Link to={ROUTES.fixedAssetList} className={GHOST_BTN}>
+            Cancel
+          </Link>
+        )
+      }
+      footerRight={
+        step < 4 ? (
+          <button type="button" className={PRIMARY_BTN} onClick={next}>
+            {step === 3 ? 'Review →' : 'Continue →'}
+          </button>
+        ) : (
+          <button type="button" className={PRIMARY_BTN} onClick={save} disabled={create.isPending}>
+            {create.isPending && <Loader2 size={14} className="animate-spin" />} {create.isPending ? 'Saving…' : 'Create asset'}
+          </button>
+        )
+      }
+    >
       <Card className="!h-auto flex-row flex-wrap items-center justify-between gap-3">
         <ol className="flex flex-wrap items-center gap-4">
           {STEPS.map((s, i) => {
@@ -253,7 +281,7 @@ export function AssetNewPage({ icon }: { icon: ComponentType<{ size?: number; cl
         </span>
       </Card>
 
-      <Card className="!h-auto">
+      <Card className="!h-auto flex-1">
         {step === 1 && (
           <>
             <h3 className="mb-3 text-lg font-semibold text-text!">How was this asset acquired?</h3>
@@ -348,29 +376,8 @@ export function AssetNewPage({ icon }: { icon: ComponentType<{ size?: number; cl
             </div>
           </>
         )}
-
-        <div className="mt-5 flex items-center justify-between">
-          {step > 1 ? (
-            <button type="button" className={GHOST_BTN} onClick={back}>
-              ← Back
-            </button>
-          ) : (
-            <Link to={ROUTES.fixedAssetList} className={GHOST_BTN}>
-              Cancel
-            </Link>
-          )}
-          {step < 4 ? (
-            <button type="button" className={PRIMARY_BTN} onClick={next}>
-              {step === 3 ? 'Review →' : 'Continue →'}
-            </button>
-          ) : (
-            <button type="button" className={PRIMARY_BTN} onClick={save} disabled={create.isPending}>
-              {create.isPending && <Loader2 size={14} className="animate-spin" />} {create.isPending ? 'Saving…' : 'Create asset'}
-            </button>
-          )}
-        </div>
       </Card>
-    </div>
+    </StickyFormShell>
   )
 }
 

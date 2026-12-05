@@ -29,7 +29,7 @@ interface WizardOptionsResponse {
   currencies: Array<{ id: string; code: string; label: string }>
   typent: Array<{ id: number; label: string }>
   effectif: Array<{ id: number; label: string }>
-  juridical: Array<{ id: number; code: string; label: string }>
+  juridical: Array<{ id: number; code: string; label: string; country?: string | null; country_code?: string | null }>
   incoterms: Array<{ id: number; label: string }>
   users: Array<{ id: number; name: string; login: string }>
   categories_customer: Array<{ id: number; label: string }>
@@ -81,6 +81,14 @@ function dedupeByLabel<T extends { label: string }>(rows: T[]): T[] {
   return result
 }
 
+export function toLegalFormOptions(forms: WizardOptionsResponse['juridical']): CustomerLookups['legalForms'] {
+  return dedupeByLabel(forms.map((form) => ({
+    id: form.id,
+    code: form.code,
+    label: form.country ? `[${form.country}] ${form.label}` : form.label,
+  })))
+}
+
 // Exported so other features' dropdowns (the invoice forms' payment terms and
 // currencies) read this same cached response, through `select`, instead of
 // downloading a legacy page to scrape one <select> from it.
@@ -92,14 +100,10 @@ export const customerLookupsQuery = queryOptions({
       defaultCountryId: data.default_country_id,
       countries: data.countries.map((c) => ({ id: c.id, label: c.label })),
       currencies: data.currencies.map((c) => ({ code: c.code, name: c.label })),
-      // This global (unfiltered-by-country) legal-forms list has duplicate
-      // labels across different countries' forms sharing a name (e.g.
-      // "Sociedad Anónima" appears under at least 3 different ids) — the
-      // <select>s this feeds key/look up by label text (see
-      // ThirdPartyCreateForm.tsx's selectedBusinessEntityId), so duplicates
-      // are collapsed to their first occurrence rather than producing
-      // duplicate React keys.
-      legalForms: dedupeByLabel(data.juridical).map((f) => ({ id: f.id, code: f.code, label: f.label })),
+      // The reference customer wizard prefixes each legal form with its
+      // country (e.g. "[Argentina] Monotributista"). Preserve that context so
+      // identically named forms from different countries remain distinguishable.
+      legalForms: toLegalFormOptions(data.juridical),
       typent: data.typent.filter((t) => t.label).map((t) => ({ id: t.id, label: t.label })),
       effectifs: data.effectif.filter((e) => e.label).map((e) => ({ id: e.id, label: e.label })),
       incoterms: data.incoterms.filter((i) => i.id > 0).map((i) => ({ id: i.id, code: i.label })),

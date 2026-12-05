@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Loader2, Pencil, Search, Trash2, X } from 'lucide-react'
 import { Card } from '../../../../shared/components/dashboard/DashboardKit'
 import { useConfirm } from '../../../../shared/components/ConfirmDialog'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../../products/components/LegacyReportStates'
 import { useAddEmailTemplate, useDeleteEmailTemplate, useEmailTemplateForEdit, useEmailTemplates, useToggleEmailTemplate, useUpdateEmailTemplate, type EmailTemplateInput } from '../../emails/emails.queries'
 import type { EmailTemplateRow, EmailTemplatesPage } from '../../emails/emailTemplatesParser'
 
-const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
+const inputCls = 'h-7 px-2.5 rounded-md border border-input-border bg-input-bg text-text text-xs outline-none focus:ring-2 focus:ring-brand/30'
 const selectCls = inputCls + ' appearance-none'
 
 function Toggle({ checked, busy, onChange, label }: { checked: boolean; busy: boolean; onChange: (v: boolean) => void; label: string }) {
@@ -70,6 +70,7 @@ function TemplateForm({ page, editId, onDone }: { page: EmailTemplatesPage; edit
     if (!form.type) return setMissing('Type of template is required.')
     if (!form.isPrivate) return setMissing('Private is required.')
     if (!form.subject.trim()) return setMissing('Subject is required.')
+    if (form.attachFiles !== '0' && form.attachFiles !== '1') return setMissing('Attach File must be 0 or 1.')
     setMissing('')
     if (editId) {
       update.mutate({ ...form, rowId: editId }, { onSuccess: onDone })
@@ -84,9 +85,8 @@ function TemplateForm({ page, editId, onDone }: { page: EmailTemplatesPage; edit
   }
 
   return (
-    <Card className="!h-auto">
-      <h3 className="text-base font-semibold text-text! mb-3">{editId ? 'Modify template' : 'New template'}</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-5 gap-3 mb-3">
+    <Card className="!h-auto !p-2">
+      <div className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-6 gap-2 mb-2">
         <div>
           <label className="block text-xs text-text-faint mb-1">Code *</label>
           <input value={form.label} onChange={(e) => set('label', e.target.value)} className={inputCls + ' w-full'} />
@@ -143,34 +143,52 @@ function TemplateForm({ page, editId, onDone }: { page: EmailTemplatesPage; edit
         <label className="block text-xs text-text-faint mb-1">Subject *</label>
         <input value={form.subject} onChange={(e) => set('subject', e.target.value)} className={inputCls + ' w-full'} />
       </div>
-      <label className="flex items-center gap-2 text-sm text-text-muted mb-3">
-        <input type="checkbox" checked={form.attachFiles === '1'} onChange={(e) => set('attachFiles', e.target.checked ? '1' : '0')} />
-        Attach the main document to the email by default (if applicable)
-      </label>
-      <div className="mb-3">
+      <div className="mb-2">
+        <label className="block text-xs text-text-faint mb-1" htmlFor="email-template-attach-file">Attach File</label>
+        <div className="flex items-center gap-2">
+          <input
+            id="email-template-attach-file"
+            type="number"
+            min="0"
+            max="1"
+            value={form.attachFiles}
+            onChange={(e) => set('attachFiles', e.target.value)}
+            className={inputCls + ' min-w-0 flex-1'}
+          />
+          <button type="button" onClick={submit} disabled={saving} className="rounded-md bg-surface-hover px-3 py-1.5 text-xs font-medium text-text hover:bg-surface-hover disabled:opacity-60">
+            {saving ? <Loader2 size={14} className="animate-spin" /> : editId ? 'Modify' : 'Add'}
+          </button>
+          {editId && (
+            <button type="button" onClick={onDone} disabled={saving} className="rounded-md border border-input-border px-3 py-1.5 text-xs font-medium text-text hover:bg-surface-alt disabled:opacity-60">
+              Cancel
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="mb-2">
         <label className="block text-xs text-text-faint mb-1">Content</label>
-        <textarea value={form.content} onChange={(e) => set('content', e.target.value)} rows={6} className={inputCls + ' w-full h-auto py-2'} />
+        <textarea value={form.content} onChange={(e) => set('content', e.target.value)} rows={2} className={inputCls + ' w-full h-auto py-1.5'} />
       </div>
       {(missing || failure) && (
         <p role="alert" className="text-sm font-medium text-danger mb-2">
           {missing || failure?.message}
         </p>
       )}
-      <div className="flex gap-2">
-        <button type="button" onClick={submit} disabled={saving} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60">
-          {saving ? <Loader2 size={14} className="animate-spin" /> : editId ? null : <Plus size={14} />} {editId ? 'Modify' : 'Add'}
-        </button>
-        {editId && (
-          <button type="button" onClick={onDone} disabled={saving} className="rounded-lg border border-input-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-alt disabled:opacity-60">
-            Cancel
-          </button>
-        )}
-      </div>
     </Card>
   )
 }
 
-function TemplateRowView({ row, columns, onEdit }: { row: EmailTemplateRow; columns: Record<string, boolean>; onEdit: () => void }) {
+function TemplateRowView({
+  row,
+  columns,
+  columnCount,
+  onEdit,
+}: {
+  row: EmailTemplateRow
+  columns: Record<string, boolean>
+  columnCount: number
+  onEdit: () => void
+}) {
   const toggle = useToggleEmailTemplate()
   const remove = useDeleteEmailTemplate()
   const confirm = useConfirm()
@@ -192,6 +210,7 @@ function TemplateRowView({ row, columns, onEdit }: { row: EmailTemplateRow; colu
         {columns.isPrivate && <td className="py-2.5 px-4 text-text-muted">{row.isPrivate || '—'}</td>}
         <td className="py-2.5 px-4 text-text-muted">{row.position || '—'}</td>
         <td className="py-2.5 px-4 text-text-muted break-words min-w-48">{row.subject}</td>
+        <td className="py-2.5 px-4 text-text-muted">{row.attachFiles || '—'}</td>
         <td className="py-2.5 px-4">
           <Toggle checked={row.active} busy={working} label={`${row.active ? 'Disable' : 'Enable'} ${row.label}`} onChange={(v) => toggle.mutate({ rowId: row.rowId, enable: v })} />
         </td>
@@ -208,7 +227,7 @@ function TemplateRowView({ row, columns, onEdit }: { row: EmailTemplateRow; colu
       </tr>
       {error && (
         <tr>
-          <td colSpan={9} className="px-4 pb-2 text-sm text-danger-fg" role="alert">
+          <td colSpan={columnCount} className="px-4 pb-2 text-sm text-danger-fg" role="alert">
             {error.message}
           </td>
         </tr>
@@ -222,17 +241,32 @@ function TemplateRowView({ row, columns, onEdit }: { row: EmailTemplateRow; colu
 export function EmailTemplatesTab() {
   const { data: page, isLoading, isError, error, refetch } = useEmailTemplates()
   const [editId, setEditId] = useState<string | null>(null)
+  const [draftFilters, setDraftFilters] = useState({ code: '', language: '', type: '', owner: '', subject: '' })
+  const [filters, setFilters] = useState(draftFilters)
 
   if (isLoading) return <LegacyLoadingCard label="Loading email templates…" />
   if (isError || !page) {
     return <LegacyErrorCard title="Couldn't load the email templates" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
   }
 
-  // A column that is empty for every template is left out.
   const columns = {
-    language: page.rows.some((r) => r.language),
-    owner: page.rows.some((r) => r.owner),
-    isPrivate: page.rows.some((r) => r.isPrivate),
+    language: page.languageOptions !== null,
+    owner: page.ownerOptions.length > 0,
+    isPrivate: page.privateOptions.length > 0,
+  }
+  const columnCount = 7 + Number(columns.language) + Number(columns.owner) + Number(columns.isPrivate)
+  const filteredRows = page.rows.filter((row) =>
+    row.label.toLowerCase().includes(filters.code.trim().toLowerCase()) &&
+    (!filters.language || row.language === filters.language) &&
+    (!filters.type || row.type === filters.type) &&
+    (!filters.owner || row.owner === filters.owner) &&
+    row.subject.toLowerCase().includes(filters.subject.trim().toLowerCase()),
+  )
+
+  function clearFilters() {
+    const empty = { code: '', language: '', type: '', owner: '', subject: '' }
+    setDraftFilters(empty)
+    setFilters(empty)
   }
 
   return (
@@ -242,6 +276,82 @@ export function EmailTemplatesTab() {
       <Card className="!h-auto !p-0 overflow-hidden overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
+            <tr className="border-b border-border">
+              <th className="p-1.5">
+                <input
+                  aria-label="Filter by code"
+                  placeholder="Code"
+                  value={draftFilters.code}
+                  onChange={(e) => setDraftFilters((current) => ({ ...current, code: e.target.value }))}
+                  className={inputCls + ' w-full'}
+                />
+              </th>
+              {columns.language && (
+                <th className="p-1.5">
+                  <select
+                    aria-label="Filter by language"
+                    value={draftFilters.language}
+                    onChange={(e) => setDraftFilters((current) => ({ ...current, language: e.target.value }))}
+                    className={selectCls + ' w-full'}
+                  >
+                    <option value="">Select A Language</option>
+                    {page.languageOptions?.map((option) => (
+                      <option key={option.value} value={option.label}>{option.label}</option>
+                    ))}
+                  </select>
+                </th>
+              )}
+              <th className="p-1.5">
+                <select
+                  aria-label="Filter by template type"
+                  value={draftFilters.type}
+                  onChange={(e) => setDraftFilters((current) => ({ ...current, type: e.target.value }))}
+                  className={selectCls + ' w-full'}
+                >
+                  <option value="">Type Of Template</option>
+                  {page.typeOptions.map((option) => (
+                    <option key={option.value} value={option.label}>{option.label}</option>
+                  ))}
+                </select>
+              </th>
+              {columns.owner && (
+                <th className="p-1.5">
+                  <select
+                    aria-label="Filter by owner"
+                    value={draftFilters.owner}
+                    onChange={(e) => setDraftFilters((current) => ({ ...current, owner: e.target.value }))}
+                    className={selectCls + ' w-full'}
+                  >
+                    <option value="">Select A Users</option>
+                    {page.ownerOptions.map((option) => (
+                      <option key={option.value} value={option.label}>{option.label}</option>
+                    ))}
+                  </select>
+                </th>
+              )}
+              {columns.isPrivate && <th className="p-1.5" />}
+              <th className="p-1.5" />
+              <th className="p-1.5">
+                <input
+                  aria-label="Filter by subject"
+                  placeholder="Subject"
+                  value={draftFilters.subject}
+                  onChange={(e) => setDraftFilters((current) => ({ ...current, subject: e.target.value }))}
+                  className={inputCls + ' w-full'}
+                />
+              </th>
+              <th className="p-1.5" />
+              <th colSpan={2} className="p-1.5">
+                <div className="flex justify-end gap-1">
+                  <button type="button" aria-label="Search templates" title="Search" onClick={() => setFilters(draftFilters)} className="rounded p-1.5 text-text-muted hover:bg-surface-alt hover:text-brand">
+                    <Search size={15} />
+                  </button>
+                  <button type="button" aria-label="Clear template filters" title="Clear" onClick={clearFilters} className="rounded p-1.5 text-text-muted hover:bg-surface-alt hover:text-brand">
+                    <X size={15} />
+                  </button>
+                </div>
+              </th>
+            </tr>
             <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border">
               <th className="font-medium py-2 px-4">Code</th>
               {columns.language && <th className="font-medium py-2 px-4">Language</th>}
@@ -250,19 +360,20 @@ export function EmailTemplatesTab() {
               {columns.isPrivate && <th className="font-medium py-2 px-4">Private</th>}
               <th className="font-medium py-2 px-4">Position</th>
               <th className="font-medium py-2 px-4">Subject</th>
+              <th className="font-medium py-2 px-4">Attach File</th>
               <th className="font-medium py-2 px-4">Status</th>
               <th className="font-medium py-2 px-4 w-20" />
             </tr>
           </thead>
           <tbody>
-            {page.rows.length === 0 ? (
+            {filteredRows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-4 px-4 text-text-faint italic">
-                  No templates.
+                <td colSpan={columnCount} className="py-4 px-4 text-text-faint italic">
+                  {page.rows.length === 0 ? 'No templates.' : 'No templates match these filters.'}
                 </td>
               </tr>
             ) : (
-              page.rows.map((row) => <TemplateRowView key={row.rowId} row={row} columns={columns} onEdit={() => setEditId(row.rowId)} />)
+              filteredRows.map((row) => <TemplateRowView key={row.rowId} row={row} columns={columns} columnCount={columnCount} onEdit={() => setEditId(row.rowId)} />)
             )}
           </tbody>
         </table>

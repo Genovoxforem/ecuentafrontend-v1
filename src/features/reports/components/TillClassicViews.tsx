@@ -288,6 +288,11 @@ function TillClassicView({ kind, title }: { kind: TillKind; title: string }) {
       <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
         <Receipt size={20} className="text-brand" /> {title}
       </h2>
+      {page?.warnings.map((w) => (
+        <p key={w} role="alert" className="flex items-start gap-2 rounded-md border border-danger-fg/30 bg-danger-bg px-3 py-2 text-sm text-danger-fg">
+          <Info size={16} className="mt-0.5 shrink-0" /> {w}
+        </p>
+      ))}
       {page?.note && (
         <p className="flex items-start gap-2 rounded-md border border-warning-fg/30 bg-warning-bg px-3 py-2 text-sm text-warning-fg">
           <Info size={16} className="mt-0.5 shrink-0" /> {page.note}

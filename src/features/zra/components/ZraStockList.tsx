@@ -1,30 +1,22 @@
 import { useMemo, useState } from 'react'
-import { Warehouse, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { useZraStockList, type ZraStockListItem } from '../zra.queries'
-import { ListHeader, EmptyRow, PER_PAGE } from './ZraListChrome'
-import { ListPagination } from '../../../shared/components/ListPagination'
+import { BackendUnavailableInline, isBackendUnavailable } from '../../../shared/components/BackendUnavailable'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
 
 const dash = (v: string | number | null | undefined) => (v === '' || v === null || v === undefined ? '-' : v)
 
-type SortKey = 'itemCode' | 'itemClassCode' | 'itemName' | 'quantity' | 'supplyAmount'
 const PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100]
 
-function sortValue(item: ZraStockListItem, key: SortKey): string | number {
-  switch (key) {
-    case 'itemCode':
-      return item.itemCode
-    case 'itemClassCode':
-      return item.itemClassCode
-    case 'itemName':
-      return item.itemName
-    case 'quantity':
-      return item.quantity
-    case 'supplyAmount':
-      return item.supplyAmount
-  }
-}
+const COLUMNS: DataColumn<ZraStockListItem>[] = [
+  { key: 'sno', header: 'S No', num: true },
+  { key: 'itemCode', header: 'Item Code', sort: true, value: (i) => dash(i.itemCode) },
+  { key: 'itemClassCode', header: 'Item Classification Code', sort: true, value: (i) => dash(i.itemClassCode) },
+  { key: 'itemName', header: 'Item Name', sort: true, value: (i) => dash(i.itemName), cell: (i) => <span className="font-medium">{dash(i.itemName)}</span> },
+  { key: 'quantity', header: 'Quantity', sort: true, num: true },
+  { key: 'supplyAmount', header: 'Supply Amount', sort: true, num: true },
+]
 
 function DetailsModal({ item, onClose }: { item: ZraStockListItem; onClose: () => void }) {
   return (
@@ -90,115 +82,58 @@ function DetailsModal({ item, onClose }: { item: ZraStockListItem; onClose: () =
   )
 }
 
-// Real "ZRA Stock List" page (custom/zra/stocklist.php) is a live, read-only
-// lookup against the ZRA gateway's /stock/selectStockItems endpoint —
-// grouped by item code (server-side here, matching the real page's own
-// client-side groupAndAggregateItems()), with a "View More" action opening
-// the per-movement breakdown, same as the real page's modal.
+// Real "ZRA Stock List" page (custom/zra/stocklist.php) is a live, read-only lookup against the ZRA gateway's /stock/selectStockItems
+// endpoint, grouped by item code (server-side here, matching the real page's own client-side groupAndAggregateItems()), with a "View More"
+// action opening the per-movement breakdown, same as the real page's modal. The gateway returns every item in one answer, so the
+// shared DataTable runs in browser mode (search, sort and paging over that array).
 export function ZraStockList() {
-  const { data, isLoading, isError, error } = useZraStockList()
-  const items = useMemo(() => data?.items ?? [], [data])
+  const { data, isLoading, error, refetch, isFetching } = useZraStockList()
   const [selected, setSelected] = useState<ZraStockListItem | null>(null)
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(PER_PAGE)
 
-  const { sorted: sortedItems, sort, toggleSort } = useSortableRows<ZraStockListItem, SortKey>(items, sortValue)
-  const pageItems = sortedItems.slice((page - 1) * perPage, page * perPage)
+  const columns = useMemo<DataColumn<ZraStockListItem>[]>(
+    () => [
+      ...COLUMNS,
+      {
+        key: 'actions',
+        header: 'Actions',
+        cell: (item) => (
+          <button type="button" onClick={() => setSelected(item)} className="rounded px-2.5 py-1 text-xs font-medium bg-brand text-white hover:opacity-90">
+            View More
+          </button>
+        ),
+      },
+    ],
+    [],
+  )
 
-  function getExportData() {
-    return {
-      headers: ['S No', 'Item Code', 'Item Classification Code', 'Item Name', 'Quantity', 'Supply Amount'],
-      rows: sortedItems.map((item) => [String(item.sno), String(dash(item.itemCode)), String(dash(item.itemClassCode)), String(dash(item.itemName)), String(item.quantity), String(item.supplyAmount)]),
-    }
-  }
+  const getExportData = () => ({
+    headers: ['S No', 'Item Code', 'Item Classification Code', 'Item Name', 'Quantity', 'Supply Amount'],
+    rows: (data?.items ?? []).map((item) => [String(item.sno), String(dash(item.itemCode)), String(dash(item.itemClassCode)), String(dash(item.itemName)), String(item.quantity), String(item.supplyAmount)]),
+  })
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="sticky -top-6 z-20 -mx-6 px-6 pt-4 pb-4 bg-white dark:bg-gray-950 border-b border-border space-y-4">
-        {data?.resultMessage && (
-          <p className={`text-sm ${data.resultCode === '000' ? 'text-text-faint' : 'text-warning-fg'}`}>
-            {data.resultCode}-{data.resultMessage}
-          </p>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <ListHeader icon={<Warehouse size={16} className="text-brand" />} count={items.length} />
-            <label className="flex items-center gap-2 text-sm text-text-muted">
-              <select
-                value={perPage}
-                onChange={(e) => {
-                  setPerPage(Number(e.target.value))
-                  setPage(1)
-                }}
-                className="h-9 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30"
-              >
-                {PAGE_SIZE_OPTIONS.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-              entries per page
-            </label>
-            <TableExportButtons title="ZRA Stock List" getExportData={getExportData} />
-          </div>
-        </div>
-      </div>
-
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto my-4 rounded-xl border border-border bg-surface-alt soft-scrollbar">
-        <table className="w-full text-sm">
-          <thead className="sticky top-0 z-10">
-            <TheadRow>
-              <Th>S No</Th>
-              <Th sortKey="itemCode" sort={sort} onSort={toggleSort}>Item Code</Th>
-              <Th sortKey="itemClassCode" sort={sort} onSort={toggleSort}>Item Classification Code</Th>
-              <Th sortKey="itemName" sort={sort} onSort={toggleSort}>Item Name</Th>
-              <Th sortKey="quantity" sort={sort} onSort={toggleSort}>Quantity</Th>
-              <Th sortKey="supplyAmount" sort={sort} onSort={toggleSort}>Supply Amount</Th>
-              <Th>Actions</Th>
-            </TheadRow>
-          </thead>
-          <tbody>
-            <EmptyRow
-              colSpan={7}
-              isLoading={isLoading}
-              isError={isError}
-              error={error}
-              isEmpty={items.length === 0}
-              emptyLabel="No data available"
-              feature="ZRA Stock List"
-            />
-            {pageItems.map((item) => (
-              <tr key={item.itemCode} className="border-t border-border hover:bg-surface-hover">
-                <td className="px-3 py-3 text-text-muted">{item.sno}</td>
-                <td className="px-3 py-3 text-text-muted">{dash(item.itemCode)}</td>
-                <td className="px-3 py-3 text-text-muted">{dash(item.itemClassCode)}</td>
-                <td className="px-3 py-3 text-text! font-medium">{dash(item.itemName)}</td>
-                <td className="px-3 py-3 text-text-muted">{item.quantity}</td>
-                <td className="px-3 py-3 text-text-muted">{item.supplyAmount}</td>
-                <td className="px-3 py-3">
-                  <button
-                    type="button"
-                    onClick={() => setSelected(item)}
-                    className="px-2.5 py-1 rounded text-xs font-medium bg-brand text-white hover:opacity-90"
-                  >
-                    View More
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="-mx-6 -mb-6">
-
-
-        <ListPagination page={page} perPage={perPage} total={items.length} onPageChange={setPage} />
-
-
-      </div>
-
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+      {data?.resultMessage && (
+        <p className={`text-sm ${data.resultCode === '000' ? 'text-text-faint' : 'text-warning-fg'}`}>
+          {data.resultCode}-{data.resultMessage}
+        </p>
+      )}
+      <DataTable
+        mode="client"
+        columns={columns}
+        rows={data?.items}
+        initialQuery={{ per: 25 }}
+        perPageOptions={PAGE_SIZE_OPTIONS}
+        loading={isLoading}
+        fetching={isFetching}
+        error={error}
+        onRetry={() => void refetch()}
+        renderError={(e) => (isBackendUnavailable(e) ? <BackendUnavailableInline feature="ZRA Stock List" /> : undefined)}
+        searchPlaceholder="Search item code, class or name…"
+        emptyTitle="No data available"
+        getRowId={(i) => i.itemCode}
+        actions={<TableExportButtons title="ZRA Stock List" getExportData={getExportData} />}
+      />
       {selected && <DetailsModal item={selected} onClose={() => setSelected(null)} />}
     </div>
   )

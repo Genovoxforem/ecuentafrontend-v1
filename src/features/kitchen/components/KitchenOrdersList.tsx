@@ -83,11 +83,8 @@ function CompletedCell({ row }: { row: KitchenOrderRow }) {
   )
 }
 
-// Real via kitchen/order_ajax_list.php — see kitchen.queries.ts's header
-// comment for the full column/filter-mapping evidence and the live
-// security gap (no permission check on this endpoint). This mirrors the
-// real "Kitchen Order Management" screen (kitchen/ordermanagement.php),
-// which posts the same 7 real filters to the same endpoint.
+// Read from kitchen/fapi/orders.php (kind = kitchen | beverage), see kitchen.queries.ts. This mirrors the classic "Kitchen Order Management" screen
+// (kitchen/ordermanagement.php, ?type=supplement for beverages).
 export function KitchenOrdersList({ kind }: { kind: 'kitchen' | 'beverage' }) {
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(15)

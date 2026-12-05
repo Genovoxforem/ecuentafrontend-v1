@@ -1,3 +1,4 @@
+import { loadAllAccounts } from '../generalLedger/accountList.data'
 import { looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
 
 // Client for the Fixed Asset v2 backend (asset/api/assets.php, depreciation.php, reports.php, setup.php) and the ledger account list its
@@ -156,7 +157,15 @@ export interface LedgerAccount {
   label: string
 }
 
+// The account list comes from accountancy/fapi/coa.php (API key, every active account) since 28 Nov 2026; the session-only
+// accountancy/workspace/api/accounts.php is kept as the fallback for a backend without coa.php.
 export async function fetchLedgerAccounts(): Promise<LedgerAccount[]> {
+  try {
+    const rows = await loadAllAccounts()
+    return rows.filter((a) => a.active !== 0 && a.account_number).map((a) => ({ number: String(a.account_number), label: String(a.label ?? '') }))
+  } catch {
+    // fall back to the workspace API below
+  }
   const d = await assetGetUrl<{ accounts?: Array<{ number?: string | number; label?: string }> }>(ACCOUNTS_URL, { all: 1 })
   return (d.accounts ?? []).map((a) => ({ number: String(a.number ?? ''), label: String(a.label ?? '') })).filter((a) => a.number)
 }

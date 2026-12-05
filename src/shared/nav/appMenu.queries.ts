@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { fapiGet } from '../../api/fapiEnvelope'
 import { useAuth } from '../../features/auth/AuthContext'
 import { readSessionCache, writeSessionCache } from '../../utils/sessionCache'
 
@@ -45,6 +46,10 @@ interface RawMenuRow {
   target?: string
   mainmenu: string
   leftmenu?: string
+  // Some modules (Fixed Asset, ZRA, Ticket, Payroll V2, ...) send fk_menu = -1 on every row and name the parent by its
+  // leftmenu code in fk_leftmenu instead (0 / NULL when the row is a top-level item).
+  fk_leftmenu?: string | number | null
+  position?: string | number
   type: string
 }
 
@@ -78,6 +83,8 @@ function flattenTree(nodes: BackendMenuTreeNode[]): RawMenuRow[] {
       target: n.target,
       mainmenu: n.mainmenu,
       leftmenu: n.leftmenu,
+      fk_leftmenu: n.fk_leftmenu,
+      position: n.position,
       type: n.type,
     })
     if (n.children) n.children.forEach(walk)
@@ -161,6 +168,54 @@ export function buildAppMenuFromRows(rows: RawMenuRow[]): AppMenuResponse {
     if (key) sectionOf.set(String(r.rowid), key)
   }
 
+  // Rows that carry fk_menu = -1 name their parent by its leftmenu code (fk_leftmenu). Index the section's rows by
+  // `section|leftmenu`; several rows can share a code (e.g. ZRA's "ASYCUDA" group and its own "Create Asycuda Invoice"
+  // child both use `asycuda`), so the row with the lowest position is the parent and a row is never its own parent.
+  const positionOf = (r: RawMenuRow) => {
+    const n = Number(r.position)
+    return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER
+  }
+  const parentByLeftmenu = new Map<string, RawMenuRow>()
+  for (const r of rows) {
+    if (r.type === 'top' || !r.leftmenu) continue
+    const sec = sectionOf.get(String(r.rowid))
+    if (!sec) continue
+    const key = `${sec}|${r.leftmenu}`
+    const current = parentByLeftmenu.get(key)
+    if (!current || positionOf(r) < positionOf(current)) parentByLeftmenu.set(key, r)
+  }
+  const hasLeftmenuParent = (code: RawMenuRow['fk_leftmenu']) => code !== undefined && code !== null && code !== 0 && code !== '0' && code !== '' && code !== 'NULL'
+
+  // A row's parent: the row its fk_menu points to (when that row is in the same section), else the row its fk_leftmenu
+  // names, else none (it is a root of the section).
+  const parentOf = new Map<string, string | null>()
+  for (const r of rows) {
+    if (r.type === 'top') continue
+    const rowid = String(r.rowid)
+    const sec = sectionOf.get(rowid)
+    if (!sec) continue
+    const direct = String(r.fk_menu)
+    if (sectionOf.get(direct) === sec) {
+      parentOf.set(rowid, direct)
+      continue
+    }
+    const named = hasLeftmenuParent(r.fk_leftmenu) ? parentByLeftmenu.get(`${sec}|${r.fk_leftmenu}`) : undefined
+    parentOf.set(rowid, named && String(named.rowid) !== rowid ? String(named.rowid) : null)
+  }
+  // A parent chain that loops back on itself would hide every row in it: cut the loop at the row that closes it.
+  for (const id of parentOf.keys()) {
+    const walked = new Set<string>()
+    let cur: string | null | undefined = id
+    while (cur) {
+      if (walked.has(cur)) {
+        parentOf.set(id, null)
+        break
+      }
+      walked.add(cur)
+      cur = parentOf.get(cur)
+    }
+  }
+
   const childrenOf = new Map<string, string[]>()
   const rootIdsBySection = new Map<string, string[]>()
   for (const r of rows) {
@@ -168,8 +223,8 @@ export function buildAppMenuFromRows(rows: RawMenuRow[]): AppMenuResponse {
     const rowid = String(r.rowid)
     const sec = sectionOf.get(rowid)
     if (!sec) continue
-    const parentId = String(r.fk_menu)
-    if (sectionOf.get(parentId) === sec) {
+    const parentId = parentOf.get(rowid)
+    if (parentId) {
       const siblings = childrenOf.get(parentId) ?? []
       siblings.push(rowid)
       childrenOf.set(parentId, siblings)
@@ -215,43 +270,24 @@ export function buildAppMenuFromRows(rows: RawMenuRow[]): AppMenuResponse {
   return { topMenus, sections }
 }
 
-// This endpoint is gated by the real Dolibarr session cookie (main.inc.php's
-// normal login check — no NOLOGIN defined in this file), not the
-// X-API-Key/JWT scheme the rest of this app's /api/* calls use — confirmed
-// live: an X-API-Key-only request gets redirected straight to the login
-// page instead of returning JSON. establishLegacySession() (legacySession.ts)
-// already establishes that real session cookie as a side effect of every
-// login through this app's own form (for POS's legacy endpoints), so a
-// same-origin fetch() is all that's needed here, no separate login step.
+// core/fapi/menu.php (built by the backend 26 Nov 2026 from the classic /api/menu/?action=getMenuData handler: the same Menubase load and permission check for
+// the key's user, the same nested tree): key authenticated, so the menu also loads from the deployed origin, where the classic call has no session cookie and
+// answered the login page ("Nothing here yet"). Checked live on newecuenta, 26 Nov 2026: the same 594 visible nodes with the same fields as /api/menu/.
+// The built menu is kept in sessionStorage for the browser session (see utils/sessionCache.ts). Raise this number whenever
+// buildAppMenuFromRows changes what it builds (v2: parents named by fk_leftmenu), so a tab that was open before the change
+// does not keep showing the old shape until its user signs out.
+const MENU_CACHE_VERSION = 2
+export const menuCacheKey = (userId: string | number | undefined) => `menu:v${MENU_CACHE_VERSION}:${userId}`
+
 export function useAppMenu() {
   const { user } = useAuth()
-  const cacheKey = `menu:${user?.id}`
+  const cacheKey = menuCacheKey(user?.id)
   return useQuery({
     queryKey: ['app-menu', user?.id],
     queryFn: async (): Promise<AppMenuResponse> => {
-      const params = new URLSearchParams({
-        action: 'getMenuData',
-        user_id: user!.id,
-        // Hardcoded rather than read from GET /user/'s own `entity` field:
-        // that's the raw llx_user.entity column (0 = "belongs to every
-        // entity" under multicompany), a different thing from $conf->entity
-        // (the session's actual *working* entity), which is what this
-        // endpoint checks and 403s ("Entity mismatch") against otherwise.
-        // $conf->entity is 1 (Dolibarr's standard master entity) — this
-        // isn't a multicompany-active install.
-        entity: '1',
-        // 0 = internal user (Dolibarr's own default when a user has no
-        // linked socid). This app has no source for the current user's
-        // socid to determine otherwise, and every account on this install
-        // is internal staff, not an external contact login.
-        type_user: '0',
-        mainmenu: '',
-        leftmenu: '',
-      })
-      const res = await fetch(`/api/menu/?${params.toString()}`, { credentials: 'same-origin' })
-      const body: { success: boolean; data?: BackendMenuTreeNode[] } = await res.json()
-      if (!body.success || !body.data) throw new Error('Menu response did not include data')
-      const menu = buildAppMenuFromRows(flattenTree(body.data))
+      const d = await fapiGet<{ menu: BackendMenuTreeNode[] }>('/core/fapi/menu.php')
+      if (!Array.isArray(d.menu)) throw new Error('Menu response did not include data')
+      const menu = buildAppMenuFromRows(flattenTree(d.menu))
       writeSessionCache(cacheKey, menu)
       return menu
     },

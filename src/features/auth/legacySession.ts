@@ -30,10 +30,37 @@
 //
 // Never throws — the legacy session is optional. Every consumer already
 // falls back gracefully when it's missing (see getReportsInRange).
+import { isCrossOriginDeployment } from '../../api/backends'
+
 const LOGIN_PATH = '/index.php'
 const TOKEN_FIELD_RE = /name=["']token["']\s+value=["']([^"']*)["']/i
 
-export async function establishLegacySession(login: string, password: string): Promise<void> {
+// Sign-in no longer waits for this (measured on newecuenta 3 Dec 2026: GET 32 KB + POST answering the whole 596 KB classic home page = 2-4 s,
+// and the dashboard reads only fapi JSON). Instead every classic read waits for it: fetchLegacyDocument / fetchLegacyText and the default
+// axios instance's non-API calls call waitForLegacySession() first, so a classic page opened right after login does not get the login page.
+let pending: Promise<void> | null = null
+const LEGACY_WAIT_CAP_MS = 8000
+
+/** Resolves when the classic login started at sign-in has finished (at once if none is running), never later than 8 s. */
+export function waitForLegacySession(): Promise<void> {
+  if (!pending) return Promise.resolve()
+  return Promise.race([pending, new Promise<void>((resolve) => window.setTimeout(resolve, LEGACY_WAIT_CAP_MS))])
+}
+
+export function establishLegacySession(login: string, password: string): Promise<void> {
+  const run = doLegacyLogin(login, password).finally(() => {
+    if (pending === run) pending = null
+  })
+  pending = run
+  return run
+}
+
+async function doLegacyLogin(login: string, password: string): Promise<void> {
+  // On cross-origin deployments (e.g. cPanel frontend domain), skip legacy session bootstrap
+  // because index.php does not provide CORS headers and browsers do not store cross-origin cookies.
+  if (isCrossOriginDeployment()) {
+    return
+  }
   try {
     const pageResponse = await fetch(LOGIN_PATH, { credentials: 'same-origin' })
     const html = await pageResponse.text()

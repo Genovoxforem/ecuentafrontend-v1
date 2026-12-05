@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentType, type RefObject } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Plus, Search, CalendarRange } from 'lucide-react'
+import { Plus, Search, CalendarRange, X } from 'lucide-react'
 import { Card, ICON_STYLES, type IconColor } from '../dashboard/DashboardKit'
 import { ListPagination } from '../ListPagination'
 import { TableExportButtons } from '../TableExportButtons'
@@ -11,20 +11,19 @@ import { ROUTES } from '../../../routes'
 import { useUserIdByName } from '../../../features/users/users.queries'
 import { useTheme, usesBlueLayout } from '../../../context/ThemeContext'
 import { isBannerListPage } from '../layout/PageBanner'
+import { matchesPhoneDigits } from './phoneSearch'
 
-type SortKey = 'name' | 'country' | 'balance' | 'tpin' | 'salesRep' | 'email' | 'nature' | 'trackingId' | 'entityType' | 'creation' | 'status'
+type SortKey = 'name' | 'country' | 'balance' | 'tpin' | 'salesRep' | 'contact' | 'type' | 'creation' | 'status'
 
 const COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Third-Party Name', key: 'name' },
+  { label: 'Third-party name', key: 'name' },
   { label: 'Country', key: 'country' },
-  { label: 'Outstanding Balance', key: 'balance' },
+  { label: 'Balance', key: 'balance' },
   { label: 'Tpin', key: 'tpin' },
-  { label: 'Sales Representatives', key: 'salesRep' },
-  { label: 'Email & Phone', key: 'email' },
-  { label: 'Nature Of Third Party', key: 'nature' },
-  { label: 'Tracking Id', key: 'trackingId' },
-  { label: 'Business Entity Type', key: 'entityType' },
-  { label: 'Creation Date', key: 'creation' },
+  { label: 'Sales Rep', key: 'salesRep' },
+  { label: 'Contact', key: 'contact' },
+  { label: 'Type', key: 'type' },
+  { label: 'Created', key: 'creation' },
   { label: 'Status', key: 'status' },
 ]
 const COLUMN_LABELS = COLUMNS.map((c) => c.label)
@@ -33,7 +32,7 @@ function sortValue(row: ThirdPartyRow, key: SortKey): string | number {
   switch (key) {
     case 'balance':
       return row.outstandingBalance
-    case 'email':
+    case 'contact':
       return row.email || row.phone
     case 'creation':
       return row.creationDate ? new Date(row.creationDate).getTime() : 0
@@ -45,29 +44,43 @@ function sortValue(row: ThirdPartyRow, key: SortKey): string | number {
       return row.tpin
     case 'salesRep':
       return row.salesRep
-    case 'nature':
+    case 'type':
       return row.nature
-    case 'trackingId':
-      return row.trackingId
-    case 'entityType':
-      return row.businessEntityType ?? ''
     case 'status':
       return row.status
   }
 }
 const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
 
-function matchesSearch(row: ThirdPartyRow, query: string) {
+function matchesSearch(row: ThirdPartyRow, query: string, normalizePhoneDigits = false) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [row.name, row.country, row.tpin, row.email, row.phone, row.nature, row.trackingId, row.businessEntityType ?? '', row.salesRep].some((field) => field.toLowerCase().includes(q))
+  if (normalizePhoneDigits && matchesPhoneDigits(row.phone, q)) return true
+  return [
+    row.name,
+    row.partyCode,
+    row.country,
+    row.currency ?? '',
+    row.outstandingCurrency ?? '',
+    row.tpin,
+    row.email,
+    row.phone,
+    row.nature,
+    row.trackingId,
+    row.businessEntityType ?? '',
+    row.salesRep,
+  ].some((field) => field?.toLowerCase().includes(q) ?? false)
 }
 
 export interface ThirdPartyRow {
   // societe.rowid from the list row; null renders the name as plain text instead of a dead link.
   id: number | null
   name: string
+  partyCode?: string
   country: string
+  currency?: string
+  outstandingCurrency?: string
+  outstandingOtherCurrencies?: unknown[]
   // ISO 3166-1 alpha-2 (e.g. "ZM"), when the source row has one — only the
   // real /api/customers/index.php rows do (see toThirdPartyRow); optional
   // because other producers of this row type have only the display name.
@@ -96,13 +109,25 @@ export interface ThirdPartyStatSpec {
   caption: string
   icon: ComponentType<{ size?: number }>
   color: IconColor
+  filterKey?: 'default' | 'other'
 }
 
-function StatCard({ stat, isLoading }: { stat: ThirdPartyStatSpec; isLoading: boolean }) {
+function StatCard({
+  stat,
+  isLoading,
+  activeFilter,
+  onFilterChange,
+}: {
+  stat: ThirdPartyStatSpec
+  isLoading: boolean
+  activeFilter?: 'default' | 'other' | null
+  onFilterChange?: (filter: 'default' | 'other' | null) => void
+}) {
   const { theme } = useTheme()
   const compact = usesBlueLayout(theme)
   const Icon = stat.icon
-  return (
+  const filterKey = stat.filterKey
+  const card = (
     <Card className={`${compact ? 'blue-compact-card gap-2' : '!p-3 gap-3'} !flex-row items-center justify-between`}>
       <div className="min-w-0">
         <p className={`${compact ? 'text-[10px] leading-3' : 'text-xs'} font-semibold text-text-muted uppercase tracking-wide`}>{stat.label}</p>
@@ -115,6 +140,17 @@ function StatCard({ stat, isLoading }: { stat: ThirdPartyStatSpec; isLoading: bo
         <Icon size={compact ? 14 : 20} />
       </span>
     </Card>
+  )
+  if (!filterKey || !onFilterChange) return card
+  return (
+    <button
+      type="button"
+      aria-pressed={activeFilter === filterKey}
+      onClick={() => onFilterChange(activeFilter === filterKey ? null : filterKey)}
+      className={`w-full rounded-lg text-left ${activeFilter === filterKey ? 'ring-2 ring-brand ring-offset-2' : ''}`}
+    >
+      {card}
+    </button>
   )
 }
 
@@ -249,6 +285,10 @@ export function ThirdPartyList({
   isLoading = false,
   statusMessage,
   emptyMessage = 'No Data Available In Table',
+  showStatusFilters = false,
+  activeStatFilter = null,
+  onStatFilterChange,
+  normalizePhoneSearch = false,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>
   title: string
@@ -261,6 +301,10 @@ export function ThirdPartyList({
   isLoading?: boolean
   statusMessage?: string
   emptyMessage?: string
+  showStatusFilters?: boolean
+  activeStatFilter?: 'default' | 'other' | null
+  onStatFilterChange?: (filter: 'default' | 'other' | null) => void
+  normalizePhoneSearch?: boolean
 }) {
   const { theme } = useTheme()
   const location = useLocation()
@@ -275,6 +319,7 @@ export function ThirdPartyList({
   // keystroke. The input itself updates immediately (controlled by `search`
   // state above), only the derived `filteredRows` computation is deferred.
   const deferredSearch = useDeferredValue(search)
+  const [statusFilter, setStatusFilter] = useState<'all' | 'Active' | 'Inactive'>('all')
 
   const [dateMenuOpen, setDateMenuOpen] = useState(false)
   const [dateRangeKey, setDateRangeKey] = useState<RangeKey | null>(null)
@@ -286,33 +331,46 @@ export function ThirdPartyList({
   const filteredRows = useMemo(() => {
     const range = dateRangeKey ? computeRange(dateRangeKey, customFrom, customTo) : null
     return rows.filter((r) => {
-      if (!matchesSearch(r, deferredSearch)) return false
+      if (showStatusFilters && statusFilter !== 'all' && r.status !== statusFilter) return false
+      if (!matchesSearch(r, deferredSearch, normalizePhoneSearch)) return false
       if (!range) return true
       if (!r.creationDate) return false
       const d = new Date(r.creationDate)
       return !Number.isNaN(d.getTime()) && d >= range.from && d <= range.to
     })
-  }, [rows, dateRangeKey, customFrom, customTo, deferredSearch])
+  }, [rows, dateRangeKey, customFrom, customTo, deferredSearch, showStatusFilters, statusFilter, normalizePhoneSearch])
 
   useEffect(() => {
     setPage(1)
-  }, [dateRangeKey, customFrom, customTo, deferredSearch, perPage])
+  }, [dateRangeKey, customFrom, customTo, deferredSearch, perPage, statusFilter])
+  useEffect(() => {
+    setPage(1)
+  }, [activeStatFilter])
 
   const { sorted: sortedRows, sort, toggleSort } = useSortableRows<ThirdPartyRow, SortKey>(filteredRows, sortValue)
   const pageRows = sortedRows.slice((page - 1) * perPage, page * perPage)
   const activeRangeLabel = RANGE_OPTIONS.find((o) => o.key === dateRangeKey)?.label ?? 'Select Date Range'
+  const hasClearableFilters = Boolean(search.trim() || dateRangeKey || (showStatusFilters && statusFilter !== 'all') || activeStatFilter)
+
+  function clearFilters() {
+    setSearch('')
+    setDateRangeKey(null)
+    setCustomFrom('')
+    setCustomTo('')
+    setStatusFilter('all')
+    onStatFilterChange?.(null)
+    setPage(1)
+  }
 
   function getExportData() {
     const rows = sortedRows.map((r) => [
-      r.name,
-      r.country,
-      `${formatMoney(r.outstandingBalance)} ZMW`,
+      r.partyCode ? `${r.name} (${r.partyCode})` : r.name,
+      [r.country, r.currency].filter(Boolean).join(' '),
+      `${formatMoney(r.outstandingBalance)} ${r.outstandingCurrency || r.currency || 'ZMW'}`,
       r.tpin,
-      r.salesRep,
+      [r.salesRep, r.trackingId].filter(Boolean).join(' '),
       [r.email, r.phone].filter(Boolean).join(' '),
       r.nature,
-      r.trackingId,
-      r.businessEntityType ?? '',
       r.creationDate ? formatDateTimeAmPm(r.creationDate) : '',
       r.status,
     ])
@@ -364,7 +422,7 @@ export function ThirdPartyList({
       <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
           {stats.map((s) => (
-            <StatCard key={s.label} stat={s} isLoading={isLoading} />
+            <StatCard key={s.label} stat={s} isLoading={isLoading} activeFilter={activeStatFilter} onFilterChange={onStatFilterChange} />
           ))}
         </div>
 
@@ -375,6 +433,23 @@ export function ThirdPartyList({
         )}
 
         <Card className="!p-0 overflow-hidden flex-1 min-h-0">
+          {showStatusFilters && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2" role="group" aria-label="Customer status filters">
+              {(['all', 'Active', 'Inactive'] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  aria-pressed={statusFilter === status}
+                  onClick={() => setStatusFilter(status)}
+                  className={`rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${
+                    statusFilter === status ? 'border-brand bg-brand text-white' : 'border-transparent text-text-muted hover:bg-surface-hover'
+                  }`}
+                >
+                  {status === 'all' ? 'All' : status}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="blue-density-toolbar flex flex-wrap items-center gap-3 p-4 border-b border-border">
             <select
               value={perPage}
@@ -393,11 +468,21 @@ export function ThirdPartyList({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search"
+                placeholder="Search name, TPIN, email…"
                 className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
               />
             </div>
             <TableExportButtons title={title} getExportData={getExportData} />
+            {showStatusFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                disabled={!hasClearableFilters}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm text-text-muted hover:bg-surface-hover disabled:opacity-50"
+              >
+                <X size={14} /> Clear
+              </button>
+            )}
             <div className="blue-density-date relative ml-auto" ref={dateMenuRef}>
               <button
                 type="button"
@@ -508,11 +593,20 @@ export function ThirdPartyList({
                   <tr key={i} className="border-b border-border">
                     <td className="px-4 py-3 text-brand">
                       {r.id ? <Link to={ROUTES.customerDetail.replace(':id', String(r.id))} className="hover:underline">{r.name}</Link> : r.name}
+                      {r.partyCode && <div className="text-xs text-text-faint">{r.partyCode}</div>}
                     </td>
-                    <td className="px-4 py-3 text-text-muted">{r.country}</td>
-                    <td className="px-4 py-3 text-text! tabular-nums">{formatMoney(r.outstandingBalance)} ZMW</td>
+                    <td className="px-4 py-3 text-text-muted">
+                      {r.country}
+                      {r.currency && <div className="text-xs text-text-faint">{r.currency}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-text! tabular-nums">
+                      {formatMoney(r.outstandingBalance)} {r.outstandingCurrency || r.currency || 'ZMW'}
+                    </td>
                     <td className="px-4 py-3 text-text-muted">{r.tpin}</td>
-                    <td className="px-4 py-3 text-text-muted">{r.salesRep}</td>
+                    <td className="px-4 py-3 text-text-muted">
+                      {r.salesRep}
+                      {r.trackingId && <div className="text-xs text-text-faint">{r.trackingId}</div>}
+                    </td>
                     <td className="px-4 py-3 text-text-muted">
                       {r.email}
                       <br />
@@ -530,8 +624,6 @@ export function ThirdPartyList({
                         r.nature
                       )}
                     </td>
-                    <td className="px-4 py-3 text-text-muted">{r.trackingId}</td>
-                    <td className="px-4 py-3 text-text-muted">{r.businessEntityType}</td>
                     <td className="px-4 py-3">
                       <CreatorCell id={r.id} name={r.creatorName} date={r.creationDate} />
                     </td>

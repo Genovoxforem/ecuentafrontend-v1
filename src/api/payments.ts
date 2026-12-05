@@ -126,14 +126,27 @@ export interface DuePaymentsData {
   as_of: string
   items: DuePaymentRow[]
   totals: { remaining: number; overdue_remaining: number; customers: number; invoices: number }
+  // the whole filtered set (since 21 Nov 2026: sums to totals.remaining); aging_page is the old figure for the rows of this page only
   aging: Record<DuePaymentRow['aging_bucket'], number>
+  aging_page?: Record<DuePaymentRow['aging_bucket'], number>
+  pagination?: { page: number; limit: number; total: number; pages: number }
 }
 
+const DUE_PAGE = 200
+
+// Every page of the list: the totals and ageing already cover the whole set, so the table must show every row too (the default page is 25 of 27 invoices on newecuenta).
 export async function fetchDuePayments(params: { date?: string; socid?: number; overdue_only?: boolean } = {}): Promise<DuePaymentsData> {
-  const res = await fapi.get<FapiSuccess<DuePaymentsData>>('/compta/facture/fapi/due_payments.php', {
-    params: { ...params, overdue_only: params.overdue_only ? 1 : undefined },
-  })
-  return unwrap(res.data)
+  const read = async (page: number) => {
+    const res = await fapi.get<FapiSuccess<DuePaymentsData>>('/compta/facture/fapi/due_payments.php', {
+      params: { ...params, overdue_only: params.overdue_only ? 1 : undefined, limit: DUE_PAGE, page },
+    })
+    return unwrap(res.data)
+  }
+  const first = await read(1)
+  const pages = first.pagination?.pages ?? 1
+  if (pages <= 1) return first
+  const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => read(i + 2)))
+  return { ...first, items: first.items.concat(...rest.map((r) => r.items)) }
 }
 
 export async function fetchPaymentStats(params: Omit<PaymentListParams, 'page' | 'limit' | 'sort' | 'direction'>): Promise<PaymentStatsData> {

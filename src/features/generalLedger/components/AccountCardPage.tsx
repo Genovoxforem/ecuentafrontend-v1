@@ -6,23 +6,23 @@ import { SearchableSelect } from '../../../shared/components/forms/SearchableSel
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { ROUTES } from '../../../routes'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
-import { useLegacyForm, useSubmitLegacyForm } from '../legacyForm'
-import { ACCOUNT_CARD_PATH, useAccountCard, useDeleteAccountCard } from '../accountCard.queries'
+import { useLegacyForm } from '../legacyForm'
+import { loadAccountForm, useAccountCard, useDeleteAccountCard, useSaveAccountCard } from '../accountCard.queries'
 
 const inputCls = 'h-10 w-full rounded-md border border-input-border bg-input-bg px-3 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30'
 
 // "Short label" -> "Short Label"
 const titleCase = (text: string) => text.replace(/\b\w/g, (c) => c.toUpperCase())
 
-// The backend's own "Accounting account - Card" (accountancy/admin/card.php): the account's rows
-// (from coa.php), Modify (the classic page's edit form) and Delete.
+// The backend's own "Accounting account - Card" (accountancy/admin/card.php): the account's rows, Modify (the classic form's fields and lists)
+// and Delete, all on accountancy/fapi/coa.php (accountCard.queries.ts).
 export function AccountCardPage() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const confirm = useConfirm()
   const card = useAccountCard(id)
-  const form = useLegacyForm(ACCOUNT_CARD_PATH, 'update', { action: 'update', id })
-  const submit = useSubmitLegacyForm(ACCOUNT_CARD_PATH)
+  const form = useLegacyForm(['account_form', id], () => loadAccountForm(id))
+  const submit = useSaveAccountCard()
   const remove = useDeleteAccountCard(id)
 
   const [editing, setEditing] = useState(false)
@@ -49,13 +49,11 @@ export function AccountCardPage() {
     const missing = required.find((i) => i.kind === 'field' && !(values[i.name] ?? '').trim())
     if (missing && missing.kind === 'field') return setProblem(`${missing.label} is required.`)
     submit.mutate(
-      { body: new URLSearchParams({ ...formData.hidden, ...values }), expectRecord: false },
+      { ...formData.hidden, ...values },
       {
         onSuccess: async () => {
-          // The backend answers with a page, not a status: read the card again to be sure.
-          const fresh = await card.refetch()
-          const saved = fresh.data?.rows.find((r) => /^label$/i.test(r.label))?.value ?? ''
-          if (saved.replace(/\s+/g, ' ').trim() !== (values.label ?? '').replace(/\s+/g, ' ').trim()) return setProblem('The backend did not save the change.')
+          // account_save answers the saved card; the page reads it again
+          await card.refetch()
           await form.refetch()
           setEditing(false)
           setNotice('Record saved.')
