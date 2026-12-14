@@ -22,7 +22,11 @@ function Choice({ value, onChange, options }: { value: string; onChange: (v: str
   )
 }
 
-const STEPS = ['Setup basic details', 'Add professional info'] as const
+// adherents/card.php?action=create: each step has a name and a caption ("1 Basic details / Setup basic details", "2 Social Media / Add professional info").
+const STEPS = [
+  { name: 'Basic details', caption: 'Setup basic details' },
+  { name: 'Social Media', caption: 'Add professional info' },
+] as const
 
 function Stepper({ step }: { step: number }) {
   const circle = (n: number) =>
@@ -38,8 +42,11 @@ function Stepper({ step }: { step: number }) {
         ))}
       </div>
       <div className="mt-2 flex justify-between text-xs text-text-muted">
-        {STEPS.map((label) => (
-          <span key={label}>{label}</span>
+        {STEPS.map((s, i) => (
+          <span key={s.name} className={i === STEPS.length - 1 ? 'text-right' : ''}>
+            <span className="block text-text">{s.name}</span>
+            {s.caption}
+          </span>
         ))}
       </div>
     </div>

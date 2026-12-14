@@ -10,6 +10,8 @@ export interface AdvancePaymentRow {
   thirdParty: string | null
   socid: number | null
   amount: number
+  // remaining_amt: what the classic "Remaining" card adds up ("unused balance")
+  remaining: number
   paymentTypeLabel: string | null
   author: string | null
   authorId: number | null
@@ -25,6 +27,7 @@ export function advanceFromApi(r: any): AdvancePaymentRow {
     thirdParty: pickStr(r, 'third_party_name', 'thirdparty.name', 'customer.name', 'company') || null,
     socid: pickNumOrNull(r, 'socid', 'fk_soc', 'customer.id'),
     amount: pickNum(r, 'amount'),
+    remaining: pickNum(r, 'remaining_amount', 'remaining_amt'),
     paymentTypeLabel: pickStr(r, 'payment_mode', 'payment_mode_label', 'payment_type', 'mode_label') || null,
     author: pickStr(r, 'author.name', 'author', 'author_name', 'user_name') || null,
     authorId: pickNumOrNull(r, 'author.id', 'author_id', 'fk_user'),

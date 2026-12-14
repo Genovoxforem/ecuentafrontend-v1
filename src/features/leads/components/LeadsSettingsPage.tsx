@@ -75,7 +75,7 @@ function GeneralTab({ ws }: { ws: LeadsWorkspace }) {
   return (
     <QueryBox loading={q.isLoading} error={q.error} onRetry={() => void q.refetch()} what="the settings">
       <Panel title="Scheduling and lifecycle" className="max-w-3xl">
-        <p className="mb-2.5 text-[12.5px] text-text-muted">Applies to every user of this company.</p>
+        <p className="mb-2.5 text-base text-text-muted">Applies to every user of this company.</p>
         <div className="grid gap-3 sm:grid-cols-3">
           {fields.map((f) => (
             <label key={f.k} className="flex flex-col gap-1 text-sm text-text">
@@ -143,7 +143,7 @@ function DictTab({ ws, meta }: { ws: LeadsWorkspace; meta: DictMeta }) {
                       </td>
                     )}
                     <td className={TD}>
-                      <b>{r.label}</b> {r.kind && <span className="text-[11px] text-text-muted">({r.kind})</span>}
+                      <b>{r.label}</b> {r.kind && <span className="text-sm text-text-muted">({r.kind})</span>}
                     </td>
                     <td className={`${TD} text-text-muted normal-case`}>{r.code || '-'}</td>
                     {meta.kind === 'stage' && <td className={TDR}>{r.probability || 0}%</td>}

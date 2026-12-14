@@ -119,7 +119,7 @@ export const ALL_APPS: AppSection[] = [
     title: 'Services',
     icon: Wrench,
     tiles: [
-      { label: 'Services area', to: ROUTES.productArea },
+      { label: 'Services area', to: ROUTES.serviceArea },
       { label: 'New service', to: ROUTES.serviceCreate },
       { label: 'Service List', to: ROUTES.serviceList },
       { label: 'Service Statistics', to: ROUTES.serviceStats },
@@ -488,7 +488,7 @@ export const ALL_APPS: AppSection[] = [
     title: 'Subscriptions',
     icon: CreditCard,
     tiles: [
-      { label: 'New subscription', to: ROUTES.memberList },
+      { label: 'New subscription', to: ROUTES.memberListNewSubscription },
       { label: 'List', to: ROUTES.memberSubscriptions },
       { label: 'Statistics', to: ROUTES.memberStatistics },
     ],
@@ -496,13 +496,13 @@ export const ALL_APPS: AppSection[] = [
   {
     title: 'Tags/Categories',
     icon: Tag,
-    tiles: [{ label: 'New tag/category' }],
+    tiles: [{ label: 'New tag/category', to: `${ROUTES.memberTags}?action=create` }],
   },
   {
     title: 'Members Type',
     icon: Users,
     tiles: [
-      { label: 'New', to: ROUTES.memberTypes },
+      { label: 'New', to: `${ROUTES.memberTypes}?new=1` },
       { label: 'List', to: ROUTES.memberTypes },
     ],
   },

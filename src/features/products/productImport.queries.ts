@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
 import { fapi } from '../../api/axios'
-import { legacyJsonBody } from '../../shared/legacyHtmlFetch'
 
 // The classic Product Import Wizard (product/product_import_wizard.php) runs on
 // one JSON AJAX file, product/ajax/product_import_wizard.php (session cookie,
@@ -17,9 +16,11 @@ import { legacyJsonBody } from '../../shared/legacyHtmlFetch'
 //
 // 12 Nov 2026: the five READS (init, list_imports, get_product_count and the two CSV downloads) are on the key-authenticated imports/fapi/product_wizard.php
 // (?action=init | archives | count | sample | export). Checked live against the classic answers: the same 1 warehouse, 86 + 142 units and 9 VAT codes, the same
-// archived file, 111 products, and a sample CSV of 977 bytes on both. parse_file and commit (the writes) have no fapi yet ("the legacy commit stays at
-// product/ajax/product_import_wizard.php" says the API document), so they still use the session cookie (BUG-95).
-const AJAX = '/product/ajax/product_import_wizard.php'
+// archived file, 111 products, and a sample CSV of 977 bytes on both.
+// 4 Dec 2026: parse_file and commit (the writes) are on the key-authenticated product/fapi/product_import_wizard.php (API #522), the classic action
+// names ported 1:1 (commit in one transaction, rollback on any row error; with zra_sync on, 503 and nothing written when ZRA is not reachable).
+// The backend compared commit with the classic one on its whtest clone; no import was run on newecuenta.
+const WRITE = '/product/fapi/product_import_wizard.php'
 const WIZARD = '/imports/fapi/product_wizard.php'
 
 // One staged row, keyed by the AJAX file's own field names (normalize_by_map).
@@ -68,12 +69,13 @@ export class ImportRefusedError extends Error {
   }
 }
 
-async function postAction<T>(body: FormData): Promise<T & { success: boolean; error?: string; details?: string[] }> {
-  const res = await fetch(AJAX, { method: 'POST', credentials: 'same-origin', body })
-  const text = await res.text()
-  const json = legacyJsonBody<T & { success: boolean; error?: string; details?: string[] }>(text, 'The import wizard')
-  if (!json.success) throw new ImportRefusedError(json.error || 'The import wizard refused this request.', json.details ?? [])
-  return json
+// A refusal (422, 503 ...) keeps its message and every row problem the backend lists in errors.
+async function postAction<T>(body: FormData): Promise<T> {
+  const res = await fapi.post<{ success?: boolean; data?: T; message?: string | null; errors?: Record<string, unknown> | unknown[] }>(WRITE, body, { validateStatus: () => true })
+  const env = res.data ?? {}
+  if (env.success && env.data !== undefined) return env.data
+  const details = env.errors && typeof env.errors === 'object' ? Object.values(env.errors).flat().map(String) : []
+  throw new ImportRefusedError(env.message || `The import wizard refused this request (${res.status}).`, details)
 }
 
 function form(action: string, fields: Record<string, string | Blob> = {}) {

@@ -104,24 +104,20 @@ function KpiCards() {
 }
 
 function PendingApprovalsCard() {
-  const { data, isLoading } = useBoxBreakPending()
+  const { data } = useBoxBreakPending()
   const approve = useApproveBoxBreak()
   const reject = useRejectBoxBreak()
   const [rejectingId, setRejectingId] = useState<number | null>(null)
 
   const pending = data?.pending ?? []
-  if (!isLoading && pending.length === 0) return null
+  // Nothing is drawn until there is something to approve: a loading card that then vanishes would move the page.
+  if (pending.length === 0) return null
 
   return (
     <Card className="!h-auto">
       <h3 className="flex items-center gap-2 text-base font-semibold text-text! mb-3">
         <AlertTriangle size={16} className="text-warning-fg" /> Pending Approval {data ? `(${data.count})` : ''}
       </h3>
-      {isLoading ? (
-        <p className="text-sm text-text-faint flex items-center gap-2">
-          <Loader2 size={14} className="animate-spin" /> Loading…
-        </p>
-      ) : (
         <div className="space-y-2">
           {pending.map((p) => (
             <div key={p.id} className="rounded-md border border-border p-3">
@@ -166,25 +162,21 @@ function PendingApprovalsCard() {
             </div>
           ))}
         </div>
-      )}
     </Card>
   )
 }
 
 function SuggestionsCard({ onApply }: { onApply: (s: { productId: number; warehouseId: number }) => void }) {
-  const { data, isLoading } = useBoxBreakSuggestions()
-  if (!isLoading && (data?.length ?? 0) === 0) return null
+  const { data } = useBoxBreakSuggestions()
+  if (!data?.length) return null
   return (
     <Card className="!h-auto">
       <h3 className="flex items-center gap-2 text-base font-semibold text-text! mb-3">
         <Lightbulb size={16} className="text-brand" /> Auto-Break Suggestions
       </h3>
       <p className="text-xs text-text-faint mb-2">Products below their minimum stock that have a multi-UOM config available to break.</p>
-      {isLoading ? (
-        <Loader2 size={16} className="animate-spin text-brand" />
-      ) : (
         <div className="space-y-2">
-          {(data ?? []).map((s) => (
+          {data.map((s) => (
             <div key={`${s.product_id}-${s.warehouse_id}`} className="flex items-center justify-between text-sm border-b border-border last:border-0 py-2">
               <span className="text-text!">
                 {s.product_ref} — {s.product_label} at {s.warehouse_ref}: {s.current_stock}/{s.min_stock} base units, suggest breaking {s.suggested_break} × {s.break_uom}
@@ -199,24 +191,20 @@ function SuggestionsCard({ onApply }: { onApply: (s: { productId: number; wareho
             </div>
           ))}
         </div>
-      )}
     </Card>
   )
 }
 
 function GrnPendingCard({ onApply }: { onApply: (s: { productId: number; warehouseId: number }) => void }) {
-  const { data, isLoading } = useBoxBreakGrnPending()
-  if (!isLoading && (data?.length ?? 0) === 0) return null
+  const { data } = useBoxBreakGrnPending()
+  if (!data?.length) return null
   return (
     <Card className="!h-auto">
       <h3 className="flex items-center gap-2 text-base font-semibold text-text! mb-3">
         <PackageSearch size={16} className="text-brand" /> Recent Goods Received — May Need Breaking
       </h3>
-      {isLoading ? (
-        <Loader2 size={16} className="animate-spin text-brand" />
-      ) : (
         <div className="space-y-2">
-          {(data ?? []).map((g) => (
+          {data.map((g) => (
             <div key={g.grn_id} className="flex items-center justify-between text-sm border-b border-border last:border-0 py-2">
               <span className="text-text!">
                 {g.grn_no} — {g.product_ref} ({g.product_name}): {g.qty_bags} bags × {g.qty_per_bag} at {g.warehouse_ref} on {g.date}
@@ -231,7 +219,6 @@ function GrnPendingCard({ onApply }: { onApply: (s: { productId: number; warehou
             </div>
           ))}
         </div>
-      )}
     </Card>
   )
 }
@@ -411,7 +398,7 @@ function PerformBreakForm({ prefill, onDone }: { prefill: { productId: number; w
               <option key={u.label} value={u.label} />
             ))}
           </datalist>
-          {form.uomFrom && smallerUoms.length === 0 && <p className="text-[11px] text-text-faint mt-1">No smaller UOM is configured — type the resulting unit's name freely.</p>}
+          {form.uomFrom && smallerUoms.length === 0 && <p className="text-sm text-text-faint mt-1">No smaller UOM is configured — type the resulting unit's name freely.</p>}
         </div>
         <div>
           <label className="block text-sm mb-1 text-danger">Units per Box*</label>
@@ -429,7 +416,7 @@ function PerformBreakForm({ prefill, onDone }: { prefill: { productId: number; w
           <label className="block text-sm mb-1 text-danger">How many boxes to break*</label>
           <input value={form.qtyBreak} onChange={(e) => setForm((f) => ({ ...f, qtyBreak: e.target.value }))} className={inputCls + ' w-full'} />
           {form.productId && form.warehouseId && form.uomFrom && (
-            <p className="text-[11px] text-text-faint mt-1">
+            <p className="text-sm text-text-faint mt-1">
               {stockLoading ? 'Checking stock…' : stock ? `Available: ${stock.display}` : ''}
             </p>
           )}
@@ -450,7 +437,7 @@ function PerformBreakForm({ prefill, onDone }: { prefill: { productId: number; w
               </option>
             ))}
           </datalist>
-          {(lots?.some((l) => l.urgent)) && <p className="text-[11px] text-warning-fg mt-1">FEFO: oldest lot expires within 30 days — consider using it first.</p>}
+          {(lots?.some((l) => l.urgent)) && <p className="text-sm text-warning-fg mt-1">FEFO: oldest lot expires within 30 days — consider using it first.</p>}
         </div>
       </div>
 
@@ -607,7 +594,7 @@ function HistoryTable() {
                   <tr key={r.id} className={`border-b border-border hover:bg-surface-hover ${r.reversed ? 'opacity-60' : ''}`}>
                     <td className="px-3 py-2 whitespace-nowrap">
                       <span className={`font-semibold ${r.reversed ? 'text-danger' : 'text-warning-fg'}`}>{r.ref}</span>
-                      {r.reversed && <span className="ml-1.5 inline-flex items-center rounded-full bg-danger-bg text-danger-fg px-1.5 py-0.5 text-[10px] font-medium">REVERSED</span>}
+                      {r.reversed && <span className="ml-1.5 inline-flex items-center rounded-full bg-danger-bg text-danger-fg px-1.5 py-0.5 text-xs font-medium">REVERSED</span>}
                     </td>
                     <td className="px-3 py-2 text-text-muted whitespace-nowrap">{r.date}</td>
                     <td className="px-3 py-2 text-text-muted">

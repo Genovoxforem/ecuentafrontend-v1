@@ -132,7 +132,7 @@ export function SalonAttendance() {
                     </td>
                     <td className={TD}>
                       {a.in}
-                      {a.scheduled && <div className="text-[11px] text-text-muted">shift {a.scheduled}</div>}
+                      {a.scheduled && <div className="text-sm text-text-muted">shift {a.scheduled}</div>}
                     </td>
                     <td className={TD}>{a.out || <span className="rounded-full bg-success-bg px-2 py-0.5 text-xs text-success-fg">on duty</span>}</td>
                     <td className={TD}>{a.late ? <span className="rounded-full bg-surface-hover px-2 py-0.5 text-xs">{dur(a.late)}</span> : <span className="text-text-muted">—</span>}</td>

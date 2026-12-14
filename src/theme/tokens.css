@@ -86,9 +86,21 @@
   --color-hero-from: #eef6ff;
   --color-hero-via: #f7fbff;
   --color-hero-heading: #0c1d45;
+
+  /* Table header: one colour set per theme (light here, .dark and blue-metal below). Every table header reads these through the rule at the
+     end of index.css, so a header is never white-on-white or grey-on-grey. */
+  --color-table-header-from: #2c6a97;
+  --color-table-header-to: #3a82b4;
+  --color-table-header-border: #2a6590;
+  --color-table-header-text: #ffffff;
 }
 
 .dark {
+  --color-table-header-from: #122a40;
+  --color-table-header-to: #1b4163;
+  --color-table-header-border: #24496a;
+  --color-table-header-text: #e6f0fb;
+
   --color-success-bg: #14532d66;
   --color-success-fg: #4ade80;
   --color-warning-bg: #78350f66;

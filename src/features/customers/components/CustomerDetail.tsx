@@ -76,7 +76,7 @@ function TabBar({ tabs, active, onSelect }: { tabs: { key: TabKey; label: string
             className={`flex items-center gap-1.5 shrink-0 px-4 py-3 text-sm font-medium border-b-2 -mb-px whitespace-nowrap transition-colors ${active === key ? 'border-brand text-brand' : 'border-transparent text-text-muted hover:text-text hover:border-border'}`}
           >
             <Icon size={14} className="shrink-0" /> {label}
-            {badge > 0 && <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-danger-bg text-danger-fg text-[10px] font-bold">{badge}</span>}
+            {badge > 0 && <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-danger-bg text-danger-fg text-xs font-bold">{badge}</span>}
           </button>
         ))}
       </div>

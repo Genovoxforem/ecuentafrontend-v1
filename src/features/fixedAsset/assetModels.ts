@@ -3,11 +3,12 @@ import { formatMoney } from '../../utils/format'
 // Row shapes of the Fixed Asset v2 answers, copied from live answers of newecuenta (11 Nov 2026: 4 assets, 5 types, 1 category, 2 groups, 1 insurer).
 
 export type Lifecycle = 'draft' | 'in_service' | 'disposed'
-export type DepMethod = 'linear' | 'declining' | 'units'
+// 'none' (No depreciation) came with the Dec 2026 server update (asset/js/asset-ui.js METHODS): an asset that keeps its full cost (land, work in progress).
+export type DepMethod = 'linear' | 'declining' | 'units' | 'none'
 export type AcqMode = 'purchase' | 'manual' | 'opening'
 
 export const LIFECYCLE_LABEL: Record<Lifecycle, string> = { draft: 'Draft', in_service: 'In service', disposed: 'Disposed' }
-export const METHOD_LABEL: Record<DepMethod, string> = { linear: 'Straight-line', declining: 'Declining balance', units: 'Units of production' }
+export const METHOD_LABEL: Record<DepMethod, string> = { linear: 'Straight-line', declining: 'Declining balance', units: 'Units of production', none: 'No depreciation' }
 export const MODE_LABEL: Record<AcqMode, string> = { purchase: 'Supplier invoice', manual: 'Manual purchase', opening: 'Opening balance' }
 
 export interface Option {
@@ -57,6 +58,8 @@ export interface AssetRow {
   serial_number: string
   location: string
   licence_plate: string
+  /** assets.php list item (Dec 2026): the depreciation method the asset follows. */
+  method?: DepMethod
 }
 
 export interface AssetList {
@@ -148,7 +151,7 @@ export interface AssetCard extends AssetRow {
   rights: { write: boolean; delete: boolean; acquire: boolean; post: boolean; reverse: boolean; dispose: boolean; insurance: boolean }
 }
 
-// ---- setup lists (asset/api/setup.php?entity=) ------------------------------------------------------------------------
+// ---- setup lists (asset/fapi/setup.php?entity=) ------------------------------------------------------------------------
 export type SetupEntity = 'types' | 'categories' | 'groups' | 'insurers'
 
 export interface SetupItem {
@@ -165,7 +168,7 @@ export interface SetupList {
   extra?: { categories?: Array<{ id: number; label: string; rate: number }> } | unknown[]
 }
 
-// ---- reports (asset/api/reports.php?action=) --------------------------------------------------------------------------
+// ---- reports (asset/fapi/reports.php?action=) --------------------------------------------------------------------------
 export interface RegisterReport {
   as_of: string
   rows: Array<{ id: number; ref: string; label: string; type: string; group: string; location: string | null; acquired: string; method: DepMethod; cost: number; accumulated: number; nbv: number }>

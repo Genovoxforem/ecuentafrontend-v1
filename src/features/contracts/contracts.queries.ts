@@ -17,6 +17,8 @@ export interface ContractRow {
   inProgress: number
   expired: number
   closed: number
+  // statut: 0 draft, 1 validated, 2 closed (the classic list's status tabs)
+  statusCode: number | null
 }
 
 export interface ContractsSummary {
@@ -68,6 +70,7 @@ function toContractRow(item: ContractListItem): ContractRow {
     // "late" services run past their end date; the legacy list counts them as expired too.
     expired: item.nb_expired + item.nb_late,
     closed: item.nb_closed,
+    statusCode: item.statut ?? null,
   }
 }
 

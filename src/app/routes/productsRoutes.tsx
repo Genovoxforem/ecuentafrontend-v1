@@ -80,6 +80,14 @@ export function productsRoutes() {
         }
       />
       <Route
+        path={ROUTES.serviceArea}
+        element={
+          <RouteBoundary>
+            <ProductAreaModule type={1} />
+          </RouteBoundary>
+        }
+      />
+      <Route
         path={ROUTES.productCreate}
         element={
           <RouteBoundary>

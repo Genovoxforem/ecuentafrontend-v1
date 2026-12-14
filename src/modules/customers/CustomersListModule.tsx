@@ -7,6 +7,8 @@ import { useAuth } from '../../features/auth/AuthContext'
 
 export function CustomersListModule() {
   const [countryFilter, setCountryFilter] = useState<'default' | 'other' | null>(null)
+  // the live page's status tab (see thirdPartySegments.ts): shown and kept here, never sent to the API, which answers 422 to search_status
+  const [segment, setSegment] = useState('')
   const { data: summary, isError, error } = useCustomersSummary(countryFilter ?? undefined)
   const { logout } = useAuth()
 
@@ -34,6 +36,8 @@ export function CustomersListModule() {
         statusMessage={statusMessage}
         countryFilter={countryFilter}
         onCountryFilterChange={(filter) => setCountryFilter((current) => current === filter ? null : filter)}
+        segment={segment}
+        onSegmentChange={setSegment}
       />
     </>
   )

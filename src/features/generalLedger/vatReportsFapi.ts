@@ -41,7 +41,9 @@ export function mapVatByMonth(d: FapiVatByMonth): VatReportByMonth {
   }
 }
 
-export const loadVatByMonth = async () => mapVatByMonth(await fapiGet<FapiVatByMonth>('/compta/tva/fapi/report_by_month.php'))
+// date_start / date_end (YYYY-MM-DD) narrow the period (checked live 14 Dec 2026: the answer changes); none = the API's own default period.
+export const loadVatByMonth = async (range?: { start: string; end: string } | null) =>
+  mapVatByMonth(await fapiGet<FapiVatByMonth>('/compta/tva/fapi/report_by_month.php', range ? { date_start: range.start, date_end: range.end } : undefined))
 
 // ---- By customer: report_by_customer.php -----------------------------------------------------------------------------------------
 

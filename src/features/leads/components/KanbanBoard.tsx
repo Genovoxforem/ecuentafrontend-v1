@@ -27,7 +27,7 @@ function Card({ c, mode }: { c: KanbanCard; mode: 'status' | 'stage' }) {
       style={edge ? { borderLeft: `3px solid ${edge}` } : undefined}
     >
       <div className="flex items-start justify-between gap-1.5">
-        <Link to={mode === 'stage' ? dealPath(c.id) : leadPath(c.id)} className="text-[13px] font-semibold text-brand hover:underline">
+        <Link to={mode === 'stage' ? dealPath(c.id) : leadPath(c.id)} className="text-base font-semibold text-brand hover:underline">
           {c.name || c.title}
         </Link>
         {c.score != null && <ScoreBadge score={c.score} />}
@@ -45,7 +45,7 @@ function Card({ c, mode }: { c: KanbanCard; mode: 'status' | 'stage' }) {
         <OwnerInitials name={c.owner} />
       </div>
       {c.date_contact && (
-        <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-text-muted">
+        <div className="mt-1 inline-flex items-center gap-1 text-sm text-text-muted">
           <Phone size={9} /> {fmtDate(c.date_contact)}
         </div>
       )}
@@ -88,7 +88,7 @@ export function KanbanBoard({ ws, mode }: { ws: LeadsWorkspace; mode: 'status' |
             >
               <div className="flex items-center justify-between px-1 pb-2" style={{ borderBottom: `2px solid ${col.color || '#94a3b8'}` }}>
                 <b className="text-xs text-text">{col.label}</b>
-                <span className="text-[11px] text-text-muted">{col.count}</span>
+                <span className="text-sm text-text-muted">{col.count}</span>
               </div>
               <div className="min-h-[60px] pt-2">
                 {(col.leads ?? col.deals ?? []).map((c) => (
@@ -96,7 +96,7 @@ export function KanbanBoard({ ws, mode }: { ws: LeadsWorkspace; mode: 'status' |
                 ))}
               </div>
               {!!col.sum && (
-                <div className="border-t border-dashed border-border px-1 pt-1 text-[11px] text-text-muted">
+                <div className="border-t border-dashed border-border px-1 pt-1 text-sm text-text-muted">
                   {money(col.sum)}
                   {col.weighted_sum != null && col.weighted_sum !== col.sum && <span title="Probability-weighted value"> · w {money(col.weighted_sum)}</span>}
                   {!!col.rotting_count && (

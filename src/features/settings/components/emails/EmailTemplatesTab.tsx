@@ -70,7 +70,7 @@ function TemplateForm({ page, editId, onDone }: { page: EmailTemplatesPage; edit
     if (!form.type) return setMissing('Type of template is required.')
     if (!form.isPrivate) return setMissing('Private is required.')
     if (!form.subject.trim()) return setMissing('Subject is required.')
-    if (form.attachFiles !== '0' && form.attachFiles !== '1') return setMissing('Attach File must be 0 or 1.')
+    if (form.attachFiles !== '' && form.attachFiles !== '0' && form.attachFiles !== '1') return setMissing('Attach File must be 0 or 1.')
     setMissing('')
     if (editId) {
       update.mutate({ ...form, rowId: editId }, { onSuccess: onDone })
@@ -204,13 +204,13 @@ function TemplateRowView({
     <>
       <tr className="border-b border-border last:border-0">
         <td className="py-2.5 px-4 text-brand whitespace-nowrap">{row.label}</td>
-        {columns.language && <td className="py-2.5 px-4 text-text-muted">{row.language || '—'}</td>}
+        {columns.language && <td className="py-2.5 px-4 text-text-muted">{row.language}</td>}
         <td className="py-2.5 px-4 text-text-muted">{row.type || '—'}</td>
-        {columns.owner && <td className="py-2.5 px-4 text-text-muted">{row.owner || '—'}</td>}
-        {columns.isPrivate && <td className="py-2.5 px-4 text-text-muted">{row.isPrivate || '—'}</td>}
+        {columns.owner && <td className="py-2.5 px-4 text-text-muted">{row.owner}</td>}
+        {columns.isPrivate && <td className="py-2.5 px-4 text-text-muted">{row.isPrivate}</td>}
         <td className="py-2.5 px-4 text-text-muted">{row.position || '—'}</td>
         <td className="py-2.5 px-4 text-text-muted break-words min-w-48">{row.subject}</td>
-        <td className="py-2.5 px-4 text-text-muted">{row.attachFiles || '—'}</td>
+        <td className="py-2.5 px-4 text-text-muted">{row.attachFiles}</td>
         <td className="py-2.5 px-4">
           <Toggle checked={row.active} busy={working} label={`${row.active ? 'Disable' : 'Enable'} ${row.label}`} onChange={(v) => toggle.mutate({ rowId: row.rowId, enable: v })} />
         </td>

@@ -1,5 +1,6 @@
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid, ResponsiveContainer } from 'recharts'
 import type { StatsChart } from '../projectStats.types'
+import { fontPx } from '../../../shared/fontScale'
 
 // Fixed categorical order (never reassigned by which series happens to be
 // present) — matches the dataviz skill's default validated palette, slots
@@ -35,7 +36,7 @@ export function StatsBarChart({ chart }: { chart: StatsChart }) {
           <div className="relative h-36 w-36 shrink-0 rounded-full" style={{ background: gradient }}>
             <div className={`absolute inset-5 grid place-content-center rounded-full bg-surface-alt text-center ${chart.type === 'pie' ? 'hidden' : ''}`}>
               <span className="text-lg font-bold text-text!">{total.toLocaleString()}</span>
-              <span className="text-[10px] text-text-faint">Total amount</span>
+              <span className="text-xs text-text-faint">Total amount</span>
             </div>
           </div>
           <div className="min-w-[180px] flex-1 space-y-2">
@@ -64,10 +65,10 @@ export function StatsBarChart({ chart }: { chart: StatsChart }) {
         <ResponsiveContainer width="100%" height={240}>
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border, #e5e7eb)" />
-            <XAxis dataKey="label" tick={{ fontSize: 11.55 }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11.55 }} axisLine={false} tickLine={false} width={40} />
+            <XAxis dataKey="label" tick={{ fontSize: fontPx('sm') }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fontSize: fontPx('sm') }} axisLine={false} tickLine={false} width={40} />
             <Tooltip />
-            {chart.datasets.length > 1 && <Legend wrapperStyle={{ fontSize: 12.6 }} />}
+            {chart.datasets.length > 1 && <Legend wrapperStyle={{ fontSize: fontPx('base') }} />}
             {chart.datasets.map((dataset, index) => (
               <Line
                 key={dataset.label}
@@ -92,10 +93,10 @@ export function StatsBarChart({ chart }: { chart: StatsChart }) {
       <ResponsiveContainer width="100%" height={220}>
         <BarChart data={data} barGap={2}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border, #e5e7eb)" />
-          <XAxis dataKey="label" tick={{ fontSize: 11.55 }} axisLine={false} tickLine={false} />
-          <YAxis tick={{ fontSize: 11.55 }} axisLine={false} tickLine={false} width={32} />
+          <XAxis dataKey="label" tick={{ fontSize: fontPx('sm') }} axisLine={false} tickLine={false} />
+          <YAxis tick={{ fontSize: fontPx('sm') }} axisLine={false} tickLine={false} width={32} />
           <Tooltip />
-          {chart.datasets.length > 1 && <Legend wrapperStyle={{ fontSize: 12.6 }} />}
+          {chart.datasets.length > 1 && <Legend wrapperStyle={{ fontSize: fontPx('base') }} />}
           {chart.datasets.map((ds, i) => (
             <Bar key={ds.label} dataKey={ds.label} fill={SERIES_COLORS[i % SERIES_COLORS.length]} radius={[3, 3, 0, 0]} maxBarSize={28} />
           ))}

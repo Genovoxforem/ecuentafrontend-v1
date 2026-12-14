@@ -10,11 +10,10 @@ import { ROUTES } from '../../../routes'
 import { downloadSemicolonCsv } from '../../../utils/csvDownload'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { fetchAssetsForExport, useAssetList, useAssetOptions, type AssetListQuery } from '../assetList.data'
-import { fmtDate, int, money } from '../assetModels'
-import { AssetKpi, Cur, KpiRow, LifecycleBadge, NoticeStrip, PageHeading, Segmented, EmptyState, AssetSubNav, ClassicViewLink } from './AssetUi'
+import { fmtDate, int, METHOD_LABEL, money } from '../assetModels'
+import { AssetKpi, Cur, KpiRow, LifecycleBadge, NoticeStrip, PageHeading, Segmented, EmptyState, AssetSubNav, PerPageSelect } from './AssetUi'
 import { assetViewPath, GHOST_BTN, PRIMARY_BTN, TD, TDR, TH, THR, useDebounced, useNotice, failureText } from '../assetUiHelpers'
 
-const PAGE_SIZE = 50
 const LIFECYCLES: Array<[string, string]> = [['', 'All'], ['draft', 'Draft'], ['in_service', 'In service'], ['disposed', 'Disposed']]
 
 function SortTh({ label, sortKey, sort, dir, onSort, right }: { label: string; sortKey: string; sort: string; dir: 'asc' | 'desc'; onSort: (key: string) => void; right?: boolean }) {
@@ -30,7 +29,7 @@ function SortTh({ label, sortKey, sort, dir, onSort, right }: { label: string; s
 }
 
 // Fixed assets (classic asset/assets.php, newecuenta): the totals tiles, the search, type, group and lifecycle filters, the sortable list, the
-// CSV and the New asset button, all on asset/api/assets.php (action=list, options). Search, filters, sort and paging are done by the server.
+// CSV and the New asset button, all on asset/fapi/assets.php (action=list, options). Search, filters, sort and paging are done by the server.
 export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; className?: string }> }) {
   const [search, setSearch] = useState('')
   const q = useDebounced(search)
@@ -40,10 +39,12 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
   const [page, setPage] = useState(1)
   const [sort, setSort] = useState('ref')
   const [dir, setDir] = useState<'asc' | 'desc'>('asc')
+  // list.js (newecuenta Dec 2026): 15 rows a page by default, 15 / 25 / 50 / 100.
+  const [perPage, setPerPage] = useState(15)
   const { notice, show } = useNotice()
   const options = useAssetOptions()
 
-  const query: AssetListQuery = { q, type, group, lifecycle, page, limit: PAGE_SIZE, sort, dir }
+  const query: AssetListQuery = { q, type, group, lifecycle, page, limit: perPage, sort, dir }
   const list = useAssetList(query)
   const data = list.data
   const filtered = !!(q || type || group || lifecycle)
@@ -86,7 +87,7 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
               </Link>
             )}
           </InBanner>
-          <PageHeading icon={icon} title="Fixed assets" action={<ClassicViewLink view="list" />}>
+          <PageHeading icon={icon} title="Fixed assets">
             Every asset with its cost, depreciation to date and net book value.
           </PageHeading>
           <AssetSubNav group="main" active="list" />
@@ -161,9 +162,18 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
                   }}
                 />
               </div>
+              <div className="flex items-center gap-2">
+              <PerPageSelect
+                value={perPage}
+                onChange={(n) => {
+                  setPerPage(n)
+                  setPage(1)
+                }}
+              />
               <button type="button" onClick={exportCsv} className={GHOST_BTN}>
                 <Download size={14} /> CSV
               </button>
+              </div>
             </div>
 
             {data.items.length === 0 ? (
@@ -208,7 +218,10 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
                           {a.label}
                           {(a.serial_number || a.licence_plate) && <div className="text-xs text-text-muted">{[a.serial_number, a.licence_plate].filter(Boolean).join(' · ')}</div>}
                         </td>
-                        <td className={TD}>{a.type || '—'}</td>
+                        <td className={TD}>
+                          {a.type || '—'}
+                          {a.method && <div className="text-xs text-text-muted">{METHOD_LABEL[a.method] ?? a.method}</div>}
+                        </td>
                         <td className={TD}>
                           {a.group || '—'}
                           {a.location && <div className="text-xs text-text-muted">{a.location}</div>}
@@ -223,6 +236,17 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
                       </tr>
                     ))}
                   </tbody>
+                  {/* list.js footer: the totals of the whole filtered set (the answer's totals), under Cost / Accum. dep. / NBV. */}
+                  <tfoot>
+                    <tr className="border-t border-border font-semibold">
+                      <th colSpan={6} className={`${THR} normal-case`}>
+                        Filtered totals ({int(t.count)} assets)
+                      </th>
+                      <td className={TDR}>{money(t.cost)}</td>
+                      <td className={TDR}>{money(t.accumulated)}</td>
+                      <td className={TDR}>{money(t.nbv)}</td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}

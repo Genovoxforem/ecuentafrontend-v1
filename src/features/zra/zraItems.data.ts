@@ -1,18 +1,21 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { NOT_SIGNED_IN_MESSAGE, parseLegacyJson } from '../../shared/legacyHtmlFetch'
-import { classicFetch } from './debitNotes.data'
+import { fapi } from '../../api/axios'
+import { fapiGet } from '../../api/fapiEnvelope'
+import { fileName } from './debitNotes.data'
+import { saveBlob } from '../../utils/download'
 
-// ZRA Item Details (custom/zra/selectItems.php) and RRP Item Details (custom/zra/selectrrpItems.php). Since 30 Nov 2026 both classic pages are shells (window.ACWS, acws-list.js,
-// custom/zra/js/select-items.js and selectrrp-items.js): the page no longer embeds the gateway answer as `var jsonData`, so reading its HTML found nothing and the app showed "No items
-// found" while the server page listed 1,881 items and 717 RRP items. The rows come from the page's own data call, <page>?format=rows&page&per&q&sort&dir (classic session; checked live on
-// newecuenta, 30 Nov 2026: GET works, about 1.5 s because every call asks the ZRA gateway). It answers { ok, page, per, pages, total, filtered, rows, totals: { count }, zra: { code, msg } }
-// with plain values (no HTML): items { name, code, cls, type, origin, pkg, qtyunit, batch, price, safety, vat, ipl, tl, excise }, RRP { tpin, manufacturer, code, cls, name, origin, pkg,
-// qtyunit, rrp }. sort: name, code, price (items) and manufacturer, code, name, rrp (RRP). format=csv and format=pdf give every row. Items `q`: see the note in the md (the answer's
-// `filtered` stays the total for a name search, and a code-like q is the gateway's item-code lookup).
+// ZRA Item Details and RRP Item Details on custom/zra/fapi/items.php (API #540, 5 Dec 2026), which replaces the classic custom/zra/selectItems.php and
+// selectrrpItems.php (session). One file, type=items|rrp, format=rows|csv|pdf, q, sort, dir, page, per (1-200). Like the classic pages it asks the ZRA
+// gateway on every call (about 1.5 s); when the gateway cannot be reached it answers 503 and nothing is sent or written. The rows keep the classic keys
+// with plain values (numbers as numbers, null for empty): items { name, code, cls, type, origin, pkg, qtyunit, batch, price, safety, vat, ipl, tl, excise },
+// RRP { tpin, manufacturer, code, cls, name, origin, pkg, qtyunit, rrp }. Sort: name, code, price (items) / manufacturer, code, name, rrp (RRP).
+// q now always filters (item code or name, and class code; RRP also the manufacturer): filtered is the number of matches, total every item ZRA returned
+// (BUG-152: the classic page ignored q, q=zzzzqqq listed all 1,898). Compared with the classic pages by the backend on newecuenta: the same 1,898 items
+// and 728 RRP items, page 1 equal, the CSV byte-identical. csv / pdf give every row. A ZRA result code other than 000 answers 200 with that code and no rows.
 
 export type ZraItemsKind = 'items' | 'rrp'
-const PATH: Record<ZraItemsKind, string> = { items: '/custom/zra/selectItems.php', rrp: '/custom/zra/selectrrpItems.php' }
 const LABEL: Record<ZraItemsKind, string> = { items: 'ZRA item details', rrp: 'ZRA RRP item details' }
+const ITEMS = '/custom/zra/fapi/items.php'
 
 export const ZRA_ITEMS_PER_PAGE = [15, 25, 50, 100]
 
@@ -37,8 +40,6 @@ export interface ZraItemsPage {
 }
 
 interface RawList {
-  ok?: boolean
-  error?: string
   page?: number
   pages?: number
   filtered?: number
@@ -48,19 +49,13 @@ interface RawList {
   zra?: { code?: string; msg?: string } | null
 }
 
-const params = (query: ZraItemsQuery, format: string) => new URLSearchParams({ format, page: String(query.page), per: String(query.per), q: query.q, sort: query.sort, dir: query.dir })
+// No sort = the order ZRA returns, which is the classic page's order (0011C013AA, 02300GS08407, ... checked live 11 Dec 2026). An unknown sort ("date")
+// is refused: "Invalid parameters — sort: One of name, code, price", so sort is sent only once a column is chosen.
+const listParams = (kind: ZraItemsKind, query: ZraItemsQuery, format: string) => ({ type: kind, format, q: query.q, ...(query.sort ? { sort: query.sort, dir: query.dir } : {}) })
 
-export async function fetchZraItems(kind: ZraItemsKind, query: ZraItemsQuery): Promise<ZraItemsPage> {
-  const res = await classicFetch(`${PATH[kind]}?${params(query, 'rows')}`, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } }, LABEL[kind][0].toUpperCase() + LABEL[kind].slice(1))
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  let data: RawList
-  try {
-    data = await parseLegacyJson<RawList>(res)
-  } catch (e) {
-    if (e instanceof Error && e.message === NOT_SIGNED_IN_MESSAGE) throw e
-    throw new Error('The list sent back something other than its data. Reload the page to try again.')
-  }
-  if (data.ok === false) throw new Error(data.error || 'The ZRA server could not be read.')
+export async function fetchZraItems(kind: ZraItemsKind, query: ZraItemsQuery, signal?: AbortSignal): Promise<ZraItemsPage> {
+  const data = await fapiGet<RawList>(ITEMS, { ...listParams(kind, query, 'rows'), page: query.page, per: query.per }, signal)
+  // the screen shows text: a number prints as it is, null as empty
   const rows = (data.rows ?? []).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v == null ? '' : String(v)])))
   const code = data.zra?.code ?? ''
   return {
@@ -69,30 +64,26 @@ export async function fetchZraItems(kind: ZraItemsKind, query: ZraItemsQuery): P
     pages: Math.max(1, data.pages ?? 1),
     filtered: data.filtered ?? rows.length,
     total: data.total ?? rows.length,
-    count: Number(data.totals?.count ?? data.total ?? rows.length),
+    count: Number(data.totals?.count ?? data.filtered ?? rows.length),
     // "000" is the gateway's success code; anything else is its own message
     gateway: code && code !== '000' ? { code, message: data.zra?.msg ?? '' } : null,
   }
 }
 
 export function useZraItems(kind: ZraItemsKind, query: ZraItemsQuery) {
-  return useQuery({ queryKey: ['zra', 'gatewayItems', kind, query], queryFn: () => fetchZraItems(kind, query), staleTime: 1000 * 30, placeholderData: keepPreviousData })
+  return useQuery({ queryKey: ['zra', 'gatewayItems', kind, query], queryFn: ({ signal }) => fetchZraItems(kind, query, signal), staleTime: 1000 * 30, placeholderData: keepPreviousData })
 }
 
-// PDF / CSV: the same call with format=pdf|csv and the same search and sort, no page or page size (every row).
+// PDF / CSV: the same call with format=pdf|csv and the same search and sort, no page or page size (every row). The CSV is byte-identical to the classic
+// one; the PDF is the classic PDF with nothing before %PDF- and named <Title>_YYYY-MM-DD.pdf.
 export async function downloadZraItems(kind: ZraItemsKind, format: 'pdf' | 'csv', query: ZraItemsQuery): Promise<void> {
-  const p = params(query, format)
-  p.delete('page')
-  p.delete('per')
-  const res = await classicFetch(`${PATH[kind]}?${p}`, { credentials: 'same-origin' }, LABEL[kind][0].toUpperCase() + LABEL[kind].slice(1))
-  if (!res.ok) throw new Error(`Export failed (HTTP ${res.status})`)
-  const name = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') ?? '')?.[1]?.replace(/[/:*?"<>|]+/g, '-') ?? `${kind === 'items' ? 'zra-items' : 'zra-rrp-items'}.${format}`
-  const blob = await res.blob()
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = name
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(link.href), 4000)
+  let res
+  try {
+    res = await fapi.get<Blob>(ITEMS, { params: listParams(kind, query, format), responseType: 'blob', timeout: 180000 })
+  } catch (e) {
+    const status = (e as { response?: { status?: number } }).response?.status
+    const what = LABEL[kind][0].toUpperCase() + LABEL[kind].slice(1)
+    throw new Error(status === 503 ? `${what} could not be exported: the ZRA server cannot be reached.` : `Export failed (HTTP ${status ?? '?'})`)
+  }
+  saveBlob(res.data, fileName(String(res.headers?.['content-disposition'] ?? ''), `${kind === 'items' ? 'zra-items' : 'zra-rrp-items'}.${format}`))
 }

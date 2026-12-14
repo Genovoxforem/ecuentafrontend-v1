@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Boxes, Loader2, UploadCloud } from 'lucide-react'
 import { ROUTES } from '../../../routes'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { JsonListPage } from '../../generalLedger/components/JsonListPage'
 import { loadUnuploadedMovements } from '../unuploadedStock.data'
@@ -50,46 +50,24 @@ export function UnuploadedStockList() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
+      {/* The upload button sits in the page banner, like the other ZRA upload pages. */}
+      <InBanner>
+        <button
+          type="button"
+          onClick={send}
+          disabled={upload.isPending}
+          className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
+        >
+          {upload.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
+          {upload.isPending ? 'Updating to ZRA…' : `Upload TO ZRA${selected.size ? ` (${selected.size})` : ''}`}
+        </button>
+      </InBanner>
       {result && <div className="whitespace-pre-line rounded-lg border border-success/40 bg-success-bg/50 px-4 py-3 text-sm text-success-fg">{result}</div>}
       {upload.isError && (
         <div className="whitespace-pre-line rounded-lg border border-danger/40 bg-danger-bg/50 px-4 py-3 text-sm text-danger">
           {upload.error instanceof Error ? upload.error.message : 'The upload failed.'}
         </div>
       )}
-      <Card className="!h-auto">
-        <form
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (invalidDateRange) return
-            setSelected(new Set())
-            setDates(dateDraft)
-          }}
-        >
-          <label className="text-sm font-medium text-text">
-            <span className="mb-1 block">From</span>
-            <input type="date" value={dateDraft.date_from} onChange={(e) => setDateDraft((current) => ({ ...current, date_from: e.target.value }))} className={inputCls} />
-          </label>
-          <label className="text-sm font-medium text-text">
-            <span className="mb-1 block">To</span>
-            <input type="date" value={dateDraft.date_to} onChange={(e) => setDateDraft((current) => ({ ...current, date_to: e.target.value }))} className={inputCls} />
-          </label>
-          <button type="submit" disabled={invalidDateRange} className="h-9 rounded-md bg-brand px-4 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">Apply dates</button>
-          <button
-            type="button"
-            onClick={() => {
-              const cleared = { date_from: '', date_to: '' }
-              setDateDraft(cleared)
-              setDates(cleared)
-              setSelected(new Set())
-            }}
-            className="h-9 rounded-md border border-border px-4 text-sm text-text hover:bg-surface-hover"
-          >
-            Clear dates
-          </button>
-        </form>
-        {invalidDateRange && <p className="mt-2 text-xs text-danger-fg">The start date is after the end date.</p>}
-      </Card>
       <JsonListPage
         icon={Boxes}
         title="Un-uploaded Stock Movements"
@@ -100,15 +78,40 @@ export function UnuploadedStockList() {
         emptyText="No un-uploaded stock movements."
         rowSelect={{ selected, onChange: setSelected }}
         toolbar={
-          <button
-            type="button"
-            onClick={send}
-            disabled={upload.isPending}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium bg-brand text-white hover:opacity-90 disabled:opacity-60"
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (invalidDateRange) return
+              setSelected(new Set())
+              setDates(dateDraft)
+            }}
           >
-            {upload.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-            {upload.isPending ? 'Updating to ZRA…' : `Upload TO ZRA${selected.size ? ` (${selected.size})` : ''}`}
-          </button>
+            <label className="text-xs font-medium text-text">
+              <span className="mb-0.5 block">From</span>
+              <input type="date" value={dateDraft.date_from} onChange={(e) => setDateDraft((current) => ({ ...current, date_from: e.target.value }))} className={inputCls} />
+            </label>
+            <label className="text-xs font-medium text-text">
+              <span className="mb-0.5 block">To</span>
+              <input type="date" value={dateDraft.date_to} onChange={(e) => setDateDraft((current) => ({ ...current, date_to: e.target.value }))} className={inputCls} />
+            </label>
+            <button type="submit" disabled={invalidDateRange} className="h-9 rounded-md bg-brand px-4 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">
+              Apply dates
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const cleared = { date_from: '', date_to: '' }
+                setDateDraft(cleared)
+                setDates(cleared)
+                setSelected(new Set())
+              }}
+              className="h-9 rounded-md border border-border px-4 text-sm text-text hover:bg-surface-hover"
+            >
+              Clear dates
+            </button>
+            {invalidDateRange && <p className="basis-full text-xs text-danger-fg">The start date is after the end date.</p>}
+          </form>
         }
         linkFor={(header, cell) => {
           const id = idOf(cell.href)

@@ -1,78 +1,116 @@
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Eye, LoaderCircle, AlertTriangle } from 'lucide-react'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { Th, TheadRow } from '../../../shared/components/table/SortableTh'
+import { ExternalLink, Eye, Search } from 'lucide-react'
+import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
 import { ROUTES } from '../../../routes'
-import { useCreditNoteList } from '../creditNoteList.queries'
+import { useReturnCreditNotes, type ReturnCreditRow } from '../returnOrders.data'
+import { shortDay } from '../inventoryList.data'
 
-const COLUMNS = ['Sl.No', 'Ref.Id', 'Order Status', 'Created Date', 'Action']
+const CONTROL = 'rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
+const money = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 
-// retunorder/card.php?id=&action=list ("Return List"). See
-// creditNoteList.queries.ts's header comment for the exact real SQL and
-// what's a faithfully-reproduced real quirk (Order Status is genuinely
-// hardcoded to "Refund" on this build) vs. a broken reference-page detail
-// deliberately not reproduced (its own "Sl.No" is a loop counter that
-// never increments, always printing "1" — not real data, so this uses an
-// actual row index instead).
+// The live ReturnOrders page, "Credit notes (returns)" (retunorder/card.php?action=list): Search (reference or
+// customer) with Apply / Reset, then Reference, Source invoice, Customer, Date, Amount (inc. tax), Status (always
+// "Refund" on the live page) and two buttons: the invoice card and the return details. Rows from retunorder/fapi/list.php.
+// The live "Return details" view (per-line move back to a warehouse) and the "New credit note" tab are not built here:
+// both buttons open the credit note's invoice page.
 export function CreditNoteOrderListPage() {
-  const { data: rows, isLoading, isError, error } = useCreditNoteList()
+  const [query, setQuery] = useState<DataTableQuery>({ page: 1, per: 25, q: '', sort: '', dir: 'asc' })
+  const [draft, setDraft] = useState('')
+  const [search, setSearch] = useState('')
+  const { data, isLoading, isFetching, error, refetch } = useReturnCreditNotes({ page: query.page, limit: query.per, q: search.trim() })
+
+  const columns = useMemo<DataColumn<ReturnCreditRow>[]>(
+    () => [
+      {
+        key: 'ref',
+        header: 'Reference',
+        cell: (r) => (
+          <Link to={ROUTES.invoiceDetail.replace(':id', String(r.id))} className="font-semibold text-brand hover:underline">
+            {r.ref}
+          </Link>
+        ),
+      },
+      { key: 'sourceRef', header: 'Source invoice', cell: (r) => r.sourceRef },
+      {
+        key: 'company',
+        header: 'Customer',
+        cell: (r) =>
+          r.socid ? (
+            <Link to={ROUTES.customerDetail.replace(':id', String(r.socid))} className="text-brand hover:underline">
+              {r.company}
+            </Link>
+          ) : (
+            r.company
+          ),
+      },
+      { key: 'date', header: 'Date', cell: (r) => shortDay(r.date) },
+      { key: 'totalTtc', header: 'Amount (inc. tax)', num: true, cell: (r) => money(r.totalTtc) },
+      { key: 'status', header: 'Status', fit: true, cell: () => <span className="rounded bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-600">Refund</span> },
+      {
+        key: 'actions',
+        header: '',
+        fit: true,
+        cell: (r) => (
+          <span className="flex gap-1">
+            <Link to={ROUTES.invoiceDetail.replace(':id', String(r.id))} title="Open the invoice card" className="rounded-md border border-border p-1.5 text-brand hover:bg-surface-hover">
+              <ExternalLink size={14} />
+            </Link>
+            <Link to={ROUTES.invoiceDetail.replace(':id', String(r.id))} title="Return details" className="rounded-md border border-border p-1.5 text-brand hover:bg-surface-hover">
+              <Eye size={14} />
+            </Link>
+          </span>
+        ),
+      },
+    ],
+    [],
+  )
 
   return (
-    <div className="space-y-4">
-
-      {isError && (
-        <Card className="!bg-danger-bg border-danger/40 flex items-start gap-3">
-          <AlertTriangle size={18} className="text-danger-fg shrink-0 mt-0.5" />
-          <p className="text-sm text-danger-fg">{error instanceof Error ? error.message : 'Failed to load the return list.'}</p>
-        </Card>
-      )}
-
-      <Card className="!p-0 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="sticky top-0 z-10">
-            <TheadRow>
-              {COLUMNS.map((c) => (
-                <Th key={c}>{c}</Th>
-              ))}
-            </TheadRow>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr>
-                <td colSpan={COLUMNS.length} className="px-4 py-6 text-center text-text-faint">
-                  <LoaderCircle size={16} className="inline animate-spin mr-2" /> Loading return list…
-                </td>
-              </tr>
-            ) : !rows || rows.length === 0 ? (
-              <tr>
-                <td colSpan={COLUMNS.length} className="px-4 py-4 text-text-faint italic">
-                  No Data Available In Table
-                </td>
-              </tr>
-            ) : (
-              rows.map((r, i) => (
-                <tr key={r.invoiceId} className="border-b border-border last:border-0">
-                  <td className="px-4 py-3 text-text-muted">{i + 1}</td>
-                  <td className="px-4 py-3">
-                    <Link to={ROUTES.invoiceDetail.replace(':id', String(r.invoiceId))} className="text-brand hover:underline">
-                      {r.ref}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-success-bg text-success-fg">Refund</span>
-                  </td>
-                  <td className="px-4 py-3 text-text-muted whitespace-nowrap">{r.createdDate}</td>
-                  <td className="px-4 py-3">
-                    <Link to={ROUTES.invoiceDetail.replace(':id', String(r.invoiceId))} title="View" className="p-1.5 rounded-md text-text-faint hover:bg-surface-hover hover:text-text inline-flex">
-                      <Eye size={14} />
-                    </Link>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </Card>
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <h2 className="text-base font-semibold text-text!">Credit notes (returns)</h2>
+      <form
+        role="search"
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          setSearch(draft)
+          setQuery((q) => ({ ...q, page: 1 }))
+        }}
+      >
+        <label className="flex w-80 flex-col gap-1 text-xs text-text-muted">
+          Search
+          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Reference or customer…" className={CONTROL} />
+        </label>
+        <button type="submit" className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
+          <Search size={14} /> Apply
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setDraft('')
+            setSearch('')
+            setQuery((q) => ({ ...q, page: 1 }))
+          }}
+          className="rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-hover"
+        >
+          Reset
+        </button>
+      </form>
+      <DataTable
+        mode="server"
+        columns={columns}
+        rows={isLoading ? undefined : data?.rows}
+        loading={isLoading}
+        fetching={isFetching}
+        error={error}
+        onRetry={() => void refetch()}
+        query={query}
+        onQueryChange={setQuery}
+        pageInfo={data ? { page: data.page, pages: data.pages, filtered: data.total } : undefined}
+        perPageOptions={[10, 25, 50, 100]}
+        emptyTitle="No credit notes yet."
+      />
     </div>
   )
 }

@@ -23,6 +23,15 @@ export function useSalesInvoice(facid: string | undefined) {
   })
 }
 
+// The classic card's pencils (Payment Terms, Payment Type). compta/facture/fapi/update.php takes them on draft invoices only.
+export function useEditSalesInvoiceField(facid: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { cond_reglement_id: number } | { mode_reglement_id: number }) => fapiPost(`${FAPI}/update.php`, input, { id: facid }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['salesInvoice', facid] }),
+  })
+}
+
 export interface SalesLineInput {
   productId: string
   desc: string
@@ -175,8 +184,11 @@ export interface SalesDraftFormOptions {
 const settingsQuery = {
   queryKey: ['invoices', 'formSettings'],
   queryFn: async (): Promise<{ settings: InvoiceFormSettings; warehouses: SalesWarehouseOption[] }> => {
-    const settings = await fetchInvoiceFormSettings()
-    const res = await fapi.get<{ success: boolean; data?: { items?: Array<{ id: number; ref?: string; label?: string }> } }>('/product/stock/fapi/warehouses.php', { params: { limit: 500 } })
+    // The warehouse list does not depend on the settings (only the "selected" flag does), so both are asked together.
+    const [settings, res] = await Promise.all([
+      fetchInvoiceFormSettings(),
+      fapi.get<{ success: boolean; data?: { items?: Array<{ id: number; ref?: string; label?: string }> } }>('/product/stock/fapi/warehouses.php', { params: { limit: 500 } }),
+    ])
     const warehouses = (res.data?.data?.items ?? []).map((w) => ({ value: String(w.id), label: w.ref ?? w.label ?? '', selected: w.id === settings.default_warehouse_id }))
     return { settings, warehouses }
   },

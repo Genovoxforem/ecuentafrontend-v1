@@ -18,8 +18,11 @@ import {
 } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { ActionGroupCard, Card } from '../../../shared/components/dashboard/DashboardKit'
-import { HrmAreaBoxes } from './HrmAreaBoxes'
 
+// hrm/index.php on newecuenta (12 Dec 2026): two tabs. HRM Area holds the four tile groups only (the leave / expense / candidature boxes the
+// page had on 3 Dec are gone, so the app no longer draws them: HrmAreaBoxes.tsx is kept, unused, in case they come back); the tiles carry the classic labels and open the React page of the classic link.
+// Expense Accounting opens admin/dict.php?id=17 (expense report types) on live; the app's dictionary page cannot open one dictionary, so it
+// stays without a link. Reports holds the five report names below.
 const REPORTS = ['List of expense reports', 'Expenses by Category', 'Expenses by Employee', 'Refund History', "Event's History"]
 
 export function HrmArea() {
@@ -49,7 +52,6 @@ export function HrmArea() {
 
       {tab === 'area' ? (
         <>
-        <HrmAreaBoxes />
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <ActionGroupCard
             icon={Users}
@@ -60,7 +62,7 @@ export function HrmArea() {
               { icon: List, label: 'User List', path: ROUTES.usersDashboard },
               { icon: UsersRound, label: 'New Group', path: ROUTES.userGroupCreate },
               { icon: Users, label: 'Group List', path: ROUTES.userGroupList },
-              { icon: ClipboardList, label: 'Activities List', path: ROUTES.activitiesDetail },
+              { icon: ClipboardList, label: 'Activitieslist', path: ROUTES.activitiesDetail },
             ]}
           />
           <ActionGroupCard
@@ -70,8 +72,8 @@ export function HrmArea() {
             actions={[
               { icon: CalendarPlus, label: 'Leave request', path: ROUTES.leaveRequest },
               { icon: CalendarDays, label: 'List Leave', path: ROUTES.leaveList },
-              { icon: Receipt, label: 'New Expense reports' },
-              { icon: Receipt, label: 'List Expense reports', path: ROUTES.expenseReportsList },
+              { icon: Receipt, label: 'New Expenses reports', path: ROUTES.expensesCreate },
+              { icon: Receipt, label: 'List Expenses reports', path: ROUTES.expenseReportsList },
               { icon: FileText, label: 'Monthly statement', path: ROUTES.hrmMonthlyStatement },
             ]}
           />
@@ -80,10 +82,10 @@ export function HrmArea() {
             title="Agenda"
             columns={3}
             actions={[
-              { icon: CalendarClock, label: 'Events' },
-              { icon: CalendarDays, label: 'Events List' },
-              { icon: Calendar, label: 'Calendar' },
-              { icon: ChartColumn, label: 'Reporting' },
+              { icon: CalendarClock, label: 'Events', path: ROUTES.agenda },
+              { icon: CalendarDays, label: 'Events List', path: `${ROUTES.agenda}?view=list` },
+              { icon: Calendar, label: 'Calendar', path: `${ROUTES.agenda}?view=calendar` },
+              { icon: ChartColumn, label: 'Reporting', path: ROUTES.agendaReporting },
             ]}
           />
           <ActionGroupCard
@@ -91,7 +93,7 @@ export function HrmArea() {
             title="Settings"
             columns={3}
             actions={[
-              { icon: Tags, label: 'Users tags/categories', path: ROUTES.userTags },
+              { icon: Tags, label: 'Users tags /categories', path: ROUTES.userTags },
               { icon: CircleDollarSign, label: 'Expense Accounting' },
             ]}
           />

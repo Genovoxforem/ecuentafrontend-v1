@@ -339,7 +339,7 @@ function EventsTab({ id }: { id: string | undefined }) {
           <span className="font-semibold text-text!">{r.label}:</span>
           {r.url !== undefined ? (
             <span className="flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-brand text-white text-[9px] font-bold grid place-items-center">{initials(r.value)}</span>
+              <span className="w-4 h-4 rounded-full bg-brand text-white text-xs font-bold grid place-items-center">{initials(r.value)}</span>
               {userDetailPath(r.url) ? (
                 <Link to={userDetailPath(r.url) as string} className="text-brand hover:underline font-medium">
                   {r.value}

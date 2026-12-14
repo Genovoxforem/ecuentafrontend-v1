@@ -102,7 +102,7 @@ export function ExportAssistant() {
               return (
                 <div key={d.code} className="grid grid-cols-[1fr_2fr_3rem] px-4 py-2.5 border-b border-border last:border-0 items-center">
                   <span className="text-sm text-text!">{d.module}</span>
-                  <span className="flex items-center gap-2 text-sm capitalize text-text!">
+                  <span className="flex items-center gap-2 text-sm text-text!">
                     {Icon ? <Icon size={14} className="shrink-0" /> : <span className="w-3.5 shrink-0" />}
                     {d.label}
                   </span>

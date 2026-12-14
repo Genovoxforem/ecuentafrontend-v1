@@ -5,11 +5,13 @@ import type { ReportTable } from '../../shared/legacyReportTableParser'
 // Reports Center > Payments Received > "Refund History" (classic compta/resultat/refundhistory.php) and "Credit Note List" (creditnote_details.php), read from
 // the key-authenticated JSON instead of the classic pages.
 //
+// Refund History reads its own endpoint since 10 Dec 2026 (API #551, compta/resultat/fapi/refundhistory.php): the rows, the totals and the period come from it.
+// With no date_from/date_to it answers the current fiscal year. Credit Note List has no endpoint of its own and is still built from the payments, as follows.
+//
 // Read on newecuenta on 18 Nov 2026 with the classic pages for the whole period (newdatepicker=01/01/2020-12/31/2026): both print the same 4 rows, one per
 // REFUND PAYMENT of a credit note (the credit notes CR-V-26-0002..0005, 30 Oct 2026, 1.00 each, paid in Cash). The 5th credit note of the instance (validated,
 // not refunded) is in neither list. compta/paiement/fapi/list.php answers exactly those 4 payments as the payments with a NEGATIVE amount (invoices[] holds the
 // credit note: ref, total_ttc, amount_paid), so:
-//   Refund History   = No | Invoice (credit note ref) | Transaction (payment ref) | Customer Name | Mode | Date | Amount | Status
 //   Credit Note List = No | Ref (the invoice the credit note corrects) | Customer | Credit Note | Invoice Date | Credit Note Date | Total Amount | Refund Amount | Balance Amount
 // The credit note's own date and the corrected invoice come from compta/facture/fapi/credit_notes.php (date, corrects_invoice.ref); the invoice date from
 // compta/facture/fapi/list.php (invoice_date).
@@ -94,10 +96,15 @@ export function refundPayments(items: FapiPayment[]): RefundPayment[] {
     })
 }
 
-export function refundHistoryTable(rows: RefundPayment[]): ReportTable {
+export interface RefundHistoryAnswer {
+  period?: { from?: string | null; to?: string | null } | null
+  items: Array<{ no: number; invoice_ref: string; payment_ref: string; customer: string; mode: string; date: string; amount: number; status_label: string }>
+}
+
+export function refundHistoryTable(items: RefundHistoryAnswer['items']): ReportTable {
   return {
     headers: ['No', 'Invoice', 'Transaction', 'Customer Name', 'Mode', 'Date', 'Amount', 'Status'],
-    rows: rows.map((r, i) => [String(i + 1), r.creditNoteRef, r.paymentRef, r.customer, r.mode, r.date, r.amount.toFixed(2), r.paid ? 'paid' : '']),
+    rows: items.map((r) => [String(r.no), r.invoice_ref, r.payment_ref, r.customer, r.mode, r.date, Number(r.amount).toFixed(2), r.status_label]),
   }
 }
 
@@ -122,10 +129,14 @@ async function loadRefunds(from: string, to: string): Promise<RefundPayment[]> {
   return refundPayments(payments)
 }
 
-export function useRefundHistory(from: string, to: string) {
+// No range = the backend's default period (the current fiscal year).
+export function useRefundHistory(range: { start: string; end: string } | null) {
   return useQuery({
-    queryKey: ['reports', 'refundHistory', from, to],
-    queryFn: async () => refundHistoryTable(await loadRefunds(from, to)),
+    queryKey: ['reports', 'refundHistory', range?.start ?? '', range?.end ?? ''],
+    queryFn: async () => {
+      const d = await fapiGet<RefundHistoryAnswer>('/compta/resultat/fapi/refundhistory.php', range ? { date_from: range.start, date_to: range.end } : {})
+      return { period: { start: d.period?.from ?? range?.start ?? '', end: d.period?.to ?? range?.end ?? '' }, table: refundHistoryTable(d.items ?? []) }
+    },
     staleTime: 60_000,
     retry: false,
   })

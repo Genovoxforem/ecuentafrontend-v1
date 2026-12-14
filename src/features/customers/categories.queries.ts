@@ -4,8 +4,9 @@ import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 import { ROUTES } from '../../routes'
 
 // 0=product/service (Categorie::TYPE_PRODUCT), 1=vendor/supplier
-// (Categorie::TYPE_SUPPLIER), 2=customer, 4=contact.
-export type CategoryType = 0 | 1 | 2 | 4
+// (Categorie::TYPE_SUPPLIER), 2=customer, 4=contact, 7=user (Users tags/categories: categories/fapi/list.php?type=user
+// answers, checked on newecuenta 12 Dec 2026 with 0 tags, as the live page).
+export type CategoryType = 0 | 1 | 2 | 3 | 4 | 7
 
 export interface CategoryRow {
   id: number
@@ -15,13 +16,17 @@ export interface CategoryRow {
   color: string | null
   parentId: number
   itemCount: number
+  /** false shows the classic "Hidden" badge */
+  visible: boolean
+  /** "YYYY-MM-DD HH:mm:ss" as the server sends it */
+  created: string | null
 }
 
 // The classic tags/categories page (categories/index.php?type=product|customer|
 // contact|supplier) loads its tree from categories/api/index.php (session-cookie
 // auth, read-only: actions tree / search / products). The names below are that
 // page's own `type` values.
-const TYPE_NAME: Record<CategoryType, 'product' | 'supplier' | 'customer' | 'contact'> = { 0: 'product', 1: 'supplier', 2: 'customer', 4: 'contact' }
+const TYPE_NAME: Record<CategoryType, 'product' | 'supplier' | 'customer' | 'member' | 'contact' | 'user'> = { 0: 'product', 1: 'supplier', 2: 'customer', 3: 'member', 4: 'contact', 7: 'user' }
 
 // The four cards above the tree: how many tags, how many top-level ones, how
 // many records are tagged and how many tags were created this month.
@@ -41,6 +46,8 @@ interface FapiTag {
   color?: string
   parent_id: number
   count: number
+  visible?: boolean
+  date_creation?: string | null
   children?: FapiTag[]
 }
 
@@ -52,12 +59,19 @@ async function fetchTreeFapi(type: CategoryType) {
   const walk = (nodes: FapiTag[], path: string) => {
     for (const n of nodes) {
       const full = path ? `${path} >> ${n.label}` : n.label
-      items.push({ id: n.id, label: n.label, fullLabel: full, description: n.description || null, color: n.color || null, parentId: n.parent_id || 0, itemCount: n.count ?? 0 })
+      items.push({ id: n.id, label: n.label, fullLabel: full, description: n.description || null, color: n.color || null, parentId: n.parent_id || 0, itemCount: n.count ?? 0, visible: n.visible !== false, created: n.date_creation || null })
       walk(n.children ?? [], full)
     }
   }
   walk(d.tree ?? [], '')
-  const stats: CategoryStats = { total: items.length, roots: items.filter((c) => !c.parentId).length, linked: items.reduce((sum, c) => sum + c.itemCount, 0), createdThisMonth: 0 }
+  const now = new Date()
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  const stats: CategoryStats = {
+    total: items.length,
+    roots: items.filter((c) => !c.parentId).length,
+    linked: items.reduce((sum, c) => sum + c.itemCount, 0),
+    createdThisMonth: items.filter((c) => c.created?.startsWith(month)).length,
+  }
   return { items, total: items.length, stats }
 }
 
@@ -91,6 +105,7 @@ function routeFromUrlPath(urlPath: string | undefined): string | null {
   if (m[1] === 'vendors') return `${ROUTES.customerDetail.replace(':id', m[2])}?tab=vendor`
   if (m[1] === 'contacts') return ROUTES.contactDetail.replace(':id', m[2])
   if (m[1] === 'products') return ROUTES.productDetail.replace(':id', m[2])
+  if (m[1] === 'users') return ROUTES.userDetail.replace(':id', m[2])
   return null
 }
 
@@ -112,6 +127,19 @@ export function fetchCategoryItems(type: CategoryType, categoryId?: number): Pro
   return fetchItemsFapi(type, categoryId)
 }
 
+// One tag's members (every page of them) and whether this user may change them.
+export async function fetchCategoryDetail(type: CategoryType, id: number): Promise<{ objects: CategoryLinkedItem[]; canWrite: boolean }> {
+  type Detail = { objects?: { id: number; ref?: string; label?: string; url_path?: string }[]; pagination?: { pages: number }; can_write?: boolean }
+  const read = (page: number) => fapiGet<Detail>(`${FAPI}/list.php`, { type: TYPE_NAME[type], id, page, limit: 500 })
+  const first = await read(1)
+  const objects = [...(first.objects ?? [])]
+  for (let page = 2; page <= (first.pagination?.pages ?? 1); page++) objects.push(...((await read(page)).objects ?? []))
+  return { objects: objects.map((o) => ({ id: o.id, ref: o.ref ?? '', label: o.label ?? '', to: routeFromUrlPath(o.url_path) })), canWrite: first.can_write !== false }
+}
+
+/** A tag's own colour, else the classic page's blue. */
+export const colorOf = (c: { color: string | null }) => (c.color ? `#${c.color.replace(/^#/, '')}` : '#397db9')
+
 export interface CategoryCandidate {
   id: number
   ref: string
@@ -123,7 +151,7 @@ export interface CategoryCandidate {
 // the search, with the ones already filed under the tag flagged so they are not offered twice.
 export async function fetchCategoryCandidates(type: CategoryType, tagId: number, search: string): Promise<CategoryCandidate[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const d = await fapiGet<any>(`${FAPI}/list.php`, { type: TYPE_NAME[type], id: tagId, action: 'candidates', search: search || undefined, limit: 20 })
+  const d = await fapiGet<any>(`${FAPI}/list.php`, { type: TYPE_NAME[type], id: tagId, action: 'candidates', term: search || undefined, limit: 20 })
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const list: any[] = d.candidates ?? d.items ?? d.objects ?? []
   return list.map((o) => ({

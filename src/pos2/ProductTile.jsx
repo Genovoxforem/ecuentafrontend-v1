@@ -8,6 +8,7 @@ import useFavourites from "./favourites";
 // top-right ON the photo, name (a fixed two-line area) + price (sizes measured on the classic card: 168x238 for every card, 8px padding, 112px photo, name 13.5px/600, price 15px/700), then a round − (left) and a round green + (right).
 export default function ProductTile({ product, categoryLabel, inCartQty, onAdd, onRemove }) {
     const [imgFailed, setImgFailed] = useState(false);
+    const [imgLoaded, setImgLoaded] = useState(false);
     const [infoOpen, setInfoOpen] = useState(false);
     const isFav = useFavourites((s) => s.ids.has(product.id));
     const toggleFav = useFavourites((s) => s.toggle);
@@ -16,7 +17,11 @@ export default function ProductTile({ product, categoryLabel, inCartQty, onAdd, 
         <div className="relative flex flex-col rounded-2xl border border-slate-200 bg-white p-2 shadow-sm transition hover:shadow-md dark:border-slate-700/80 dark:bg-[#0f1b2d]">
             <div className="relative h-[112px] w-full overflow-hidden rounded-xl bg-white">
                 {product.image && !imgFailed ? (
-                    <img src={product.image} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain object-center" onError={() => setImgFailed(true)} />
+                    <>
+                        {/* the placeholder shows until the photo has arrived, so the tile never has a blank white block */}
+                        {!imgLoaded && <div className="grid h-full w-full place-items-center bg-slate-100 text-slate-400 dark:bg-slate-800"><ImageIcon size={32} strokeWidth={1.25} /></div>}
+                        <img src={product.image} alt="" loading="lazy" className={`absolute inset-0 h-full w-full object-contain object-center ${imgLoaded ? "" : "opacity-0"}`} onLoad={() => setImgLoaded(true)} onError={() => setImgFailed(true)} />
+                    </>
                 ) : (
                     <div className="grid h-full w-full place-items-center bg-slate-100 text-slate-400 dark:bg-slate-800"><ImageIcon size={32} strokeWidth={1.25} /></div>
                 )}

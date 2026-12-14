@@ -90,7 +90,7 @@ function OrderDetailPanel({ id, query, row }: { id: string; query: string; row: 
                     {l.is_supp && <> <Badge tone="info">Supplement</Badge></>}
                     {l.is_comp && <> <Badge tone="neutral">Composition</Badge></>}
                     {l.mods.length > 0 && <> <Badge tone="warning">{l.mods.length} mod</Badge></>}
-                    {l.cats.length > 0 && <div className="text-[11px] text-text-faint">{l.cats.join(', ')}</div>}
+                    {l.cats.length > 0 && <div className="text-sm text-text-faint">{l.cats.join(', ')}</div>}
                   </td>
                   <td className="px-2 py-1.5 text-center">{l.qty}</td>
                   <td className="px-2 py-1.5 text-right">{fmt(l.price)}</td>
@@ -197,7 +197,7 @@ function ResultTable({ kind, table, query }: { kind: TillKind; table: TillTable;
     <Card className="!h-auto !p-0 overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 border-b border-border p-3">
         {table.heading && <h4 className="font-semibold text-text!">{table.heading}</h4>}
-        <TableExportButtons title={table.heading || (kind === 'sales' ? 'Till Sales Report' : 'Till Sessions Report')} getExportData={() => ({ headers: table.headers, rows: table.rows.map((r) => r.cells) })} />
+        <div className="ml-auto"><TableExportButtons title={table.heading || (kind === 'sales' ? 'Till Sales Report' : 'Till Sessions Report')} getExportData={() => ({ headers: table.headers, rows: table.rows.map((r) => r.cells) })} /></div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">

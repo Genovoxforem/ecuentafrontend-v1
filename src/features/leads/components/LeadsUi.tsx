@@ -121,7 +121,7 @@ export function ScoreBadge({ score }: { score: number | null | undefined }) {
 export function OwnerInitials({ name }: { name: string | null | undefined }) {
   if (!name) return <span className="text-text-faint">-</span>
   return (
-    <span title={name} className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-surface-hover text-[10px] font-bold text-text">
+    <span title={name} className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-surface-hover text-xs font-bold text-text">
       {initials(name)}
     </span>
   )
@@ -292,35 +292,35 @@ export function ActivityItem({ a, ws, showOrigin }: { a: Activity; ws: LeadsWork
       <ActivityIcon a={a} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-2">
-          <b className={`text-[13px] text-text ${struck ? 'line-through decoration-text-faint' : ''}`}>{a.subject || a.type_label}</b>
-          {!a.audit && <span className="text-[11px] text-text-muted">{a.type_label || a.type}</span>}
+          <b className={`text-base text-text ${struck ? 'line-through decoration-text-faint' : ''}`}>{a.subject || a.type_label}</b>
+          {!a.audit && <span className="text-sm text-text-muted">{a.type_label || a.type}</span>}
           <StatusPill a={a} />
           {a.priority && a.priority !== 'normal' && !a.audit && <ColorBadge color={a.priority === 'low' ? '#64748b' : '#b45309'} label={a.priority} />}
           {a.reschedule_count > 0 && (
-            <button type="button" onClick={() => setHistory(true)} className="rounded border border-border px-1.5 text-[11px] text-text-muted hover:bg-surface-hover" title="Show the reschedule history">
+            <button type="button" onClick={() => setHistory(true)} className="rounded border border-border px-1.5 text-sm text-text-muted hover:bg-surface-hover" title="Show the reschedule history">
               Rescheduled {a.reschedule_count}x
             </button>
           )}
           {!!a.audit && (
-            <span className="text-[11px] text-text-muted">
+            <span className="text-sm text-text-muted">
               {fmtDt(a.date_activity)}
               {a.creator ? ` · ${a.creator}` : ''}
             </span>
           )}
         </div>
         {showOrigin && a.origin_id > 0 && (
-          <Link to={originPath(a.origin, a.origin_id)} className="text-[11.5px] text-text-muted hover:underline">
+          <Link to={originPath(a.origin, a.origin_id)} className="text-sm text-text-muted hover:underline">
             {`${a.origin_ref ?? ''} ${a.origin_name ?? ''}`}
             {a.origin_company ? ` · ${a.origin_company}` : ''}
           </Link>
         )}
-        {bits.length > 0 && <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-text-muted">{bits}</div>}
+        {bits.length > 0 && <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-sm text-text-muted">{bits}</div>}
         {!!a.audit && (a.old_value || a.new_value) && (
-          <div className="mt-0.5 text-[11.5px]">
+          <div className="mt-0.5 text-sm">
             <span className="text-text-muted">From</span> {a.old_value || '-'} <span className="text-text-muted">to</span> <b>{a.new_value || '-'}</b>
           </div>
         )}
-        {a.details && <div className="mt-1 whitespace-pre-wrap text-[12.5px] text-text">{a.details}</div>}
+        {a.details && <div className="mt-1 whitespace-pre-wrap text-base text-text">{a.details}</div>}
         {(result || a.outcome) && (
           <div className="mt-1 rounded-md bg-surface-hover px-2 py-1.5 text-xs text-text">
             <b>{result || 'Outcome'}</b>

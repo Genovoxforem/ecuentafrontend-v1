@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { X } from 'lucide-react'
 import { useAsycudaProductSearch, useAsycudaSaveImportProduct } from '../asycudaImport.queries'
-import type { LinkedProduct } from '../asycudaRowParser'
+import type { LinkedProduct } from '../asycudaImportMapper'
 import { ROUTES } from '../../../routes'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 

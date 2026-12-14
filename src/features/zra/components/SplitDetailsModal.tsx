@@ -1,15 +1,14 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
 import { useZraUpdateImport, type AsycudaImportRow } from '../asycudaImport.queries'
-import { parseRowFields } from '../asycudaRowParser'
 import { useProductSearch } from '../../products/products.queries'
 import { isBackendUnavailable } from '../../../shared/components/BackendUnavailable'
 
 // Real field values, parsed from the same <br>-joined HTML the main list
-// row now renders natively — see asycudaRowParser.ts's own comment for
+// row now renders natively — see asycudaImportMapper.ts's own comment for
 // where that shape comes from (zra-import_ajax.php's $data[] build).
 function parseSplitDetails(row: AsycudaImportRow) {
-  const f = parseRowFields(row)
+  const f = row.fields
   return {
     declRef: f.declRef,
     declNo: f.declNo,

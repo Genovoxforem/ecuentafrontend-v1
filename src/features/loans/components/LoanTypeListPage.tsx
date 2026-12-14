@@ -155,10 +155,7 @@ export function LoanTypeListPage() {
   )
 }
 
-// categories/card.php?action=create&type=23 — real, working create form now
-// (see useLoanTypeCreateForm/useCreateLoanType in loans.queries.ts), not the
-// old inert DisabledFormModal — sized wider (max-w-xl vs. that shared
-// component's max-w-md) to give Description room to breathe.
+// The Add Tag form on categories/fapi/card.php (type loans; see useLoanTypeCreateForm / useCreateLoanType in loans.queries.ts), sized wider (max-w-xl) to give Description room.
 function AddLoanTypeModal({ onClose }: { onClose: () => void }) {
   const { data: form, isLoading, isError, error } = useLoanTypeCreateForm()
   const createType = useCreateLoanType()

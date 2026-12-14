@@ -1,144 +1,151 @@
 import { useMemo, useState } from 'react'
-import { PieChart } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { BarChartCard } from '../../../shared/components/dashboard/SalesStatsPage'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
-import { formatMoney } from '../../../utils/format'
+import { inputClasses } from '../../../shared/components/forms/FormField'
+import { useCustomerOptions } from '../../customers/customerOptions'
 import { useInvoicesSummary } from '../invoices.queries'
+import type { InvoiceRow } from '../invoices.queries'
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const selectCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none appearance-none'
+const CURRENT_YEAR = new Date().getFullYear()
 
-function pctChange(current: number, previous: number) {
-  if (!previous) return 0
-  return Math.round(((current - previous) / previous) * 100)
+// compta/facture/stats/index.php has no JSON endpoint (compta/facture/fapi/stats.php is 404 on newecuenta, 10 Dec 2026), so the figures are
+// summed here from the sales invoice list. The rule was checked against the live page on 10 Dec 2026: standard invoices and credit notes
+// (types 0 and 2; 1 replacement and 5 situation are the same class's other types, none on newecuenta), drafts included, amounts net of tax
+// (total_ht) — 75 + 5 rows = "80" and "175,707.0629" for 2026, exactly as the live page shows.
+const STAT_TYPES = new Set([0, 1, 2, 5])
+
+// The live page prints amounts with up to four decimals ("175,707.0629", "2,196.3383").
+const fmt = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+
+// Its "%" cells are a bare number, green, "0" when there is no older year to compare with.
+function Diff({ value, previous }: { value: number; previous: number | undefined }) {
+  const pct = previous ? Math.round(((value - previous) / previous) * 100) : 0
+  return <td className={`py-2 pr-2 tabular-nums ${pct < 0 ? 'text-danger' : 'text-success-fg'}`}>{pct}</td>
 }
 
-// Real invoice list data (invoice_ajax_list.php — see invoices.queries.ts), grouped
-// client-side by year/month — this backend has no per-month stats
-// endpoint of its own (only totals), so the breakdown is derived here from
-// the same real invoice rows the list page already fetches.
 export function InvoiceStatisticsPage() {
   const { data } = useInvoicesSummary()
-  const [thirdParty, setThirdParty] = useState('')
-  const [year, setYear] = useState(String(new Date().getFullYear()))
+  const { data: customers } = useCustomerOptions()
+  // The live form applies its Third-party and Year choices on "More Details".
+  const [draft, setDraft] = useState({ socid: '', year: String(CURRENT_YEAR) })
+  const [applied, setApplied] = useState(draft)
 
-  const rows = useMemo(() => data?.rows ?? [], [data])
-  const thirdPartyOptions = useMemo(() => Array.from(new Set(rows.map((r) => r.thirdParty).filter(Boolean))).map((n) => ({ value: n, label: n })), [rows])
-  const filteredRows = useMemo(() => (thirdParty ? rows.filter((r) => r.thirdParty === thirdParty) : rows), [rows, thirdParty])
+  const rows = useMemo(
+    () => (data?.rows ?? []).filter((r: InvoiceRow) => STAT_TYPES.has(r.invoiceType) && (!applied.socid || String(r.socid) === applied.socid)),
+    [data, applied.socid],
+  )
 
-  const byYear = useMemo(() => {
-    const map = new Map<string, { count: number; amount: number }>()
-    for (const r of filteredRows) {
-      const y = r.invoiceDate?.slice(0, 4)
+  const years = useMemo(() => {
+    const map = new Map<number, { count: number; total: number }>()
+    for (const r of rows) {
+      const y = Number(r.invoiceDate.slice(0, 4))
       if (!y) continue
-      const cur = map.get(y) ?? { count: 0, amount: 0 }
+      const cur = map.get(y) ?? { count: 0, total: 0 }
       cur.count += 1
-      cur.amount += r.amountInclTax
+      cur.total += r.totalHt
       map.set(y, cur)
     }
-    return map
-  }, [filteredRows])
+    return [...map.entries()].map(([year, v]) => ({ year, ...v, average: v.count ? v.total / v.count : 0 })).sort((a, b) => b.year - a.year)
+  }, [rows])
 
-  const years = useMemo(() => Array.from(byYear.keys()).sort().reverse(), [byYear])
-  const current = byYear.get(year) ?? { count: 0, amount: 0 }
-  const previous = byYear.get(String(Number(year) - 1)) ?? { count: 0, amount: 0 }
-  const avgAmount = current.count ? current.amount / current.count : 0
-  const prevAvg = previous.count ? previous.amount / previous.count : 0
+  // The charts show the chosen year and the one before it, oldest first ("2025", "2026").
+  const series = useMemo(() => {
+    const y = Number(applied.year)
+    return [y - 1, y].map((year) => {
+      const count = Array<number>(12).fill(0)
+      const amount = Array<number>(12).fill(0)
+      for (const r of rows) {
+        if (Number(r.invoiceDate.slice(0, 4)) !== year) continue
+        const m = Number(r.invoiceDate.slice(5, 7)) - 1
+        count[m] += 1
+        amount[m] += r.totalHt
+      }
+      // the live chart's amounts are whole numbers (2026: 17, 2701, 172989)
+      return { label: String(year), count, amount: amount.map(Math.round) }
+    })
+  }, [rows, applied.year])
 
-  const byMonthCount = useMemo(() => {
-    const counts = Array(12).fill(0)
-    for (const r of filteredRows) {
-      if (r.invoiceDate?.slice(0, 4) === year) counts[new Date(r.invoiceDate).getMonth()] += 1
-    }
-    return counts
-  }, [filteredRows, year])
-
-  const byMonthAmount = useMemo(() => {
-    const amounts = Array(12).fill(0)
-    for (const r of filteredRows) {
-      if (r.invoiceDate?.slice(0, 4) === year) amounts[new Date(r.invoiceDate).getMonth()] += r.amountInclTax
-    }
-    return amounts
-  }, [filteredRows, year])
-
-  const maxCount = Math.max(1, ...byMonthCount)
-  const maxAmount = Math.max(1, ...byMonthAmount)
+  const yearOptions = [...new Set([CURRENT_YEAR, Number(draft.year), ...years.map((y) => y.year)])].sort((a, b) => b - a)
+  const customerOptions = useMemo(() => (customers ?? []).map((c) => ({ value: c.id, label: c.name })), [customers])
 
   return (
     <div className="space-y-4">
-      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-        <PieChart size={20} className="text-brand" /> Statistics
-      </h2>
-
-      <Card className="!h-auto">
-        <div className="flex flex-wrap items-end gap-4">
-          <div className="w-56">
-            <label className="block text-xs text-text-faint mb-1">Third-party</label>
-            <SearchableSelect value={thirdParty} onChange={setThirdParty} options={thirdPartyOptions} placeholder="All third parties" />
-          </div>
-          <div>
-            <label className="block text-xs text-text-faint mb-1">Year</label>
-            <select value={year} onChange={(e) => setYear(e.target.value)} className={selectCls}>
-              {(years.length ? years : [year]).map((y) => (
+      <Card className="!h-auto gap-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex w-72 flex-col gap-1">
+            <span className="text-sm text-text">Third-party</span>
+            <SearchableSelect value={draft.socid} onChange={(socid) => setDraft((d) => ({ ...d, socid }))} options={customerOptions} placeholder="Select…" />
+          </label>
+          <label className="flex w-72 flex-col gap-1">
+            <span className="text-sm text-text">Year</span>
+            <select value={draft.year} onChange={(e) => setDraft((d) => ({ ...d, year: e.target.value }))} className={inputClasses}>
+              {yearOptions.map((y) => (
                 <option key={y} value={y}>
                   {y}
                 </option>
               ))}
             </select>
-          </div>
+          </label>
+          <button type="button" onClick={() => setApplied(draft)} className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+            More Details
+          </button>
         </div>
 
-        <table className="w-full text-sm mt-4">
+        <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border">
-              <th className="font-medium py-2">Year</th>
-              <th className="font-medium py-2 text-right">No. Of Invoices</th>
-              <th className="font-medium py-2 text-right">%</th>
-              <th className="font-medium py-2 text-right">Total Amount</th>
-              <th className="font-medium py-2 text-right">%</th>
-              <th className="font-medium py-2 text-right">Average Amount</th>
-              <th className="font-medium py-2 text-right">%</th>
+            <tr className="text-left text-xs font-semibold text-text-faint capitalize border-b border-border">
+              <th className="font-medium py-2 pr-2">Year</th>
+              <th className="font-medium py-2 pr-2">No. of invoices</th>
+              <th className="font-medium py-2 pr-2">%</th>
+              <th className="font-medium py-2 pr-2">Total amount</th>
+              <th className="font-medium py-2 pr-2">%</th>
+              <th className="font-medium py-2 pr-2">Average amount</th>
+              <th className="font-medium py-2 pr-2">%</th>
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td className="py-2 text-brand font-medium">{year}</td>
-              <td className="py-2 text-right tabular-nums">{current.count}</td>
-              <td className="py-2 text-right tabular-nums text-success">{pctChange(current.count, previous.count)}</td>
-              <td className="py-2 text-right tabular-nums">{formatMoney(current.amount)}</td>
-              <td className="py-2 text-right tabular-nums text-success">{pctChange(current.amount, previous.amount)}</td>
-              <td className="py-2 text-right tabular-nums">{formatMoney(avgAmount)}</td>
-              <td className="py-2 text-right tabular-nums text-success">{pctChange(avgAmount, prevAvg)}</td>
-            </tr>
+            {!data && (
+              <tr>
+                <td colSpan={7} className="py-3 text-text-muted" role="status">
+                  Loading…
+                </td>
+              </tr>
+            )}
+            {years.map((y, i) => {
+              const prev = years[i + 1]
+              return (
+                <tr key={y.year} className="border-b border-border last:border-0">
+                  <td className="py-2 pr-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = { ...draft, year: String(y.year) }
+                        setDraft(next)
+                        setApplied(next)
+                      }}
+                      className="font-medium text-brand hover:underline"
+                    >
+                      {y.year}
+                    </button>
+                  </td>
+                  <td className="py-2 pr-2 tabular-nums">{y.count}</td>
+                  <Diff value={y.count} previous={prev?.count} />
+                  <td className="py-2 pr-2 tabular-nums">{fmt(y.total)}</td>
+                  <Diff value={y.total} previous={prev?.total} />
+                  <td className="py-2 pr-2 tabular-nums">{fmt(y.average)}</td>
+                  <Diff value={y.average} previous={prev?.average} />
+                </tr>
+              )
+            })}
           </tbody>
         </table>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
-          <div>
-            <h3 className="text-sm font-semibold text-brand mb-3">No. of invoices per month</h3>
-            <div className="flex items-end gap-2 h-40 border-l border-b border-border pl-2 pb-1">
-              {MONTHS.map((m, i) => (
-                <div key={m} className="flex-1 flex flex-col items-center justify-end h-full" title={`${m}: ${byMonthCount[i]}`}>
-                  <span className="text-[10px] text-text-muted mb-0.5">{byMonthCount[i] > 0 ? byMonthCount[i] : ''}</span>
-                  <div className="w-full bg-brand rounded-t-sm" style={{ height: byMonthCount[i] === 0 ? 0 : `${Math.max(4, (byMonthCount[i] / maxCount) * 100)}%` }} />
-                  <span className="text-[10px] text-text-faint mt-1">{m}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-brand mb-3">Amount of invoices by month (net of tax)</h3>
-            <div className="flex items-end gap-2 h-40 border-l border-b border-border pl-2 pb-1">
-              {MONTHS.map((m, i) => (
-                <div key={m} className="flex-1 flex flex-col items-center justify-end h-full" title={`${m}: ${formatMoney(byMonthAmount[i])}`}>
-                  <div className="w-full bg-violet-500 rounded-t-sm" style={{ height: byMonthAmount[i] === 0 ? 0 : `${Math.max(4, (byMonthAmount[i] / maxAmount) * 100)}%` }} />
-                  <span className="text-[10px] text-text-faint mt-1">{m}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
       </Card>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <BarChartCard title="No. of invoices per month" series={series.map((s) => ({ label: s.label, values: s.count }))} format={(v) => String(v)} />
+        <BarChartCard title="Amount of invoices by month (net of tax)" series={series.map((s) => ({ label: s.label, values: s.amount }))} format={(v) => v.toLocaleString('en-US')} />
+      </div>
     </div>
   )
 }

@@ -6,7 +6,7 @@ import { PURCHASE_SOURCE_OPTIONS, PURCHASE_TYPE_OPTIONS, purchaseTable, usePurch
 import { Badge, RangeBar, ReportError, ReportLoading } from './ReportWidgets'
 import { RadioPills } from './RadioPills'
 
-// "Purchase Invoices" of the Reports Center (classic compta/resultat/purchase_report.php): the period (it opens on today), the Type (All / Purchases /
+// "Purchase Invoices" of the Reports Center (classic compta/resultat/purchase_report.php; data from its fapi, purchaseInvoices.data.ts): the period (it opens on today), the Type (All / Purchases /
 // Returns) and the Source (All Sources / Manual / Automatic / Asycuda), the summary badges and the 18-column table with its totals row.
 export function PurchaseReportView() {
   const today = isoDate(new Date())

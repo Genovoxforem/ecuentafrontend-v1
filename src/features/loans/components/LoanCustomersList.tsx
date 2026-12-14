@@ -1,4 +1,4 @@
-import { Landmark, Users, CalendarPlus, Scale, Home, Globe } from 'lucide-react'
+import { Landmark } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { fmtZMW } from '../../../shared/components/dashboard/DashboardKit'
 import { ThirdPartyList, type ThirdPartyStatSpec } from '../../../shared/components/thirdParty/ThirdPartyList'
@@ -16,11 +16,11 @@ import type { CustomersSummary } from '../../customers/customers.queries'
 // duplicating it.
 export function LoanCustomersList({ summary }: { summary: CustomersSummary }) {
   const stats: ThirdPartyStatSpec[] = [
-    { label: 'Total Customers', value: summary.totalCustomers, caption: 'All customer records', icon: Users, color: 'blue' },
-    { label: 'Created This Month', value: summary.createdThisMonth ?? '—', caption: 'New Customers', icon: CalendarPlus, color: 'cyan' },
-    { label: 'Outstanding Balance', value: summary.outstandingBalance != null ? fmtZMW(summary.outstandingBalance) : '—', caption: 'Open sales balance', icon: Scale, color: 'indigo' },
-    { label: 'Default Customers', value: summary.defaultCountryCustomers ?? '—', caption: 'Default country Customers', icon: Home, color: 'green' },
-    { label: 'Other Country Customers', value: summary.otherCountryCustomers ?? '—', caption: 'Foreign Customers', icon: Globe, color: 'amber' },
+    { label: 'Total Customers', value: summary.totalCustomers, caption: 'All customer records' },
+    { label: 'Created This Month', value: summary.createdThisMonth ?? '—', caption: 'New Customers' },
+    { label: 'Outstanding Balance', value: summary.outstandingBalance != null ? fmtZMW(summary.outstandingBalance) : '—', caption: 'Open sales balance' },
+    { label: 'Default Customers', value: summary.defaultCountryCustomers ?? '—', caption: 'Default country Customers' },
+    { label: 'Other Country Customers', value: summary.otherCountryCustomers ?? '—', caption: 'Foreign Customers' },
   ]
 
   return <ThirdPartyList icon={Landmark} title="Loan Customer List" newPath={ROUTES.loanCustomerCreate} newLabel="New Loan Customer" stats={stats} rows={summary.customers} />

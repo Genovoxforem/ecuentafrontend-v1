@@ -7,10 +7,12 @@ const GroupEditModule = lazy(() => import('../../modules/usersDashboard/GroupEdi
 const UsersDashboardModule = lazy(() => import('../../modules/usersDashboard/UsersDashboardModule').then((m) => ({ default: m.UsersDashboardModule })))
 const UserCreateModule = lazy(() => import('../../modules/usersDashboard/UserCreateModule').then((m) => ({ default: m.UserCreateModule })))
 const UserDetailModule = lazy(() => import('../../modules/usersDashboard/UserDetailModule').then((m) => ({ default: m.UserDetailModule })))
+const UserEditModule = lazy(() => import('../../modules/usersDashboard/UserEditModule').then((m) => ({ default: m.UserEditModule })))
 const GroupsListModule = lazy(() => import('../../modules/usersDashboard/GroupsListModule').then((m) => ({ default: m.GroupsListModule })))
 const GroupCreateModule = lazy(() => import('../../modules/usersDashboard/GroupCreateModule').then((m) => ({ default: m.GroupCreateModule })))
 const TagsListModule = lazy(() => import('../../modules/usersDashboard/TagsListModule').then((m) => ({ default: m.TagsListModule })))
 const HrmAreaModule = lazy(() => import('../../modules/usersDashboard/HrmAreaModule').then((m) => ({ default: m.HrmAreaModule })))
+const UserDashboardModule = lazy(() => import('../../modules/usersDashboard/UserDashboardModule').then((m) => ({ default: m.UserDashboardModule })))
 const LeaveListModule = lazy(() => import('../../modules/usersDashboard/LeaveListModule').then((m) => ({ default: m.LeaveListModule })))
 const LeaveRequestModule = lazy(() => import('../../modules/usersDashboard/LeaveRequestModule').then((m) => ({ default: m.LeaveRequestModule })))
 const LeaveDetailModule = lazy(() => import('../../modules/usersDashboard/LeaveRequestModule').then((m) => ({ default: m.LeaveDetailModule })))
@@ -42,6 +44,14 @@ export function usersDashboardRoutes() {
         }
       />
       <Route
+        path={ROUTES.userDashboard}
+        element={
+          <RouteBoundary>
+            <UserDashboardModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
         path={ROUTES.userCreate}
         element={
           <RouteBoundary>
@@ -54,6 +64,14 @@ export function usersDashboardRoutes() {
         element={
           <RouteBoundary>
             <UserDetailModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.userEdit}
+        element={
+          <RouteBoundary>
+            <UserEditModule />
           </RouteBoundary>
         }
       />

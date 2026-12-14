@@ -39,7 +39,7 @@ function OrderRow({ order, children }: { order: HotelRsOrder; children: React.Re
         ))}
       </ul>
       {order.notes && <p className="text-xs italic text-text-faint mb-1.5">&ldquo;{order.notes}&rdquo;</p>}
-      <p className="text-[11px] text-text-faint mb-2">{order.created}</p>
+      <p className="text-sm text-text-faint mb-2">{order.created}</p>
       {children}
     </div>
   )

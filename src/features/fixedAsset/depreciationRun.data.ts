@@ -3,12 +3,12 @@ import { assetGet, assetPost } from './assetService'
 import type { DepreciationPreview, DepreciationResult } from './assetModels'
 import { ASSET_KEY, invalidateAssetData } from './assetList.data'
 
-// asset/api/depreciation.php?action=preview&period=YYYY-MM: every in-service asset with the months still to post up to that period
+// asset/fapi/depreciation.php?action=preview&period=YYYY-MM: every in-service asset with the months still to post up to that period
 // (status due / blocked / up_to_date), the totals, whether the user may post and the lock text when the period is closed.
 export function useDepreciationPreview(period: string) {
   return useQuery({
     queryKey: [...ASSET_KEY, 'depreciation', period],
-    queryFn: ({ signal }) => assetGet<DepreciationPreview>('depreciation.php', { action: 'preview', period }, signal),
+    queryFn: () => assetGet<DepreciationPreview>('depreciation.php', { action: 'preview', period }),
     enabled: /^\d{4}-\d{2}$/.test(period),
   })
 }

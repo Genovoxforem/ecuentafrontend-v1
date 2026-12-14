@@ -1,5 +1,6 @@
+import { fetchInvoiceFormSettings } from '../../api/invoices'
+import { loadUserDirectory } from '../users/userDirectory.data'
 import { useQuery } from '@tanstack/react-query'
-import { fapiGet } from '../../api/fapiEnvelope'
 import { loadRemainingPages } from '../../api/paging'
 import { fetchInvoices, type InvoiceListParams, type InvoiceRow as FapiInvoice } from '../../api/invoices'
 import type { ReportTable } from '../../shared/legacyReportTableParser'
@@ -278,8 +279,7 @@ export function useReportUsers() {
   return useQuery({
     queryKey: ['reports', 'users'],
     queryFn: async () => {
-      const d = await fapiGet<{ items?: Array<{ id: number; name?: string; fullname?: string; login: string }> }>('/core/fapi/users.php', { limit: 500 })
-      return (d.items ?? []).map((u) => ({ id: String(u.id), name: u.name || u.fullname || u.login }))
+      return (await loadUserDirectory()).map((u) => ({ id: String(u.id), name: u.name || u.fullname || u.login }))
     },
     staleTime: 10 * 60_000,
   })
@@ -289,7 +289,7 @@ export function useReportPaymentModes() {
   return useQuery({
     queryKey: ['reports', 'paymentModes'],
     queryFn: async () => {
-      const settings = await fapiGet<{ mode_options: Array<{ id: number; label: string }> }>('/compta/facture/fapi/form_settings.php')
+      const settings = await fetchInvoiceFormSettings()
       return settings.mode_options.map((mode) => ({ value: String(mode.id), label: mode.label }))
     },
     staleTime: 10 * 60_000,

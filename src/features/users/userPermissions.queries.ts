@@ -1,10 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { fapiPost } from '../../api/fapiEnvelope'
 import { loadUserPermissions } from './userProfileFapi'
 
 // The permissions tab. GET userprofile/fapi/permissions.php returns the rights of every module, each flagged granted / direct / inherited
-// (direct = assigned straight to this user, inherited = via a group they belong to). Granting and revoking still POST to the older
-// userprofile/api/permissions.php (action add_right / del_right) with the Dolibarr session CSRF token (here: userprofile/index.php's own
-// <meta name="anti-csrf-currenttoken"> tag): the fapi grant / revoke only answers a plan and writes nothing.
+// (direct = assigned straight to this user, inherited = via a group they belong to).
 
 export interface PermissionRight {
   id: number
@@ -36,34 +35,15 @@ export function useUserPermissions(userId: string | undefined) {
   })
 }
 
-// The standard Dolibarr theme's own CSRF meta tag — present on every
-// authenticated page, scraped here from the same userprofile/index.php page
-// this tab lives on (save_lastsearch_values=1 is required for this route to
-// resolve at all — omitting it 404s).
-async function fetchUserProfileToken(userId: string): Promise<string> {
-  const res = await fetch(`/userprofile/index.php?id=${userId}&save_lastsearch_values=1`, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status} fetching CSRF token.`)
-  const html = await res.text()
-  const match = html.match(/name="anti-csrf-currenttoken" content="([a-f0-9]+)"/)
-  if (!match) throw new Error('Could not find a CSRF token on the legacy page.')
-  return match[1]
-}
-
+// One tick = the classic endpoint's add_right / del_right (addrights / delrights: granting adds the implied read right, removing a read right
+// removes the module's rights), now on POST userprofile/fapi/permissions.php (4 Dec 2026, real; 422 for an unknown right, 403 without
+// user.user.creer). Compared with the classic endpoint by the backend on whtest; not run on newecuenta.
 export function useToggleUserPermission(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ rightId, grant }: { rightId: number; grant: boolean }) => {
       if (!userId) throw new Error('Missing user id.')
-      const token = await fetchUserProfileToken(userId)
-      const body = grant ? { token, add_right: rightId } : { token, del_right: rightId }
-      const res = await fetch(`/userprofile/api/permissions.php?id=${userId}`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const data: { ok: boolean; error?: string } = await res.json()
-      if (!data.ok) throw new Error(data.error ?? 'Failed to update permission.')
+      await fapiPost('/userprofile/fapi/permissions.php', grant ? { id: Number(userId), add_right: rightId } : { id: Number(userId), del_right: rightId })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users', 'permissions', userId] })

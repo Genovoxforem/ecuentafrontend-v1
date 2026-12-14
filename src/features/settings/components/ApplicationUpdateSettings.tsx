@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { RefreshCw, Wrench } from 'lucide-react'
 import { getBackendUrl, resolveBackendUrl } from '../../../api/backends'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { SetupShell } from './SetupShell'
+import { useApplicationUpdateConstants } from '../companySetup.data'
 
 const inputClass =
   'h-7 w-full rounded-md border border-input-border bg-input-bg px-2 text-xs text-text outline-none focus:ring-2 focus:ring-brand/30'
@@ -67,13 +68,17 @@ function SettingRow({
       </label>
       <div className="max-w-[430px]">
         {children}
-        {description && <p className="mt-1 text-[10px] leading-tight text-text-faint">{description}</p>}
+        {description && <p className="mt-1 text-xs leading-tight text-text-faint">{description}</p>}
       </div>
     </div>
   )
 }
 
 export function ApplicationUpdateSettings() {
+  // The stored settings (ECUENTA_UPDATE_* from admin/fapi/consts.php). The server URL has no API: the backend's own address is shown,
+  // which is what the classic page shows as the "default" source on newecuenta.
+  const constsQuery = useApplicationUpdateConstants()
+  const stored = constsQuery.data
   const [serverUrl, setServerUrl] = useState(() => new URL(getBackendUrl()).origin)
   const [manifestPath, setManifestPath] = useState('/api/update/manifest.php')
   const [apiToken, setApiToken] = useState('')
@@ -85,6 +90,22 @@ export function ApplicationUpdateSettings() {
   const [checking, setChecking] = useState(false)
   const [manifest, setManifest] = useState<UpdateManifest | null>(null)
   const [checkError, setCheckError] = useState<string | null>(null)
+  const [filled, setFilled] = useState(false)
+
+  useEffect(() => {
+    if (!stored || filled) return
+    const c = (name: string) => stored[`ECUENTA_UPDATE_${name}`]?.value ?? ''
+    if (c('MANIFEST_PATH')) setManifestPath(c('MANIFEST_PATH'))
+    if (c('TIMEOUT')) setTimeout(c('TIMEOUT'))
+    if (c('SSL_VERIFY')) setVerifySsl(c('SSL_VERIFY') === '0' ? 'off' : 'on')
+    if (c('CHANNEL')) setChannel(c('CHANNEL') === 'beta' ? 'beta' : 'stable')
+    if (c('AUTO_CHECK')) setAutomaticChecks(c('AUTO_CHECK') === '1' ? 'enabled' : 'disabled')
+    if (c('PUBLISHER_KEY')) setPublisherKey(c('PUBLISHER_KEY'))
+    setFilled(true)
+  }, [stored, filled])
+
+  const lastChange = stored?.ECUENTA_UPDATE_LAST_CHANGE?.value
+  const publisherKeyHidden = !!stored?.ECUENTA_UPDATE_PUBLISHER_KEY?.redacted
 
   async function checkManifest() {
     const timeoutSeconds = Number(timeout)
@@ -140,15 +161,20 @@ export function ApplicationUpdateSettings() {
       }
     >
       <Card className="!h-auto !p-0">
-        <div className="mx-1 mt-1 rounded-md border border-border bg-white px-2.5 py-2 text-[10px] text-slate-700">
+        <div className="mx-1 mt-1 rounded-md border border-border bg-white px-2.5 py-2 text-xs text-slate-700">
           <p>
             Current master update server: <span className="font-medium">{serverUrl || 'Not configured'}</span>
-            <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-[9px] font-semibold">default</span>
+            <span className="ml-1 rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold">default</span>
           </p>
-          <p className="mt-1">Last changed: Not available</p>
+          <p className="mt-1">Last changed: {lastChange || (constsQuery.isLoading ? 'Loading…' : 'Not available')}</p>
+          {constsQuery.isError && (
+            <p role="alert" className="mt-1 text-danger-fg">
+              The stored settings could not be read: {constsQuery.error instanceof Error ? constsQuery.error.message : 'Unknown error.'}
+            </p>
+          )}
         </div>
 
-        <p className="px-1 py-2 text-[10px] leading-tight text-text-faint">
+        <p className="px-1 py-2 text-xs leading-tight text-text-faint">
           Changing these settings only affects where this installation looks for updates. It never installs an update, replaces files, migrates the database or changes the installed version.
         </p>
 
@@ -259,7 +285,7 @@ export function ApplicationUpdateSettings() {
               id="update-publisher-key"
               value={publisherKey}
               onChange={(event) => setPublisherKey(event.target.value)}
-              placeholder="Ed25519 public key (44 characters)"
+              placeholder={publisherKeyHidden ? 'Not available: the server hides the stored key' : 'Ed25519 public key (44 characters)'}
               className={inputClass}
             />
           </SettingRow>
@@ -282,7 +308,7 @@ export function ApplicationUpdateSettings() {
           >
             Save Settings
           </button>
-          <span className="text-[10px] text-text-faint">Manifest checks are live. Saving settings is unavailable until a save API is verified.</span>
+          <span className="text-xs text-text-faint">Manifest checks are live. Saving settings is unavailable until a save API is verified.</span>
         </div>
       </Card>
     </SetupShell>

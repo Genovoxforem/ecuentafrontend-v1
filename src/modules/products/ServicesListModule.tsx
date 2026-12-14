@@ -1,14 +1,7 @@
-import { useServicesSummary } from '../../features/products/products.queries'
-import { ServicesList } from '../../features/products/components/ServicesList'
+import { ProductsListModule } from './ProductsListModule'
+import { ROUTES } from '../../routes'
 
+// The classic "Service List" entry opens the same "Products & Services" list as "Product List"; only "New" differs.
 export function ServicesListModule() {
-  const { data: summary, isError } = useServicesSummary()
-
-  return (
-    <>
-      {isError && <p className="text-sm text-danger">Could not load the service list.</p>}
-      {!summary && !isError && <p className="text-sm text-text-muted">Loading…</p>}
-      {summary && <ServicesList summary={summary} />}
-    </>
-  )
+  return <ProductsListModule createPath={ROUTES.serviceCreate} />
 }

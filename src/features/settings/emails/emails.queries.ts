@@ -95,7 +95,9 @@ interface FapiTemplates {
   }
 }
 
-const opt = (list: Array<{ value: string | number; label: string }> | undefined): EmailTemplateOption[] => (list ?? []).map((o) => ({ value: String(o.value), label: o.label }))
+// Some labels arrive HTML-escaped (newecuenta, 12 Dec 2026: "Norwegian (Bokm&aring;l)"), which the classic select shows decoded.
+const decodeLabel = (label: string) => (label.includes('&') ? (new DOMParser().parseFromString(label, 'text/html').documentElement.textContent ?? label) : label)
+const opt = (list: Array<{ value: string | number; label: string }> | undefined): EmailTemplateOption[] => (list ?? []).map((o) => ({ value: String(o.value), label: decodeLabel(o.label) }))
 
 export async function fetchTemplates(): Promise<EmailTemplatesPage> {
   const first = await fapiGet<FapiTemplates>(TEMPLATES, { page: 1, limit: 200 })
@@ -110,7 +112,8 @@ export async function fetchTemplates(): Promise<EmailTemplatesPage> {
     isPrivate: t.private_label ?? (t.private ? 'Yes' : ''),
     position: t.position === null || t.position === undefined ? '' : String(t.position),
     subject: t.topic ?? '',
-    attachFiles: t.joinfiles ? '1' : '0',
+    // the classic list leaves the cell empty when no file is attached (it prints 1 only)
+    attachFiles: t.joinfiles ? '1' : '',
     active: Number(t.active) === 1,
   }))
   const o = first.options
@@ -122,7 +125,8 @@ export async function fetchTemplates(): Promise<EmailTemplatesPage> {
     ownerOptions: [{ value: '-1', label: '' }, ...opt(o.users)],
     privateOptions: opt(o.private),
     languageOptions: first.multilang ? opt(o.languages).map((l) => (l.value === '' ? { value: '0', label: '' } : l)) : null,
-    attachDefault: '',
+    // the classic add form starts with Attach File = 1
+    attachDefault: '1',
   }
 }
 

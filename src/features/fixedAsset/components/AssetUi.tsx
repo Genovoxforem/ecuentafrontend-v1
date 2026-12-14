@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Loader2, X } from 'lucide-react'
+import { Loader2, X } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { ROUTES } from '../../../routes'
-import { CLASSIC_VIEWS, type ClassicAssetView } from '../assetClassicView.data'
 import { inputClasses } from '../../../shared/components/forms/FormField'
 import { SearchableSelect, type SearchableSelectOption } from '../../../shared/components/forms/SearchableSelect'
 import { AssetApiError, errorText } from '../assetService'
-import { DANGER_BTN, GHOST_BTN, PRIMARY_BTN, isSection, visibleValues, type FieldSpec, type FormItem, type FormValues, type Notice } from '../assetUiHelpers'
+import { DANGER_BTN, GHOST_BTN, PRIMARY_BTN, isSection, visibleValues, type FieldSpec, type FormItem, type FormValues, type Notice, PER_PAGE_OPTIONS } from '../assetUiHelpers'
 import { useLedgerAccounts } from '../assetSetup.data'
 import { LIFECYCLE_LABEL, money, type Lifecycle } from '../assetModels'
 
@@ -41,7 +40,7 @@ export function LifecycleBadge({ lifecycle }: { lifecycle: Lifecycle }) {
 export function Cur({ value, currency }: { value: number | string | null | undefined; currency?: string }) {
   return (
     <>
-      {money(value)} {currency && <span className="text-[11px] font-normal text-text-faint">{currency}</span>}
+      {money(value)} {currency && <span className="text-sm font-normal text-text-faint">{currency}</span>}
     </>
   )
 }
@@ -54,7 +53,7 @@ const KPI_VALUE: Record<string, string> = { ok: 'text-success-fg', warn: 'text-w
 export function AssetKpi({ label, value, note, tone }: { label: string; value: ReactNode; note?: ReactNode; tone?: 'ok' | 'warn' | 'bad' }) {
   return (
     <Card className="!h-auto">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-text-faint">{label}</p>
+      <p className="text-sm font-semibold uppercase tracking-wide text-text-faint">{label}</p>
       <p className={`mt-1 text-2xl font-bold ${tone ? KPI_VALUE[tone] : 'text-text!'}`}>{value}</p>
       {note !== undefined && note !== '' && <p className="mt-0.5 text-xs text-text-muted">{note}</p>}
     </Card>
@@ -73,16 +72,6 @@ export function PageHeading({ icon: Icon, title, children, action, inBanner }: {
       </div>
       {action}
     </div>
-  )
-}
-
-// "Classic view ↗" at the top right of every classic asset page: it opens the previous asset module's page. Here it opens that page's React
-// copy (AssetClassicViewPage), never the backend .php page.
-export function ClassicViewLink({ view }: { view: ClassicAssetView }) {
-  return (
-    <Link to={CLASSIC_VIEWS[view].route} className={GHOST_BTN}>
-      Classic view <ArrowUpRight size={13} />
-    </Link>
   )
 }
 
@@ -361,12 +350,14 @@ export function FormDialog({
   )
 }
 
-// ---- the in-page tab strip of the classic asset pages ------------------------------------------------------------------
-// Every classic asset page opens with one: "Fixed assets" (Assets, + New asset, Depreciation run, Reports, Setup) on the main pages and the
-// asset card, "Asset setup" (types, categories, groups, Insurance companies) on the four setup pages. Wording as on the classic page.
-export type AssetNavKey = 'list' | 'new' | 'depreciation' | 'reports' | 'types' | 'categories' | 'groups' | 'insurers'
+// ---- the in-page tab strips of the classic asset page ------------------------------------------------------------------
+// The classic module is one page since Dec 2026 (asset/index.php#/…, asset/js/app.js). Every section shows the module strip (Dashboard, Assets,
+// + New asset, Depreciation run, Reports, Setup; no label); the setup sections add a second strip "Asset setup" (Types, Categories, Groups,
+// Insurance companies, from window.ACWS.setupKinds). Wording as on the classic page.
+export type AssetNavKey = 'dashboard' | 'list' | 'new' | 'depreciation' | 'reports' | 'setup' | 'types' | 'categories' | 'groups' | 'insurers'
 
 const MAIN_TABS: Array<[string, string, string]> = [
+  ['dashboard', 'Dashboard', ROUTES.fixedAssetDashboard],
   ['list', 'Assets', ROUTES.fixedAssetList],
   ['new', '+ New asset', ROUTES.fixedAssetNew],
   ['depreciation', 'Depreciation run', ROUTES.fixedAssetDepreciation],
@@ -374,9 +365,9 @@ const MAIN_TABS: Array<[string, string, string]> = [
   ['setup', 'Setup', ROUTES.fixedAssetTypes],
 ]
 const SETUP_TABS: Array<[string, string, string]> = [
-  ['types', 'types', ROUTES.fixedAssetTypes],
-  ['categories', 'categories', ROUTES.fixedAssetCategory],
-  ['groups', 'groups', ROUTES.fixedAssetGroup],
+  ['types', 'Types', ROUTES.fixedAssetTypes],
+  ['categories', 'Categories', ROUTES.fixedAssetCategory],
+  ['groups', 'Groups', ROUTES.fixedAssetGroup],
   ['insurers', 'Insurance companies', ROUTES.fixedAssetInsuranceCompany],
 ]
 
@@ -384,12 +375,46 @@ export function AssetSubNav({ group, active }: { group: 'main' | 'setup'; active
   const label = group === 'main' ? 'Fixed assets' : 'Asset setup'
   return (
     <nav aria-label={label} className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-alt p-1.5">
-      <span className="px-2 text-[11px] font-bold uppercase tracking-wider text-text-muted">{label}</span>
+      {group === 'setup' && <span className="px-2 text-sm font-bold uppercase tracking-wider text-text-muted">{label}</span>}
       {(group === 'main' ? MAIN_TABS : SETUP_TABS).map(([key, text, to]) => (
         <Link key={key} to={to} data-keep-visible aria-current={active === key ? 'page' : undefined} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${active === key ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
           {text}
         </Link>
       ))}
     </nav>
+  )
+}
+
+// acws-list footer of the asset app (asset-ui.js): "1–3 of 3", ‹ Prev, Page n / m, Next ›.
+export function PerPageSelect({ value, onChange, options = PER_PAGE_OPTIONS }: { value: number; onChange: (n: number) => void; options?: number[] }) {
+  return (
+    <select aria-label="Rows per page" value={value} onChange={(e) => onChange(Number(e.target.value))} className={`${inputClasses} !w-auto`}>
+      {options.map((n) => (
+        <option key={n} value={n}>
+          {n} / page
+        </option>
+      ))}
+    </select>
+  )
+}
+
+export function PagerFooter({ page, pages, total, perPage, setPage }: { page: number; pages: number; total: number; perPage: number; setPage: (n: number) => void }) {
+  const from = total ? (page - 1) * perPage + 1 : 0
+  const to = Math.min(page * perPage, total)
+  return (
+    <div className="flex items-center justify-between border-t border-border px-3 py-2 text-sm text-text-muted">
+      <span>
+        {from}–{to} of {total.toLocaleString()}
+      </span>
+      <span className="flex items-center gap-2">
+        <button type="button" className={GHOST_BTN} disabled={page <= 1} onClick={() => setPage(page - 1)}>
+          ‹ Prev
+        </button>
+        Page {page} / {pages}
+        <button type="button" className={GHOST_BTN} disabled={page >= pages} onClick={() => setPage(page + 1)}>
+          Next ›
+        </button>
+      </span>
+    </div>
   )
 }

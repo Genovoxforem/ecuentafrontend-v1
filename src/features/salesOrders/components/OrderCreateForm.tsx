@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { useBankAccountDictionary, usePaymentModeDictionary, useProjectOptions } from '../../../api/lookups'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, X, Plus, Pencil, Trash2, LoaderCircle, ChevronLeft, ChevronRight, Save } from 'lucide-react'
+import { Check, Plus, Pencil, Trash2, LoaderCircle, Save } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { StickyFormShell, WizardStepper } from '../../../shared/components/layout/StickyFormShell'
+import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
 import { Field, inputClasses } from '../../../shared/components/forms/FormField'
+import { BarcodeScanInput } from '../../../shared/components/forms/BarcodeScanInput'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import { Avatar } from '../../../shared/components/Avatar'
 import { api, fapi } from '../../../api/axios'
@@ -173,6 +174,8 @@ interface OrderLine {
   discountPct: number
   discountType: DiscountType
   costPrice: number
+  // The live line's "Reserve Stock" tick (line_stock_reserve, ticked by default), sent as the line's stock_reserve.
+  reserveStock: boolean
 }
 
 // Same math as OrderManager.calculateInlineTotal() in
@@ -213,12 +216,6 @@ interface CreateOrderResponse {
   errors?: Record<string, string[] | string> | unknown[]
 }
 
-const WIZARD_STEPS = [
-  { title: 'Order Details', subtitle: 'Basic information' },
-  { title: 'Items', subtitle: 'Add products/services' },
-  { title: 'Complete Order', subtitle: 'Review amounts & confirm' },
-]
-
 // Hides the native up/down spinner on number inputs (Chrome/Safari via the
 // pseudo-elements, Firefox via -moz-appearance) — scoped to this file's own
 // Item Table entry row rather than shared inputClasses, since that's used
@@ -232,7 +229,6 @@ const noSpinnerCls = '[appearance:textfield] [&::-webkit-outer-spin-button]:appe
 // the same way rather than duplicated.
 export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?: string; backTo?: string } = {}) {
   const today = new Date().toISOString().slice(0, 10)
-  const [step, setStep] = useState(0)
   const [customerId, setCustomerId] = useState(fixedCustomerId ?? '')
   const [refCustomer, setRefCustomer] = useState('')
   const [date, setDate] = useState(today)
@@ -251,6 +247,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
   const [draftDiscountPct, setDraftDiscountPct] = useState(0)
   const [draftDiscountType, setDraftDiscountType] = useState<DiscountType>('1')
   const [draftCostPrice, setDraftCostPrice] = useState(0)
+  const [draftReserveStock, setDraftReserveStock] = useState(true)
   const [editingLineKey, setEditingLineKey] = useState<number | null>(null)
   const [projectId, setProjectId] = useState('')
   const [formError, setFormError] = useState('')
@@ -390,6 +387,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
     setDraftDiscountPct(0)
     setDraftDiscountType('1')
     setDraftCostPrice(0)
+    setDraftReserveStock(true)
     setEditingLineKey(null)
   }
 
@@ -428,6 +426,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
       discountPct: draftDiscountPct,
       discountType: draftDiscountType,
       costPrice: draftCostPrice,
+      reserveStock: draftReserveStock,
     }
     setLines((prev) => (editingLineKey != null ? prev.map((l) => (l.key === editingLineKey ? line : l)) : [...prev, line]))
     resetDraftLine()
@@ -445,6 +444,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
     setDraftDiscountPct(line.discountPct)
     setDraftDiscountType(line.discountType)
     setDraftCostPrice(line.costPrice)
+    setDraftReserveStock(line.reserveStock)
     setEditingLineKey(key)
   }
 
@@ -501,6 +501,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
             qty: l.qty,
             tva_tx: l.vatRate,
             remise_percent: discountToRemisePercent(l.qty, l.unitPrice, l.discountPct, l.discountType),
+            stock_reserve: l.reserveStock ? 1 : 0,
           })),
       }
       // commande/fapi/create.php (15 Oct 2026). It answers success even when the order's lines were refused (for example
@@ -541,59 +542,28 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
     setFormError('')
     if (!customerId) {
       setFormError('Customer is required.')
-      setStep(0)
+      return
+    }
+    if (!date) {
+      setFormError('Order date is required.')
       return
     }
     if (!lines.some((l) => l.description.trim() && l.qty > 0)) {
       setFormError('At least one Product is required.')
-      setStep(1)
+      return
+    }
+    if (!warehouse) {
+      setFormError('Warehouse is required.')
+      return
+    }
+    if (!paymentTypeId) {
+      setFormError('Payment type is required.')
       return
     }
     createMutation.mutate(validate)
   }
 
-  const isLastStep = step === WIZARD_STEPS.length - 1
 
-  // Gate each step behind the fields it actually needs before letting the
-  // wizard move on — mirrors handleSubmit's own final safety-net checks,
-  // just surfaced earlier so a missing Customer doesn't turn up as a submit
-  // error three steps later.
-  function goNext() {
-    setFormError('')
-    if (step === 0) {
-      if (!customerId) {
-        setFormError('Customer is required.')
-        return
-      }
-      if (!date) {
-        setFormError('Order date is required.')
-        return
-      }
-      if (!warehouse) {
-        setFormError('Warehouse is required.')
-        return
-      }
-      if (!paymentTypeId) {
-        setFormError('Payment type is required.')
-        return
-      }
-    }
-    if (step === 1 && !lines.some((l) => l.description.trim() && l.qty > 0)) {
-      setFormError('At least one Product is required.')
-      return
-    }
-    setStep((s) => Math.min(s + 1, WIZARD_STEPS.length - 1))
-  }
-
-  const selectedCustomerName = customers?.find((c) => c.id === customerId)?.name ?? ''
-  const selectedWarehouseName = warehouseList.find((w) => String(w.id) === warehouse)?.ref ?? ''
-  const selectedProject = projects?.find((p) => String(p.id) === projectId)
-  const selectedProjectLabel = selectedProject ? `${selectedProject.ref} — ${selectedProject.title}` : ''
-  const selectedPaymentTypeName = paymentTypes?.find((p) => p.id === paymentTypeId)?.text ?? ''
-  const selectedPaymentTermName = paymentTerms?.find((t) => t.id === paymentTermId)?.text ?? ''
-  const selectedBankAccountName = bankAccounts?.find((b) => b.id === bankAccountId)?.text ?? ''
-  const selectedShippingMethodName = shippingMethods?.find((s) => s.id === shippingMethodId)?.text ?? ''
-  const selectedAvailabilityName = availabilityDelays?.find((a) => a.id === availabilityId)?.text ?? ''
   const dropdownErrors = [
     { label: 'Customers', isError: customerOptionsQuery.isError, error: customerOptionsQuery.error },
     { label: 'Products', isError: productOptionsQuery.isError, error: productOptionsQuery.error },
@@ -610,73 +580,53 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
   return (
     <>
       <StickyFormShell
-        headerClassName="pt-1.5 pb-2.5"
-      header={<WizardStepper steps={WIZARD_STEPS} step={step} onStep={setStep} canGoTo={(i) => i <= step} />}
-      // formError renders in the sticky footer (always on screen) rather than only inline
-      // after the active step's Card — that inline spot can end up well below the fold now
-      // that the Order Details/Item Table/Complete Order cards stretch to match the Order
-      // Summary sidebar's height (see the h-full comments below), which was silently hiding
-      // the "Customer is required." style messages goNext() sets on failed validation.
-      footerLeft={
-        <div className="flex items-center gap-3">
-          <Link to={listLink} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-            <X size={14} /> Cancel
-          </Link>
-          {formError && <p className="text-sm font-medium text-danger">{formError}</p>}
-        </div>
-      }
-      footerRight={
-        <>
-          {step > 0 && (
+        header={
+          <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
+            New Sales Order <span className="text-sm font-normal text-text-faint">Create a new order for your customer</span>
+          </h2>
+        }
+        // The live page (commande/salesorder/index_v2.php, newecuenta 10 Dec 2026) is one page: Customer & Order Details, Item Table and
+        // Additional Information on the left; Order Summary, Totals and Notes on the right; Total Amount / Total Quantity at the bottom left
+        // and Cancel, Save Draft, Create Order at the bottom right.
+        footerLeft={
+          <div className="flex items-center gap-4">
+            <div className="text-sm leading-tight text-text">
+              <p>Total Amount: {lines.length > 0 && <span className="font-medium tabular-nums">{formatMoney(total + totalTax)}</span>}</p>
+              <p>Total Quantity: {lines.length > 0 && <span className="font-medium tabular-nums">{formatNumber(totalQty)}</span>}</p>
+            </div>
+            {formError && <p className="text-sm font-medium text-danger">{formError}</p>}
+          </div>
+        }
+        footerRight={
+          <>
+            <Link to={listLink} className="flex items-center gap-1.5 rounded-lg bg-danger px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+              Cancel
+            </Link>
             <button
               type="button"
-              onClick={() => setStep((s) => s - 1)}
-              className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover"
+              disabled={createMutation.isPending}
+              onClick={() => handleSubmit(false)}
+              className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-60"
             >
-              <ChevronLeft size={14} /> Back
+              <Save size={14} /> Save Draft
             </button>
-          )}
-          {isLastStep ? (
             <button
               type="button"
               disabled={createMutation.isPending}
               onClick={() => handleSubmit(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
+              className="flex items-center gap-1.5 rounded-lg bg-success px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
             >
               {createMutation.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
               {createMutation.isPending ? 'Creating…' : 'Create Order'}
             </button>
-          ) : (
-            <button type="button" onClick={goNext} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-              Next: {WIZARD_STEPS[step + 1].title} <ChevronRight size={14} />
-            </button>
-          )}
-        </>
-      }
-    >
-      {/* No min-h-0 here (unlike StickyFormShell's own wrapper, which deliberately carries
-          one — see its comment): min-h-0 sets an explicit min-height: 0, which unconditionally
-          overrides the browser's normal "never shrink a flex/grid item below its content"
-          behavior, regardless of overflow. That's exactly the bug class already hit twice on
-          this page (Card h-full collapse, then the Item Table's overflow-hidden triggering the
-          same automatic-minimum-size override) — this wrapper doesn't want per-card internal
-          scrolling, it wants to grow naturally and let the page scroll, so it stays out of that
-          shrink calculation entirely. shrink-0 makes that explicit rather than relying on the
-          absence of min-h-0 alone. */}
+          </>
+        }
+      >
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 flex-1 shrink-0">
         <div className="flex flex-col gap-4 min-w-0">
-          {step === 0 && (
-            // No !h-auto here: Card's default h-full is what we want this time — it lets this
-            // column stretch to match the Order Summary sidebar's height (CSS Grid's own
-            // align-items: stretch default makes both grid-item wrappers the same height
-            // already; h-full just lets the Card fill that height instead of only its own
-            // content). shrink-0 still guards against the separate, unrelated collapse bug
-            // (StickyFormShell's flex-col ancestor being allowed to squeeze this smaller than
-            // its content) — that risk is specific to shrinking below content, not growing
-            // taller to match a sibling, so it's safe to combine with h-full here.
-            <Card className="shrink-0">
-              <h3 className="font-semibold text-text!">Order Details</h3>
-              <p className="text-sm text-text-faint mb-4">Enter basic information for the sales order</p>
+          <Card className="!h-auto shrink-0">
+            <h3 className="font-semibold text-text!">Customer & Order Details</h3>
+            <p className="text-sm text-text-faint mb-4">Customer, reference, date, currency & project</p>
               {dropdownErrors.length > 0 && (
                 <div role="alert" className="mb-4 rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
                   Some order-form options could not be loaded. Sign out and back in if your backend session has expired.
@@ -685,10 +635,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                   </ul>
                 </div>
               )}
-
-              {/* Customer gets its own full-width highlighted box above the field grid,
-                  matching the reference layout (commande/salesorder/index_v2.php). */}
-              <div className="rounded-lg bg-surface-alt border border-border p-3 mb-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
                 <Field label="Customer" required>
                   {fixedCustomerId ? (
                     <div className={`${inputClasses} flex items-center gap-2`}>
@@ -712,9 +659,6 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                     />
                   )}
                 </Field>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
                 <Field label="Order Date" required>
                   <div className="flex items-center gap-2">
                     <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClasses} />
@@ -723,97 +667,18 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                     </button>
                   </div>
                 </Field>
-                <div className="flex flex-col gap-1">
-                  <span className="text-sm text-text">
-                    Warehouse<span className="text-danger">*</span>
-                  </span>
-                  <select value={warehouse} onChange={(e) => setWarehouse(e.target.value)} className={inputClasses}>
-                    <option value="">Select a warehouse</option>
-                    {warehouseList.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.ref}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <Field label="Customer Reference">
+                  <input type="text" value={refCustomer} onChange={(e) => setRefCustomer(e.target.value)} placeholder="Ref. customer" className={inputClasses} />
+                </Field>
+                <Field label="Planned date of delivery">
+                  <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={inputClasses} />
+                </Field>
                 <Field label="Project">
                   <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={inputClasses}>
                     <option value="">Select a project</option>
                     {projects?.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.ref} — {p.title}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-
-                <Field label="Planned date of delivery">
-                  <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={inputClasses} />
-                </Field>
-                <Field label="Customer Reference">
-                  <input type="text" value={refCustomer} onChange={(e) => setRefCustomer(e.target.value)} placeholder="Ref. customer" className={inputClasses} />
-                </Field>
-                <Field label="Availability Delay">
-                  <select value={availabilityId} onChange={(e) => setAvailabilityId(e.target.value)} className={inputClasses}>
-                    <option value="">Select an availability delay</option>
-                    {availabilityDelays?.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.text}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-
-                {/* Bank account/Availability delay/Shipping method/Payment Terms/Payment Type: all real,
-                    accepted fields on the create endpoint (fk_account, availability_id, shipping_method_id,
-                    cond_reglement_id, mode_reglement_id), backed by 5 real dictionary endpoints — the same
-                    llx_bank_account/llx_c_paiement/llx_c_availability/llx_c_shipment_mode/llx_c_payment_term
-                    tables commande/salesorder/index_v2.php's own select_comptes()/select_types_paiements()/
-                    selectAvailabilityDelay()/selectShippingMethod()/select_conditions_paiements() calls read.
-                    Bank account and Shipping method pre-select the chosen customer's own stored default
-                    (useCustomerDefaults) when one exists, same as legacy's customer-change auto-fill. */}
-                <Field label="Bank Account">
-                  <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} className={inputClasses}>
-                    <option value="">Select a bank account</option>
-                    {bankAccounts?.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.text}
-                        {customerDefaults?.fkAccount != null && String(customerDefaults.fkAccount) === b.id ? ' (customer default)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <div className="flex flex-col gap-1">
-                  <span className="text-sm text-text">
-                    Payment Type<span className="text-danger">*</span>
-                  </span>
-                  <select value={paymentTypeId} onChange={(e) => setPaymentTypeId(e.target.value)} className={inputClasses}>
-                    <option value="">Select a payment type</option>
-                    {paymentTypes?.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.text}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <Field label="Shipping Method">
-                  <select value={shippingMethodId} onChange={(e) => setShippingMethodId(e.target.value)} className={inputClasses}>
-                    <option value="">Select a shipping method</option>
-                    {shippingMethods?.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.text}
-                        {customerDefaults?.shippingMethodId != null && String(customerDefaults.shippingMethodId) === s.id ? ' (customer default)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-
-                <Field label="Payment Terms">
-                  <select value={paymentTermId} onChange={(e) => setPaymentTermId(e.target.value)} className={inputClasses}>
-                    <option value="">Select payment terms</option>
-                    {paymentTerms?.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.text}
                       </option>
                     ))}
                   </select>
@@ -844,51 +709,30 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                     ))}
                   </select>
                 </div>
+            </div>
+          </Card>
 
-                <Field label="Note (Private)">
-                  <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} placeholder="Enter private note…" rows={2} className={inputClasses} />
-                </Field>
-                <Field label="Note (Public)">
-                  <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} placeholder="Enter public note…" rows={2} className={inputClasses} />
-                </Field>
-              </div>
-            </Card>
-          )}
-
-          {step === 1 && (
-            // h-full (Card's default, kept here) + shrink-0: h-full lets this column stretch to
-            // match the Order Summary sidebar via CSS Grid's own align-items: stretch — safe
-            // here specifically because grid stretch only ever GROWS the shorter item in a row
-            // to match the tallest one's natural content height, never shrinks the tallest item
-            // below its own content. shrink-0 guards a different, real risk: StickyFormShell's
-            // content wrapper is `flex flex-col min-h-0` (deliberate — see that file's comment,
-            // it lets a card that WANTS internal scrolling shrink below its content), and this
-            // card doesn't want that. It has overflow-hidden (for the rounded-corner table
-            // clipping), and overflow anything-but-visible is exactly what resets a flex item's
-            // automatic minimum size to 0 — without shrink-0 the outer flex context could still
-            // compress this card toward zero height once the page grows tall enough, and
-            // overflow-hidden would clip away everything that didn't fit instead of showing a
-            // scrollbar. Same root-cause class as ThirdPartyCreateForm.tsx's Card bug — never
-            // fix this in Card itself.
-            <Card className="shrink-0 !p-0 overflow-hidden">
+            <Card className="!h-auto shrink-0 !p-0 overflow-hidden">
               <div className="flex items-center justify-between p-4 border-b border-border">
                 <div>
                   <h3 className="font-semibold text-text!">Item Table</h3>
                   <p className="text-sm text-text-faint">Add products or services to this order</p>
                 </div>
+                <BarcodeScanInput products={products} onFound={pickDraftProduct} />
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
-                      <th className="font-medium px-4 py-2.5">Product / Service</th>
-                      <th className="font-medium px-4 py-2.5 w-32">VAT</th>
-                      <th className="font-medium px-4 py-2.5 w-28">Unit Price (Excl.)</th>
-                      <th className="font-medium px-4 py-2.5 w-28">Unit Price (Incl.)</th>
-                      <th className="font-medium px-4 py-2.5 w-20">Qty</th>
-                      <th className="font-medium px-4 py-2.5 w-40">Disc.</th>
-                      <th className="font-medium px-4 py-2.5 w-28">Cost Price</th>
-                      <th className="font-medium px-4 py-2.5 w-32 text-right">Total (Incl.)</th>
+                      <th className="font-medium px-1.5 py-2.5">Product / Service</th>
+                      <th className="font-medium px-1.5 py-2.5 w-32">VAT</th>
+                      <th className="font-medium px-1.5 py-2.5 w-24">Unit Price (Excl.)</th>
+                      <th className="font-medium px-1.5 py-2.5 w-24">Unit Price (Incl.)</th>
+                      <th className="font-medium px-1.5 py-2.5 w-16">Qty</th>
+                      <th className="font-medium px-1.5 py-2.5 w-32">Disc.</th>
+                      <th className="font-medium px-1.5 py-2.5 w-24">Cost Price</th>
+                      <th className="font-medium px-1.5 py-2.5 w-32 text-right">Total (Incl.)</th>
+                      <th className="font-medium px-1 py-2.5 w-20 text-center">Reserve Stock</th>
                       <th className="w-24 text-center">Action</th>
                     </tr>
                   </thead>
@@ -901,22 +745,25 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                         addline() call hardcodes pa_ht to 0 — kept here for parity with the reference
                         layout, but not sent on submit (see mutationFn above). */}
                     <tr className="border-b border-border align-top bg-surface-alt/50">
-                      <td className="px-4 py-2 space-y-1">
+                      <td className="px-1.5 py-2 space-y-1">
                         {/* No visible Description box here — matches the reference layout
                             exactly: its own #line_desc_input is a real field
                             (type="hidden", display:none), never shown to the user. It's
                             populated from the selected product automatically (pickDraftProduct
                             below) and only ever read back on submit. */}
-                        <SearchableSelect
-                          value={draftProductId}
-                          onChange={pickDraftProduct}
-                          options={productOptions}
-                          placeholder="Select Predefined Product/Services"
-                          onAddNew={() => setShowProductModal(true)}
-                          addNewLabel="Add New Product"
-                        />
+                        <div className="w-40 min-w-full">
+                          <SearchableSelect
+                            value={draftProductId}
+                            onChange={pickDraftProduct}
+                            options={productOptions}
+                            placeholder="Select Predefined Product/Services"
+                            panelMinWidth={320}
+                            onAddNew={() => setShowProductModal(true)}
+                            addNewLabel="Add New Product"
+                          />
+                        </div>
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-1.5 py-2">
                         {/* Read-only, matching the reference layout's own line_vat_input field
                             exactly (readonly text, "16%(A)") — VAT is always derived from the
                             selected product there, never freely typed. */}
@@ -927,7 +774,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                           className={`${inputClasses} cursor-not-allowed bg-surface text-text-muted text-center`}
                         />
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-1.5 py-2">
                         <input
                           type="number"
                           min={0}
@@ -937,7 +784,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                           className={`${inputClasses} ${noSpinnerCls}`}
                         />
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-1.5 py-2">
                         <input
                           type="number"
                           min={0}
@@ -950,7 +797,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                           className={`${inputClasses} ${noSpinnerCls}`}
                         />
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-1.5 py-2">
                         <input
                           type="number"
                           min={0}
@@ -960,7 +807,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                           className={`${inputClasses} ${noSpinnerCls}`}
                         />
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-1.5 py-2">
                         <div className="flex items-stretch gap-1">
                           <input
                             type="number"
@@ -973,7 +820,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                             // (onclick="this.select()") — selects the default 0 on focus so
                             // the first keystroke replaces it instead of appending to it.
                             onFocus={(e) => e.target.select()}
-                            className={`${inputClasses} ${noSpinnerCls} w-20 px-2`}
+                            className={`${inputClasses} ${noSpinnerCls} w-14 px-2`}
                           />
                           {/* '%' (percentage) / 'P' (flat amount) — matches the reference
                               layout's own line_discount_type select exactly (values 1/2). */}
@@ -987,7 +834,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                           </select>
                         </div>
                       </td>
-                      <td className="px-4 py-2">
+                      <td className="px-1.5 py-2">
                         <input
                           type="number"
                           min={0}
@@ -998,10 +845,13 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                           className={`${inputClasses} ${noSpinnerCls}`}
                         />
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-text-muted">
+                      <td className="px-1.5 py-2.5 text-right tabular-nums text-text-muted">
                         {formatMoney(lineTotalIncl(draftQty, draftUnitPrice, draftVatRate, draftDiscountPct, draftDiscountType))}
                       </td>
-                      <td className="px-2 py-2 text-center">
+                      <td className="px-2 py-2.5 text-center">
+                        <input type="checkbox" checked={draftReserveStock} onChange={(e) => setDraftReserveStock(e.target.checked)} aria-label="Reserve Stock" className="rounded border-border" />
+                      </td>
+                      <td className="px-1 py-2 text-center">
                         <button
                           type="button"
                           onClick={addDraftLine}
@@ -1017,20 +867,23 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                       const unitPriceIncl = line.unitPrice * (1 + line.vatRate / 100)
                       return (
                         <tr key={line.key} className="border-b border-border align-top">
-                          <td className="px-4 py-2.5 text-text!">{line.description}</td>
-                          <td className="px-4 py-2.5 text-center tabular-nums text-text-muted">
+                          <td className="px-1.5 py-2.5 text-text!">{line.description}</td>
+                          <td className="px-1.5 py-2.5 text-center tabular-nums text-text-muted">
                             {line.vatRate}%{line.vatCode ? `(${line.vatCode})` : ''}
                           </td>
-                          <td className="px-4 py-2.5 text-right tabular-nums text-text-muted">{formatMoney(line.unitPrice)}</td>
-                          <td className="px-4 py-2.5 text-right tabular-nums text-text-muted">{formatMoney(unitPriceIncl)}</td>
-                          <td className="px-4 py-2.5 text-center tabular-nums text-text-muted">{formatNumber(line.qty)}</td>
-                          <td className="px-4 py-2.5 text-center tabular-nums text-text-muted">
+                          <td className="px-1.5 py-2.5 text-right tabular-nums text-text-muted">{formatMoney(line.unitPrice)}</td>
+                          <td className="px-1.5 py-2.5 text-right tabular-nums text-text-muted">{formatMoney(unitPriceIncl)}</td>
+                          <td className="px-1.5 py-2.5 text-center tabular-nums text-text-muted">{formatNumber(line.qty)}</td>
+                          <td className="px-1.5 py-2.5 text-center tabular-nums text-text-muted">
                             {line.discountPct}
                             {line.discountType === '1' ? '%' : ' (flat)'}
                           </td>
-                          <td className="px-4 py-2.5 text-right tabular-nums text-text-muted">{line.costPrice ? formatMoney(line.costPrice) : '—'}</td>
-                          <td className="px-4 py-2.5 text-right tabular-nums text-text!">{formatMoney(lineIncl)}</td>
-                          <td className="px-2 py-2 text-center whitespace-nowrap">
+                          <td className="px-1.5 py-2.5 text-right tabular-nums text-text-muted">{line.costPrice ? formatMoney(line.costPrice) : '—'}</td>
+                          <td className="px-1.5 py-2.5 text-right tabular-nums text-text!">{formatMoney(lineIncl)}</td>
+                          <td className="px-2 py-2.5 text-center">
+                            <input type="checkbox" checked={line.reserveStock} readOnly disabled aria-label={`Reserve Stock: ${line.description}`} className="rounded border-border" />
+                          </td>
+                          <td className="px-1 py-2 text-center whitespace-nowrap">
                             <button type="button" title="Edit line" onClick={() => editLine(line.key)} className="p-1.5 rounded-md text-text-faint hover:bg-surface-hover hover:text-brand">
                               <Pencil size={14} />
                             </button>
@@ -1051,172 +904,132 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
               </div>
               {lines.length === 0 && <p className="px-4 py-3 text-sm text-text-faint">Add Product.</p>}
             </Card>
-          )}
 
-          {step === 2 && (
-            // No !h-auto — same reasoning as the Order Details card above: h-full lets this
-            // column stretch to match the Order Summary sidebar's height via grid's stretch
-            // default, which is safe (it only grows the shorter side, never shrinks the taller
-            // one). shrink-0 still guards against StickyFormShell's outer flex-col context.
-            <Card className="shrink-0">
-              <h3 className="font-semibold text-text!">Complete Order</h3>
-              <p className="text-sm text-text-faint mb-4">Review everything below, then create the order</p>
-
-              <h4 className="font-semibold text-text! mb-2">Order Details</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4 mb-6">
-                <div>
-                  <p className="text-xs text-text-faint">Customer</p>
-                  <p className="text-sm text-text!">{selectedCustomerName || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Order Date</p>
-                  <p className="text-sm text-text!">{date || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Warehouse</p>
-                  <p className="text-sm text-text!">{selectedWarehouseName || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Project</p>
-                  <p className="text-sm text-text!">{selectedProjectLabel || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Planned date of delivery</p>
-                  <p className="text-sm text-text!">{deliveryDate || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Customer Reference</p>
-                  <p className="text-sm text-text!">{refCustomer || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Availability Delay</p>
-                  <p className="text-sm text-text!">{selectedAvailabilityName || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Bank Account</p>
-                  <p className="text-sm text-text!">{selectedBankAccountName || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Payment Type</p>
-                  <p className="text-sm text-text!">{selectedPaymentTypeName || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Shipping Method</p>
-                  <p className="text-sm text-text!">{selectedShippingMethodName || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Payment Terms</p>
-                  <p className="text-sm text-text!">{selectedPaymentTermName || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Currency</p>
-                  <p className="text-sm text-text!">{currencyCode || 'Zambian Kwacha (ZMW)'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Note (Private)</p>
-                  <p className="text-sm text-text!">{notePrivate || '—'}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-text-faint">Note (Public)</p>
-                  <p className="text-sm text-text!">{notePublic || '—'}</p>
-                </div>
-              </div>
-
-              {/* Reference-only recap, deliberately plain (no header row shading/uppercase, no
-                  border box) so it doesn't read as another editable grid like the Items step's
-                  own Item Table — this is just a quick glance-back, not a place to work. */}
-              <h4 className="font-semibold text-text! mb-2 border-t border-border pt-4">Product Information ({lines.length})</h4>
-              {/* max-h + overflow-y-auto: caps how much this reference table can push the page
-                  down once there are enough lines — it scrolls internally past that point
-                  instead of the Card (and the page) just growing without bound. */}
-              <div className="max-h-72 overflow-y-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs text-text-faint border-b border-border">
-                      <th className="font-medium py-1.5 pr-3">Product</th>
-                      <th className="font-medium py-1.5 pr-3 text-center">VAT</th>
-                      <th className="font-medium py-1.5 pr-3 text-right">Unit Price</th>
-                      <th className="font-medium py-1.5 pr-3 text-center">Qty</th>
-                      <th className="font-medium py-1.5 pr-3text-center">Disc.</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="py-2 text-text-faint">
-                          No lines added.
-                        </td>
-                      </tr>
-                    )}
-                    {lines.map((line) => (
-                      <tr key={line.key} className="border-b border-border last:border-0">
-                        <td className="py-1.5 pr-3 text-text!">{line.description}</td>
-                        <td className="py-1.5 pr-3 text-center tabular-nums text-text-muted">
-                          {line.vatRate}%{line.vatCode ? `(${line.vatCode})` : ''}
-                        </td>
-                        <td className="py-1.5 pr-3 text-right tabular-nums text-text-muted">{formatMoney(line.unitPrice)}</td>
-                        <td className="py-1.5 pr-3 text-center tabular-nums text-text-muted">{formatNumber(line.qty)}</td>
-                        <td className="py-1.5 text-center tabular-nums text-text-muted">
-                          {line.discountPct}
-                          {line.discountType === '1' ? '%' : ' (flat)'}
-                        </td>
-                      </tr>
+          <Card className="!h-auto shrink-0">
+            <h3 className="font-semibold text-text!">Additional Information</h3>
+            <p className="text-sm text-text-faint mb-4">Warehouse, payment & shipment</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
+                <div className="flex flex-col gap-1">
+                  <span className="text-sm text-text">
+                    Warehouse<span className="text-danger">*</span>
+                  </span>
+                  <select value={warehouse} onChange={(e) => setWarehouse(e.target.value)} className={inputClasses}>
+                    <option value="">Select a warehouse</option>
+                    {warehouseList.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.ref}
+                      </option>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          )}
+                  </select>
+                </div>
+                {/* Bank account/Availability delay/Shipping method/Payment Terms/Payment Type: all real,
+                    accepted fields on the create endpoint (fk_account, availability_id, shipping_method_id,
+                    cond_reglement_id, mode_reglement_id), backed by 5 real dictionary endpoints — the same
+                    llx_bank_account/llx_c_paiement/llx_c_availability/llx_c_shipment_mode/llx_c_payment_term
+                    tables commande/salesorder/index_v2.php's own select_comptes()/select_types_paiements()/
+                    selectAvailabilityDelay()/selectShippingMethod()/select_conditions_paiements() calls read.
+                    Bank account and Shipping method pre-select the chosen customer's own stored default
+                    (useCustomerDefaults) when one exists, same as legacy's customer-change auto-fill. */}
+                <Field label="Bank Account">
+                  <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} className={inputClasses}>
+                    <option value="">Select a bank account</option>
+                    {bankAccounts?.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.text}
+                        {customerDefaults?.fkAccount != null && String(customerDefaults.fkAccount) === b.id ? ' (customer default)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Availability Delay">
+                  <select value={availabilityId} onChange={(e) => setAvailabilityId(e.target.value)} className={inputClasses}>
+                    <option value="">Select an availability delay</option>
+                    {availabilityDelays?.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.text}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Shipping Method">
+                  <select value={shippingMethodId} onChange={(e) => setShippingMethodId(e.target.value)} className={inputClasses}>
+                    <option value="">Select a shipping method</option>
+                    {shippingMethods?.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.text}
+                        {customerDefaults?.shippingMethodId != null && String(customerDefaults.shippingMethodId) === s.id ? ' (customer default)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Payment Terms">
+                  <select value={paymentTermId} onChange={(e) => setPaymentTermId(e.target.value)} className={inputClasses}>
+                    <option value="">Select payment terms</option>
+                    {paymentTerms?.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.text}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <div className="flex flex-col gap-1">
+                  <span className="text-sm text-text">
+                    Payment Type<span className="text-danger">*</span>
+                  </span>
+                  <select value={paymentTypeId} onChange={(e) => setPaymentTypeId(e.target.value)} className={inputClasses}>
+                    <option value="">Select a payment type</option>
+                    {paymentTypes?.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.text}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+            </div>
+          </Card>
         </div>
 
-        {/* Order Summary — persists across every step, matching the reference wizard's own
-            always-visible sidebar. Total (Incl. Tax) and Total Amount both show the same
-            value on purpose (matches the reference layout's own redundant total-display
-            pattern, kept for fidelity rather than dropping the "duplicate"). */}
-        <div className="lg:sticky lg:top-0">
-          {/* No !h-auto — this is the other half of the equal-height pair: h-full lets the
-              sidebar stretch to match whichever main-column card is active (Order Details,
-              Item Table, or Complete Order), instead of leaving a gap under it when its own
-              content is shorter. */}
-          <Card className="shrink-0">
+        <div className="flex flex-col gap-4">
+          <Card className="!h-auto shrink-0">
             <h3 className="font-semibold text-text! mb-3">Order Summary</h3>
+            <p className="text-xs text-text-faint -mt-2 mb-3">Totals & VAT</p>
             <div className="space-y-2.5 text-sm">
               <div className="flex items-center justify-between">
-                <span className="text-text-muted">Items</span>
-                <span className="tabular-nums text-text!">{lines.length}</span>
+                <span className="text-text">Total (excl. tax)</span>
+                <span className="tabular-nums text-text!">{formatMoney(total)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-text-muted">Total Qty</span>
-                <span className="tabular-nums text-text!">{formatNumber(totalQty)}</span>
+                <span className="text-text">Total tax</span>
+                <span className="tabular-nums text-text!">{formatMoney(totalTax)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-text-muted">Subtotal (Excl. Tax)</span>
-                <span className="tabular-nums text-text!">{formatMoney(total)} ZMW</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-text-muted">Total Tax</span>
-                <span className="tabular-nums text-text!">{formatMoney(totalTax)} ZMW</span>
-              </div>
-              <div className="flex items-center justify-between border-t border-border pt-2.5">
-                <span className="text-text-muted">Total (Incl. Tax)</span>
-                <span className="font-bold tabular-nums text-info">{formatMoney(total + totalTax)} ZMW</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-text-muted">Total Amount</span>
-                <span className="font-bold tabular-nums text-success">{formatMoney(total + totalTax)} ZMW</span>
+                <span className="font-semibold text-text">Total (inc. tax)</span>
+                <span className="font-semibold tabular-nums text-text!">{formatMoney(total + totalTax)}</span>
               </div>
             </div>
-
-            <div className="mt-4 rounded-lg bg-surface-alt border border-border p-3">
-              <p className="text-xs text-text-faint mb-2">You can save this order as draft and complete it later.</p>
-              <button
-                type="button"
-                disabled={createMutation.isPending || !customerId}
-                onClick={() => handleSubmit(false)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-60"
-              >
-                <Save size={14} /> Save Draft
-              </button>
+          </Card>
+          <Card className="!h-auto shrink-0">
+            <h3 className="font-semibold text-text! mb-3">Totals</h3>
+            <div className="grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-lg bg-surface-alt p-3">
+                <p className="text-sm font-medium text-text">Total Quantity</p>
+                <p className="text-xl font-bold tabular-nums text-text!">{formatNumber(totalQty)}</p>
+              </div>
+              <div className="rounded-lg bg-surface-alt p-3">
+                <p className="text-sm font-medium text-text">Items</p>
+                <p className="text-xl font-bold tabular-nums text-text!">{lines.length}</p>
+              </div>
+            </div>
+          </Card>
+          <Card className="!h-auto shrink-0">
+            <h3 className="font-semibold text-text! mb-3">Notes</h3>
+            <div className="space-y-3">
+              <Field label="Note (public)">
+                <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} placeholder="Add any additional notes here..." rows={2} className={inputClasses} />
+              </Field>
+              <Field label="Note (private)">
+                <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} rows={2} className={inputClasses} />
+              </Field>
             </div>
           </Card>
         </div>

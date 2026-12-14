@@ -63,7 +63,7 @@ export function HotelSuiteReservations() {
                         <td className="px-3 py-2.5 text-brand font-semibold">{b.num}</td>
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-2">
-                            <span className={`shrink-0 w-6 h-6 rounded-full grid place-items-center text-[10px] font-bold ${ICON_STYLES[avatarColorFor(b.guest || '?')]}`}>
+                            <span className={`shrink-0 w-6 h-6 rounded-full grid place-items-center text-xs font-bold ${ICON_STYLES[avatarColorFor(b.guest || '?')]}`}>
                               {initialsFor(b.guest || '?')}
                             </span>
                             <span className="text-text!">{b.guest || '—'}</span>

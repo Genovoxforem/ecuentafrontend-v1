@@ -54,7 +54,7 @@ function EoqCell({ productId }: { productId: number }) {
   return (
     <span className="tabular-nums text-text-muted" title={data?.note || undefined}>
       {data && data.eoq > 0 ? data.eoq.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '0'}
-      {data && data.eoq <= 0 && data.note ? <span className="block max-w-40 whitespace-normal text-[11px] text-text-faint">{data.note}</span> : null}
+      {data && data.eoq <= 0 && data.note ? <span className="block max-w-40 whitespace-normal text-sm text-text-faint">{data.note}</span> : null}
     </span>
   )
 }

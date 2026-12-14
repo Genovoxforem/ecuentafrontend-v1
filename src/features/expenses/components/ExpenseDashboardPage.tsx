@@ -7,6 +7,7 @@ import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/Le
 import { ROUTES } from '../../../routes'
 import { useExpenseApprovals, useExpenseDashboard } from '../expensePages.queries'
 import { StatusBadge } from './expenseParts'
+import { fontPx } from '../../../shared/fontScale'
 
 // The dashboard prints its numbers and chart data itself (expense/dashboard.php), so this page shows
 // exactly those: all-time KPIs, the last six months by last-change date, the top expense types by line
@@ -82,7 +83,7 @@ export function ExpenseDashboardPage() {
               const value = k.label === 'Pending Approval' && waiting !== undefined ? String(waiting) : k.value
               return (
                 <Card key={k.label} className="relative !p-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-text-faint">{k.label}</p>
+                  <p className="text-sm font-semibold uppercase tracking-wide text-text-faint">{k.label}</p>
                   <p className="mt-1 text-2xl font-bold" style={{ color }}>
                     {value}
                     {k.currency && <span className="ml-1 text-xs font-medium">{k.currency}</span>}
@@ -104,8 +105,8 @@ export function ExpenseDashboardPage() {
               <ResponsiveContainer width="100%" height={280}>
                 <BarChart data={trend}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border, #e5e7eb)" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11.55 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11.55 }} axisLine={false} width={104} tickFormatter={(v) => money(Number(v), data.currency)} />
+                  <XAxis dataKey="label" tick={{ fontSize: fontPx('sm') }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: fontPx('sm') }} axisLine={false} width={104} tickFormatter={(v) => money(Number(v), data.currency)} />
                   <Tooltip formatter={(v) => [money(Number(v), data.currency, true), 'Total TTC']} />
                   <Bar dataKey="total" name="Total TTC" fill="#397db9" radius={[4, 4, 0, 0]} maxBarSize={80} />
                 </BarChart>
@@ -127,7 +128,7 @@ export function ExpenseDashboardPage() {
                       ))}
                     </Pie>
                     <Tooltip formatter={(v) => money(Number(v), data.currency, true)} />
-                    <Legend verticalAlign="bottom" iconType="circle" itemSorter={null} wrapperStyle={{ fontSize: 11.55 }} />
+                    <Legend verticalAlign="bottom" iconType="circle" itemSorter={null} wrapperStyle={{ fontSize: fontPx('sm') }} />
                   </PieChart>
                 </ResponsiveContainer>
               )}

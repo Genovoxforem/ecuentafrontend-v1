@@ -61,7 +61,7 @@ function IconButton({
       {title && (
         <span
           role="tooltip"
-          className={`pointer-events-none absolute top-full z-[70] mt-2 whitespace-nowrap rounded-md border border-(--color-accent-teal-2)/40 bg-gray-900 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover/tip:opacity-100 dark:bg-gray-700 ${
+          className={`pointer-events-none absolute top-full z-[70] mt-2 whitespace-nowrap rounded-md border border-(--color-accent-teal-2)/40 bg-gray-900 px-2 py-1 text-sm font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover/tip:opacity-100 dark:bg-gray-700 ${
             tooltipAlign === 'start' ? 'left-0' : 'left-1/2 -translate-x-1/2'
           }`}
         >
@@ -73,7 +73,7 @@ function IconButton({
 }
 
 function Badge({ count, color }: { count: number; color: string }) {
-  return <span className={`absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[10px] leading-4 text-white text-center ${color}`}>{count}</span>
+  return <span className={`absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-xs leading-4 text-white text-center ${color}`}>{count}</span>
 }
 
 function displayName(user: AuthUser | null) {
@@ -319,7 +319,7 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           </IconButton>
           {openPanel === 'pos' && (
             <div className="absolute right-0 top-full z-[60] mt-2 w-56 overflow-hidden rounded-lg border border-border bg-surface p-1 shadow-xl">
-              <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-text-faint">Open point of sale</p>
+              <p className="px-3 pb-1 pt-2 text-xs font-bold uppercase tracking-wider text-text-faint">Open point of sale</p>
               {[
                 { label: 'POS V1', sub: 'Classic layout', to: ROUTES.pos },
                 { label: 'POS V2', sub: 'New design', to: ROUTES.posV2 },

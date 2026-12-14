@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { Field, inputClasses } from '../../../shared/components/forms/FormField'
-import { LegacyReportTable } from '../../../shared/components/table/LegacyReportTable'
+import { MemberTableList } from './MemberTableList'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 import { memberTypesTable, type MemberTypeRow } from '../membersApi.data'
@@ -127,8 +127,9 @@ export function MemberTypesPage() {
   const update = useUpdateMemberType()
   const remove = useDeleteMemberType()
   const confirm = useConfirm()
-  const [open, setOpen] = useState(false)
   const [params, setParams] = useSearchParams()
+  // ?new=1: the classic menu "New" (adherents/type.php?action=create) opens the new member type form straight away.
+  const [open, setOpen] = useState(() => params.get('new') === '1')
   const editId = params.get('edit')
   const editing = editId ? data?.find((t) => t.id === editId) : undefined
   const closeEdit = () => {
@@ -198,7 +199,7 @@ export function MemberTypesPage() {
 
       {isLoading && <LegacyLoadingCard label="Loading member types…" />}
       {isError && <LegacyErrorCard title="Couldn't load member types" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}
-      {data && <LegacyReportTable title="Members types" table={memberTypesTable(data)} />}
+      {data && <MemberTableList table={memberTypesTable(data)} exportTitle="Members types" />}
     </div>
   )
 }

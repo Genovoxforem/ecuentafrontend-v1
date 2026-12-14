@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Loader2, ReceiptText, RefreshCw, Save, Search, X } from 'lucide-react'
+import { Loader2, Plus, ReceiptText, RefreshCw, Save, Search, X } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
@@ -128,9 +128,14 @@ export function CreateRebateInvoicePage() {
       scrollsInternally={false}
       header={
         <div className="flex w-full items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-            <ReceiptText size={20} className="text-brand" /> Create Rebate Invoice (Value Credit Note)
-          </h2>
+          {/* the classic custom/zra/rebate_create.php heading, line and title buttons (newecuenta, 11 Dec 2026) */}
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
+              <ReceiptText size={20} className="text-brand" /> Value credit notes
+            </h2>
+            <p className="text-sm text-text-muted">Review customer adjustments and create amount-only credits without returning stock.</p>
+          </div>
+          <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -141,6 +146,11 @@ export function CreateRebateInvoicePage() {
           >
             <RefreshCw size={14} className={isFetching || history.isFetching ? 'animate-spin' : ''} /> Refresh
           </button>
+          {/* the classic button opens the create view (and puts the focus on the customer when none is chosen) */}
+          <button type="button" onClick={() => setTab('new')} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
+            <Plus size={14} /> New value credit note
+          </button>
+          </div>
         </div>
       }
       footerLeft={null}
@@ -186,6 +196,8 @@ export function CreateRebateInvoicePage() {
           </p>
         </div>
       </Card>
+
+      {!socid && <div className="rounded-lg border border-border bg-surface-alt px-4 py-3 text-sm text-text">Choose a customer to view credit notes and available invoices.</div>}
 
       {socid && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">

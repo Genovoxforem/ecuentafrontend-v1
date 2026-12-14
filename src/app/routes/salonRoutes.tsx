@@ -1,7 +1,8 @@
 import { lazy } from 'react'
-import { Route } from 'react-router-dom'
+import { Navigate, Route } from 'react-router-dom'
 import { ROUTES } from '../../routes'
 import { RouteBoundary } from '../RouteBoundary'
+import { isModuleSwitchedOff } from '../../shared/switchedOffModules'
 
 const SalonSetupModule = lazy(() => import('../../modules/salon/SalonSetupModule').then((m) => ({ default: m.SalonSetupModule })))
 
@@ -11,9 +12,13 @@ export function salonRoutes() {
     <Route
       path={ROUTES.salonSetup}
       element={
-        <RouteBoundary>
-          <SalonSetupModule />
-        </RouteBoundary>
+        isModuleSwitchedOff('salon') ? (
+          <Navigate to={ROUTES.home} replace />
+        ) : (
+          <RouteBoundary>
+            <SalonSetupModule />
+          </RouteBoundary>
+        )
       }
     />
   )

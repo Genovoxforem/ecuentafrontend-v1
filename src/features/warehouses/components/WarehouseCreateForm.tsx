@@ -1,102 +1,99 @@
-import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
-import { Warehouse, LoaderCircle, X, Check } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { LoaderCircle } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { useCustomerLookups } from '../../customers/thirdPartyOptions.queries'
+import { useCategories } from '../../customers/categories.queries'
 import { useCreateWarehouseReal, useWarehouses } from '../warehouseExtras.queries'
-import { StickyFormShell, WizardStep } from '../../../shared/components/layout/StickyFormShell'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 
 const inputCls = 'w-full h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
-const selectCls = inputCls + ' appearance-none'
+const areaCls = 'w-full min-h-9 px-3 py-1.5 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
+// llx_c_country id of Zambia: the live form's default country.
+const ZAMBIA = '239'
 
 function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
     <div>
-      <label className={`block text-sm mb-1 ${required ? 'text-danger' : 'text-text-muted'}`}>
+      <label className="mb-1 block text-sm text-text-muted">
         {label}
-        {required && '*'}
+        {required && <span className="text-danger">*</span>}
       </label>
       {children}
     </div>
   )
 }
 
-// Submits to the quicklinks_ajax.php?type=savewarehouse handler (an INSERT
-// INTO llx_entrepot — see warehouseExtras.queries.ts). "Add in"
-// (fk_parent) and Country use the warehouse list itself and the numeric
-// llx_c_country ids from societe/api/meta.php's wizard_options (the same
-// source the Third Party create wizard uses) — quicklinks_ajax.php's own
-// country_id column needs that numeric id, not an ISO code.
+// The live "New warehouse / Stock Location" page (product/stock/card.php?action=create) is one page: Ref.*, Short name
+// location, Add in | Zip Code, Description, Address | City, Country, Phone | Fax, Status | Tags/categories, then Create
+// and Cancel. "Add in" offers "Select a warehouse" and the warehouses, with the first warehouse chosen, as the live
+// select does; Country starts on Zambia. The tag choices are the product tags, the list the live form shows. Saved
+// through product/stock/fapi/warehouse.php (warehouseExtras.queries.ts).
 export function WarehouseCreateForm() {
   const navigate = useNavigate()
   const createWarehouse = useCreateWarehouseReal()
   const { data: lookups } = useCustomerLookups()
+  const { data: tagData } = useCategories(0)
   const existingWarehouses = useWarehouses()
 
   const [ref, setRef] = useState('')
   const [shortName, setShortName] = useState('')
-  const [fkParent, setFkParent] = useState('')
+  const [fkParent, setFkParent] = useState<string | null>(null)
   const [zip, setZip] = useState('')
   const [description, setDescription] = useState('')
   const [address, setAddress] = useState('')
   const [city, setCity] = useState('')
-  const [countryId, setCountryId] = useState('')
+  const [countryId, setCountryId] = useState(ZAMBIA)
   const [phone, setPhone] = useState('')
   const [fax, setFax] = useState('')
   const [status, setStatus] = useState<'Open' | 'Closed'>('Open')
+  const [tags, setTags] = useState<string[]>([])
   const [error, setError] = useState('')
 
-  function handleCreate() {
+  useEffect(() => {
+    if (fkParent === null && existingWarehouses.length) setFkParent(String(existingWarehouses[0].id))
+  }, [existingWarehouses, fkParent])
+
+  function handleCreate(e: React.FormEvent) {
+    e.preventDefault()
     if (!ref.trim()) return setError('Ref. is required!')
     setError('')
     createWarehouse.mutate(
-      { ref: ref.trim(), shortName, fkParent, description, address, zip, city, countryId, phone, fax, status },
       {
-        onSuccess: () => navigate(ROUTES.warehouseList),
+        ref: ref.trim(),
+        shortName,
+        fkParent: fkParent && fkParent !== '-1' ? fkParent : '',
+        description,
+        address,
+        zip,
+        city,
+        countryId,
+        phone,
+        fax,
+        status,
+        categories: tags.map(Number),
+      },
+      {
+        onSuccess: (r) => navigate(r.id ? ROUTES.warehouseDetail.replace(':id', String(r.id)) : ROUTES.warehouseList),
         onError: (err) => setError(err instanceof Error ? err.message : 'Failed to create warehouse.'),
       },
     )
   }
 
   return (
-    <StickyFormShell
-      wizard={[{title:'Warehouse Details',subtitle:'Ref, name & status'},{title:'Address & Contact',subtitle:'Location and phone'}]}
-      header={
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <Warehouse size={20} className="text-brand" /> New warehouse / Stock Location
-        </h2>
-      }
-      footerLeft={
-        <Link to={ROUTES.warehouseList} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-          <X size={14} /> Cancel
-        </Link>
-      }
-      footerRight={
-        <button
-          type="button"
-          disabled={createWarehouse.isPending}
-          onClick={handleCreate}
-          className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-        >
-          {createWarehouse.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Create
-        </button>
-      }
-    >
+    <form onSubmit={handleCreate} className="space-y-3">
       {error && <p className="text-sm font-medium text-danger">{error}</p>}
-
-      <WizardStep n={0}>
       <Card>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-3">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-3">
           <Field label="Ref." required>
-            <input value={ref} onChange={(e) => setRef(e.target.value)} className={inputCls} />
+            <input value={ref} onChange={(e) => setRef(e.target.value)} autoFocus className={inputCls} />
           </Field>
           <Field label="Short name location">
             <input value={shortName} onChange={(e) => setShortName(e.target.value)} className={inputCls} />
           </Field>
           <Field label="Add in">
-            <select value={fkParent} onChange={(e) => setFkParent(e.target.value)} className={selectCls}>
-              <option value="">None</option>
+            <select value={fkParent ?? '-1'} onChange={(e) => setFkParent(e.target.value)} className={inputCls}>
+              <option value="-1">Select a warehouse</option>
               {existingWarehouses.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.ref}
@@ -104,36 +101,23 @@ export function WarehouseCreateForm() {
               ))}
             </select>
           </Field>
-          <Field label="Description">
-            <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} />
-          </Field>
-          <Field label="Status">
-            <select value={status} onChange={(e) => setStatus(e.target.value as 'Open' | 'Closed')} className={selectCls}>
-              <option>Open</option>
-              <option>Closed</option>
-            </select>
-          </Field>
-        </div>
-      </Card>
-      </WizardStep>
-      <WizardStep n={1}>
-      <Card>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-3">
           <Field label="Zip Code">
-            <input value={zip} onChange={(e) => setZip(e.target.value)} className={inputCls} />
+            <input value={zip} onChange={(e) => setZip(e.target.value)} autoComplete="off" className={inputCls} />
+          </Field>
+          <Field label="Description">
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={1} className={areaCls} />
           </Field>
           <Field label="Address">
-            <input value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} />
+            <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={1} className={areaCls} />
           </Field>
           <Field label="City">
-            <input value={city} onChange={(e) => setCity(e.target.value)} className={inputCls} />
+            <input value={city} onChange={(e) => setCity(e.target.value)} autoComplete="off" className={inputCls} />
           </Field>
           <Field label="Country">
-            <select value={countryId} onChange={(e) => setCountryId(e.target.value)} className={selectCls}>
-              <option value="">Select…</option>
+            <select value={countryId} onChange={(e) => setCountryId(e.target.value)} className={inputCls}>
               {(lookups?.countries ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.label}
+                  {c.code ? `${c.label} (${c.code})` : c.label}
                 </option>
               ))}
             </select>
@@ -144,9 +128,37 @@ export function WarehouseCreateForm() {
           <Field label="Fax">
             <input value={fax} onChange={(e) => setFax(e.target.value)} className={inputCls} />
           </Field>
+          <Field label="Status">
+            <select value={status} onChange={(e) => setStatus(e.target.value as 'Open' | 'Closed')} className={inputCls}>
+              <option value="Closed">Closed</option>
+              <option value="Open">Open</option>
+            </select>
+          </Field>
+          <div className="hidden md:block" />
+          <Field label="Tags/categories">
+            <select
+              multiple
+              value={tags}
+              onChange={(e) => setTags(Array.from(e.target.selectedOptions, (o) => o.value))}
+              className={`${areaCls} h-24`}
+            >
+              {(tagData?.items ?? []).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </Field>
         </div>
       </Card>
-      </WizardStep>
-    </StickyFormShell>
+      <div className="flex justify-end gap-2">
+        <button type="submit" disabled={createWarehouse.isPending} className="flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60">
+          {createWarehouse.isPending && <LoaderCircle size={14} className="animate-spin" />} Create
+        </button>
+        <button type="button" onClick={() => navigate(-1)} className="rounded-md bg-danger px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+          Cancel
+        </button>
+      </div>
+    </form>
   )
 }

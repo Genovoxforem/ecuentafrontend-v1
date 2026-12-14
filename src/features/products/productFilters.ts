@@ -77,7 +77,9 @@ export function matchesProductFilters(
 
   if (filters.isRrp && !(row.rrp > 0)) return false
 
-  if (filters.finished !== '-1' && String(row.finished) !== filters.finished) return false
+  // A service has no `finished` value in the list but is shown (and exported by the server) as nature 3, Service.
+  const finished = row.finished || (row.type === 'service' ? 3 : 0)
+  if (filters.finished !== '-1' && String(finished) !== filters.finished) return false
 
   // The list's own tobatch value (0 off, 1 lot, 2 serial), compared as a number rather than by its label.
   if (filters.tobatch !== '-1' && String(rich?.toBatch ?? '') !== filters.tobatch) return false
@@ -101,7 +103,8 @@ export function matchesProductFilters(
   // what's shown.
   const effectiveStock = rich ? rich.stockPhysical : row.stock
   if (filters.stockFilter === '1' && !(effectiveStock < 0)) return false
-  if (filters.stockFilter === '2' && effectiveStock !== 0) return false
+  // "Empty" is the classic p.stock = 0: no stock figure at all (stockMissing) is not empty.
+  if (filters.stockFilter === '2' && (effectiveStock !== 0 || rich?.stockMissing)) return false
   if (filters.stockFilter === '3' && !(effectiveStock > 0)) return false
 
   if (filters.dateStart || filters.dateEnd) {

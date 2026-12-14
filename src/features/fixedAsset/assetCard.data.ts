@@ -5,11 +5,11 @@ import { ASSET_KEY, invalidateAssetData } from './assetList.data'
 
 const cardKey = (id: number) => [...ASSET_KEY, 'card', id] as const
 
-// asset/api/assets.php?action=get&id=: the whole card (values, schedule, policies, claims, transfers, ledger lines, history, rights).
+// asset/fapi/assets.php?action=get&id=: the whole card (values, schedule, policies, claims, transfers, ledger lines, history, rights).
 export function useAssetCard(id: number) {
   return useQuery({
     queryKey: cardKey(id),
-    queryFn: ({ signal }) => assetGet<AssetCard>('assets.php', { action: 'get', id }, signal),
+    queryFn: () => assetGet<AssetCard>('assets.php', { action: 'get', id }),
     enabled: id > 0,
   })
 }

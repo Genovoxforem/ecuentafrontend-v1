@@ -1,39 +1,28 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { fapiPost } from '../../api/fapiEnvelope'
 import { setTicketStatus } from './tickets.queries'
+import { ticketTabKey } from './ticketTabs.data'
 
-// Every write action below follows the PHP source of
-// ticket/{card,contact,document,followup,chat}.php. None of these scrape a
-// page's rendered HTML for data; the one HTML read (scrapeTicketToken) only
-// pulls the hidden CSRF `token` field, the same technique used elsewhere in
-// this app (customerDetailTabs.queries.ts's scrapeSocieteToken).
-//
-// Three of card.php's 6 action buttons have no backend action behind their
-// visible label that this app can use, so they are not implemented as
-// mutations here — see TicketDetail.tsx for how each is shown disabled:
-//  - "Send Email" (presend_addmessage + send_email=1) triggers Dolibarr's
-//    full mail-compose flow (core/actions_sendmails.inc.php) — a much
-//    bigger, higher-risk form (to/cc/subject/attachments) not wired here.
-//  - "Create Job Card" is a plain link to fichinter/create.php, a raw PHP
-//    page this app must not route to.
-//  - "Modify" in the reference opens inline editors for Type/Ticket
-//    Group/Severity via change_property — those 3 dictionaries have no
-//    JSON API (same gap as TicketCreateForm.tsx), so only Subject
-//    (setsubject, wired below) is editable.
-
-async function scrapeTicketToken(id: string): Promise<string> {
-  const res = await fetch(`/ticket/card.php?id=${id}`, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  const html = await res.text()
-  const match = html.match(/name="token"\s+value="([^"]+)"/)
-  if (!match) throw new Error('Could not find a CSRF token on the ticket page.')
-  return match[1]
+// After a write in a tab, that tab's list is read again.
+function useTabRefresh(id: string | undefined, tab: string) {
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries({ queryKey: ticketTabKey(id, tab) })
 }
 
-async function classicPost(url: string, params: Record<string, string>) {
-  const token = await scrapeTicketToken(params.id)
-  const res = await fetch(url, { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ ...params, token }) })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-}
+// The ticket card's writes on key-authenticated ticket/fapi (4 Dec 2026), replacing the classic card / contact / document / followup / chat
+// pages and their CSRF token (the same Ticket class calls; 422 / 409 / 403 with the reason before any write, which fapiPost turns into the
+// error text):
+//   card.php      action=reopen | close | delete | assign_user | setsubject       (API #500)
+//   contact.php   action=addcontact                                              (API #502)
+//   document.php  action=upload (multipart userfile[]) | link                    (API #503)
+//   followup.php  action=add_followup                                            (API #504)
+//   chat.php      action=add_chat_message                                        (API #501)
+// The backend compared each with the classic action on its whtest clone. None was run on newecuenta (it holds no ticket).
+// Not built here: "Send Email" (the mail-compose form), "Create Job Card" and the Type / Ticket group / Severity editors (card.php
+// change_property exists now; the editors are not built).
+
+const T = '/ticket/fapi'
+const ticketPost = (file: string, id: string | undefined, body: Record<string, unknown>) => fapiPost(`${T}/${file}`, { id: Number(id), ...body })
 
 function invalidateTicket(queryClient: ReturnType<typeof useQueryClient>, id: string | undefined) {
   queryClient.invalidateQueries({ queryKey: ['tickets', 'detail', id] })
@@ -55,101 +44,81 @@ export function useChangeTicketStatus(id: string | undefined, trackId: string | 
   })
 }
 
-// Classic card.php?action=confirm_reopen: the status returns to its
-// assigned/unread state depending on fk_user_assign.
-export function useReopenTicket(id: string | undefined, trackId: string | undefined) {
+// reopen (ticket.manage): the status returns to its assigned / unread state depending on the assignee; 409 for an open ticket.
+export function useReopenTicket(id: string | undefined, _trackId?: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => classicPost(`/ticket/card.php?id=${id}`, { id: id!, track_id: trackId ?? '', action: 'confirm_reopen' }),
+    mutationFn: () => ticketPost('card.php', id, { action: 'reopen' }),
     onSuccess: () => invalidateTicket(queryClient, id),
   })
 }
 
-// Classic card.php?action=confirm_close — confirm_close's own handler never
-// reads a contactid (only close(), which doesn't require one either), so
-// this is safe to submit without a notify-contact picker.
-export function useCloseTicket(id: string | undefined, trackId: string | undefined) {
+export function useCloseTicket(id: string | undefined, _trackId?: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => classicPost(`/ticket/card.php?id=${id}`, { id: id!, track_id: trackId ?? '', action: 'confirm_close', confirm: 'yes' }),
+    mutationFn: () => ticketPost('card.php', id, { action: 'close' }),
     onSuccess: () => invalidateTicket(queryClient, id),
   })
 }
 
-export function useDeleteTicket(id: string | undefined, trackId: string | undefined) {
+export function useDeleteTicket(id: string | undefined, _trackId?: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => classicPost(`/ticket/card.php?id=${id}`, { id: id!, track_id: trackId ?? '', action: 'confirm_delete_ticket', confirm: 'yes' }),
+    mutationFn: () => ticketPost('card.php', id, { action: 'delete' }),
     onSuccess: () => invalidateTicket(queryClient, id),
   })
 }
 
-// Assigning a user also flips status to Assigned server-side (the same
-// behavior as on ticket creation); fk_user_assign=0 unassigns.
-export function useAssignTicketUser(id: string | undefined, trackId: string | undefined) {
+// Assigning a user also flips the status to Assigned and swaps the SUPPORTTEC contact server-side; fk_user_assign 0 unassigns.
+export function useAssignTicketUser(id: string | undefined, _trackId?: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (userId: string) =>
-      classicPost(`/ticket/card.php?id=${id}`, { id: id!, track_id: trackId ?? '', action: 'assign_user', btn_assign_user: '1', fk_user_assign: userId }),
+    mutationFn: (userId: string) => ticketPost('card.php', id, { action: 'assign_user', fk_user_assign: Number(userId) || 0 }),
     onSuccess: () => invalidateTicket(queryClient, id),
   })
 }
 
-export function useUpdateTicketSubject(id: string | undefined, trackId: string | undefined) {
+export function useUpdateTicketSubject(id: string | undefined, _trackId?: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (subject: string) => classicPost(`/ticket/card.php?id=${id}`, { id: id!, track_id: trackId ?? '', action: 'setsubject', subject }),
+    mutationFn: (subject: string) => ticketPost('card.php', id, { action: 'setsubject', subject }),
     onSuccess: () => invalidateTicket(queryClient, id),
   })
 }
 
 // ── Contacts/Addresses tab ───────────────────────────────────────────────
-// contact.php has no read API at all — this app's own tab can only show
-// what it adds in the current browser session, not the ticket's real full
-// contact list (see TicketDetail.tsx's SessionOnlyBanner).
-export function useAddTicketUserContact(id: string | undefined, trackId: string | undefined) {
+// 409 "This contact is already defined as contact for this type" for a duplicate.
+export function useAddTicketUserContact(id: string | undefined, _trackId?: string | undefined) {
+  const refresh = useTabRefresh(id, 'contacts')
   return useMutation({
-    mutationFn: (userId: string) =>
-      classicPost(`/ticket/contact.php?id=${id}`, { id: id!, track_id: trackId ?? '', action: 'addcontact', source: 'internal', userid: userId, typecontact: 'SUPPORTTEC' }),
+    onSuccess: refresh,
+    mutationFn: (userId: string) => ticketPost('contact.php', id, { action: 'addcontact', source: 'internal', userid: Number(userId), typecontact: 'SUPPORTTEC' }),
   })
 }
 
 // ── Linked Files tab ─────────────────────────────────────────────────────
-// Same generic core/actions_linkedfiles.inc.php include already wired for
-// Sales Orders (orderDetail.queries.ts's useUploadOrderDocument/
-// useLinkOrderDocument) — identical field contract, objecttype='ticket'.
-// No read API either (document.php only ever server-renders its own
-// table), so this tab is also session-only for what it lists back.
+// 409 for a file name that exists already.
 export function useUploadTicketDocument(id: string | undefined) {
+  const refresh = useTabRefresh(id, 'documents')
   return useMutation({
+    onSuccess: refresh,
     mutationFn: async (file: File) => {
-      const token = await scrapeTicketToken(id!)
       const body = new FormData()
-      body.set('token', token)
-      body.set('section_dir', '')
-      body.set('section_id', '0')
+      body.set('action', 'upload')
       body.set('userfile[]', file)
-      body.set('sendit', 'Upload')
-      const res = await fetch(`/ticket/document.php?id=${id}`, { method: 'POST', credentials: 'same-origin', body })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
+      await fapiPost(`${T}/document.php`, body, { id })
     },
   })
 }
 export function useLinkTicketDocument(id: string | undefined) {
+  const refresh = useTabRefresh(id, 'documents')
   return useMutation({
-    mutationFn: async (input: { link: string; label: string }) => {
-      const token = await scrapeTicketToken(id!)
-      const body = new URLSearchParams({ token, link: input.link, label: input.label, objecttype: 'ticket', objectid: id ?? '', linkit: 'Link' })
-      const res = await fetch(`/ticket/document.php?id=${id}`, { method: 'POST', credentials: 'same-origin', body })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-    },
+    onSuccess: refresh,
+    mutationFn: (input: { link: string; label: string }) => ticketPost('document.php', id, { action: 'link', link: input.link, label: input.label }),
   })
 }
 
-// ── Follow-up tab (bespoke llx_ticket_followup table) ───────────────────
-// No read API — same session-only treatment. add_followup's response never
-// reveals the new row's real id (a plain redirect), so update/delete on a
-// just-created item aren't wired either — only the one-shot add.
+// ── Follow-up tab (llx_ticket_followup) ─────────────────────────────────
 export const WORK_STATUS_OPTIONS = [
   { value: 'pending', label: 'Pending' },
   { value: 'working', label: 'Working' },
@@ -172,16 +141,17 @@ export interface AddFollowupInput {
   workStatus: string
   processingStatus: string
 }
-export function useAddTicketFollowup(id: string | undefined, trackId: string | undefined) {
+// 422 for an empty title + description or a deadline not in YYYY-MM-DD.
+export function useAddTicketFollowup(id: string | undefined, _trackId?: string | undefined) {
+  const refresh = useTabRefresh(id, 'followups')
   return useMutation({
+    onSuccess: refresh,
     mutationFn: (input: AddFollowupInput) =>
-      classicPost(`/ticket/followup.php?id=${id}`, {
-        id: id!,
-        track_id: trackId ?? '',
+      ticketPost('followup.php', id, {
         action: 'add_followup',
         task_title: input.taskTitle,
         followup_description: input.description,
-        fk_assigned_user: input.assignedUserId,
+        fk_assigned_user: Number(input.assignedUserId) || 0,
         task_deadline: input.taskDeadline,
         ticket_tag: input.ticketTag,
         work_status: input.workStatus,
@@ -191,20 +161,12 @@ export function useAddTicketFollowup(id: string | undefined, trackId: string | u
 }
 
 // ── Chat tab ─────────────────────────────────────────────────────────────
-// Also session-only for the same reason (no read API) — but note this
-// shares the same underlying llx_actioncomm rows as card.php's "Send
-// Email"/"Add A Private Message" buttons (both write TICKET_MSG* codes
-// there), so this one form genuinely covers both of those, minus the
-// actual email-sending side effect.
-export function useAddChatMessage(id: string | undefined, trackId: string | undefined) {
+// The same agenda rows (TICKET_MSG / TICKET_MSG_PRIVATE) as the card's messages, without sending a mail; 409 on a closed ticket.
+export function useAddChatMessage(id: string | undefined, _trackId?: string | undefined) {
+  const refresh = useTabRefresh(id, 'chat')
   return useMutation({
+    onSuccess: refresh,
     mutationFn: (input: { message: string; private: boolean }) =>
-      classicPost(`/ticket/chat.php?id=${id}`, {
-        id: id!,
-        track_id: trackId ?? '',
-        action: 'add_chat_message',
-        chat_message: input.message,
-        private_message: input.private ? '1' : '0',
-      }),
+      ticketPost('chat.php', id, { action: 'add_chat_message', chat_message: input.message, private_message: input.private ? 1 : 0 }),
   })
 }

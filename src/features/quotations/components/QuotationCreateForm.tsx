@@ -7,6 +7,7 @@ import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
 import { Field, inputClasses } from '../../../shared/components/forms/FormField'
+import { BarcodeScanInput } from '../../../shared/components/forms/BarcodeScanInput'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import { Avatar } from '../../../shared/components/Avatar'
 import { addQuotationLine, createQuotation, deleteQuotation, fetchQuotationFormOptions, quotationAction } from '../../../api/quotations'
@@ -31,6 +32,7 @@ interface QuotationDictionaries {
   shippingMethods: DictOption[]
   currencies: DictOption[]
   incoterms: DictOption[]
+  bankAccounts: DictOption[]
 }
 function useQuotationDictionaries() {
   return useQuery({
@@ -48,6 +50,11 @@ function useQuotationDictionaries() {
         shippingMethods: map(options.shipping_methods),
         currencies: map(options.multicurrencies),
         incoterms: map(options.incoterms),
+        // The live select shows the account's label alone; form_options puts its code in front of it ("Cash_Account Bank").
+        bankAccounts: map(options.bank_accounts ?? []).map((a) => {
+          const code = options.bank_accounts?.find((o) => String(o.value) === a.id)?.code
+          return code && a.text.startsWith(`${code} `) ? { ...a, text: a.text.slice(code.length + 1) } : a
+        }),
       }
     },
     staleTime: 1000 * 60 * 10,
@@ -117,6 +124,8 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
   const [demandReasonId, setDemandReasonId] = useState('')
   const [shippingMethodId, setShippingMethodId] = useState('')
   const [condReglementId, setCondReglementId] = useState('')
+  const [modeReglementId, setModeReglementId] = useState('')
+  const [bankAccountId, setBankAccountId] = useState('')
   const [currencyCode, setCurrencyCode] = useState('')
   const [exchangeRate, setExchangeRate] = useState('1.0')
   const [incotermId, setIncotermId] = useState('')
@@ -289,6 +298,8 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
         demand_reason_id: demandReasonId ? Number(demandReasonId) : undefined,
         shipping_method_id: shippingMethodId ? Number(shippingMethodId) : undefined,
         cond_reglement_id: condReglementId ? Number(condReglementId) : undefined,
+        mode_reglement_id: modeReglementId ? Number(modeReglementId) : undefined,
+        fk_account: bankAccountId ? Number(bankAccountId) : undefined,
         fk_incoterms: incotermId ? Number(incotermId) : undefined,
         location_incoterms: incotermLocation || undefined,
         multicurrency_code: currencyCode || undefined,
@@ -330,6 +341,10 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
     }
     if (lines.length === 0) {
       setFormError('At least one item is required.')
+      return
+    }
+    if (!modeReglementId) {
+      setFormError('Payment type is required.')
       return
     }
     createMutation.mutate(validate)
@@ -418,7 +433,7 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
             onClick={() => handleSubmit(false)}
             className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-60"
           >
-            <Save size={14} /> Save As Draft
+            <Save size={14} /> Save Draft
           </button>
           <button
             type="button"
@@ -427,14 +442,19 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
             className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
           >
             {createMutation.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
-            {createMutation.isPending ? 'Creating…' : 'Create Quotation'}
+            {createMutation.isPending ? 'Creating…' : 'Validate & Create'}
           </button>
         </>
       }
     >
-      <div className="flex flex-col gap-4 flex-1 shrink-0">
+      {/* The live page (comm/propal/index_v2.php, newecuenta 10 Dec 2026): Customer & Quotation Details, Item Table and Additional
+          Information on the left; Proposal Summary, Totals and Notes on the right. */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 flex-1 shrink-0">
+        <div className="flex flex-col gap-4 min-w-0">
         <Card className="!h-auto shrink-0">
-          <div className="mb-4">
+          <h3 className="font-semibold text-text!">Customer & Quotation Details</h3>
+          <p className="text-sm text-text-faint mb-4">Customer, reference, dates, currency & project</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
             <Field label="Customer" required>
               {fixedCustomerId ? (
                 <div className={`${inputClasses} flex items-center gap-2`}>
@@ -451,9 +471,6 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
                 <SearchableSelect value={customerId} onChange={setCustomerId} options={customerOptions ?? []} placeholder={customersLoading ? 'Loading…' : 'Select a third party'} />
               )}
             </Field>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
             <Field label="Date" required>
               <div className="flex items-center gap-2">
                 <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClasses} />
@@ -461,6 +478,15 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
                   Now
                 </button>
               </div>
+            </Field>
+            <Field label="Ref. customer">
+              <input type="text" value={refCustomer} onChange={(e) => setRefCustomer(e.target.value)} className={inputClasses} />
+            </Field>
+            <Field label="Validity ending date" required>
+              <input type="date" value={validityDate} onChange={(e) => setValidityDate(e.target.value)} className={inputClasses} />
+            </Field>
+            <Field label="Planned date of delivery">
+              <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={inputClasses} />
             </Field>
             <Field label="Project">
               <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={inputClasses}>
@@ -472,59 +498,6 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
                 ))}
               </select>
             </Field>
-            <Field label="Validity ending date" required>
-              <input type="date" value={validityDate} onChange={(e) => setValidityDate(e.target.value)} className={inputClasses} />
-            </Field>
-
-            <Field label="Planned date of delivery">
-              <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={inputClasses} />
-            </Field>
-            <Field label="Ref. customer">
-              <input type="text" value={refCustomer} onChange={(e) => setRefCustomer(e.target.value)} className={inputClasses} />
-            </Field>
-            <Field label="Availability Period">
-              <select value={availabilityId} onChange={(e) => setAvailabilityId(e.target.value)} className={inputClasses}>
-                <option value="">Select an availability delay</option>
-                {dictionaries?.availabilityDelays.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.text}
-                  </option>
-                ))}
-              </select>
-            </Field>
-
-            <Field label="Source">
-              <select value={demandReasonId} onChange={(e) => setDemandReasonId(e.target.value)} className={inputClasses}>
-                <option value="">Select a source</option>
-                {dictionaries?.demandReasons.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.text}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Shipping Method">
-              <select value={shippingMethodId} onChange={(e) => setShippingMethodId(e.target.value)} className={inputClasses}>
-                <option value="">Select a shipping method</option>
-                {dictionaries?.shippingMethods.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.text}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Payment Terms">
-              <select value={condReglementId} onChange={(e) => setCondReglementId(e.target.value)} className={inputClasses}>
-                <option value="">Select a payment terms</option>
-                {dictionaries?.paymentTerms.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.text}
-                  </option>
-                ))}
-              </select>
-            </Field>
-
-            <div className="col-span-full grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <div>
               <span className="text-sm text-text">Currency</span>
               <select
@@ -544,27 +517,6 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
               </select>
               <p className="text-xs text-text-faint mt-1">Rate: {exchangeRate}</p>
             </div>
-            <Field label="Incoterms">
-              <div className="flex items-center gap-2">
-                <select value={incotermId} onChange={(e) => setIncotermId(e.target.value)} className={inputClasses}>
-                  <option value="">Select a incoterms</option>
-                  {dictionaries?.incoterms.map((incoterm) => (
-                    <option key={incoterm.id} value={incoterm.id}>
-                      {incoterm.text}
-                    </option>
-                  ))}
-                </select>
-                <input type="text" placeholder="Location" value={incotermLocation} onChange={(e) => setIncotermLocation(e.target.value)} className={inputClasses} />
-              </div>
-            </Field>
-
-            <Field label="Note (public)">
-              <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} rows={2} className={inputClasses} />
-            </Field>
-            <Field label="Note (private)">
-              <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} rows={2} className={inputClasses} />
-            </Field>
-            </div>
           </div>
         </Card>
 
@@ -572,6 +524,7 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
           <div className="flex items-center justify-between px-2 py-3 border-b border-border">
             <h3 className="font-semibold text-text!">Item Table</h3>
             <div className="flex flex-wrap items-center gap-2 pr-2">
+              <BarcodeScanInput products={products} onFound={pickDraftProduct} />
               <input ref={uploadInput} type="file" name="upload_product" accept=".xls, .csv" aria-label="Products file" className="max-w-56 text-xs text-text-muted file:mr-2 file:rounded-md file:border file:border-border file:bg-surface file:px-2 file:py-1 file:text-xs" />
               <button type="button" onClick={() => void uploadProducts()} className="flex items-center gap-1 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-brand hover:bg-surface-hover">
                 <Upload size={13} /> Upload Products
@@ -722,22 +675,130 @@ export function QuotationCreateForm({ fixedCustomerId, backTo }: { fixedCustomer
         </Card>
 
         <Card className="!h-auto shrink-0">
-          <h3 className="font-semibold text-text! mb-3">Totals</h3>
-          <div className="space-y-2 text-sm max-w-sm ml-auto">
-            <div className="flex items-center justify-between">
-              <span className="text-text-muted">Total (Excl. Tax):</span>
-              <span className="tabular-nums text-text!">{formatMoney(totalExcl)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-text-muted">Total Tax:</span>
-              <span className="tabular-nums text-text!">{formatMoney(totalTax)}</span>
-            </div>
-            <div className="flex items-center justify-between border-t border-border pt-2">
-              <span className="text-text-muted font-medium">Total (Inc. Tax):</span>
-              <span className="font-bold tabular-nums text-info">{formatMoney(totalExcl + totalTax)}</span>
-            </div>
+          <h3 className="font-semibold text-text!">Additional Information</h3>
+          <p className="text-sm text-text-faint mb-4">Availability, payment & shipping</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
+            <Field label="Availability Period">
+              <select value={availabilityId} onChange={(e) => setAvailabilityId(e.target.value)} className={inputClasses}>
+                <option value="">Select an availability delay</option>
+                {dictionaries?.availabilityDelays.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.text}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Source">
+              <select value={demandReasonId} onChange={(e) => setDemandReasonId(e.target.value)} className={inputClasses}>
+                <option value="">Select a source</option>
+                {dictionaries?.demandReasons.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.text}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Shipping Method">
+              <select value={shippingMethodId} onChange={(e) => setShippingMethodId(e.target.value)} className={inputClasses}>
+                <option value="">Select a shipping method</option>
+                {dictionaries?.shippingMethods.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.text}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Incoterms">
+              <div className="flex items-center gap-2">
+                <select value={incotermId} onChange={(e) => setIncotermId(e.target.value)} className={inputClasses}>
+                  <option value="">Select a incoterms</option>
+                  {dictionaries?.incoterms.map((incoterm) => (
+                    <option key={incoterm.id} value={incoterm.id}>
+                      {incoterm.text}
+                    </option>
+                  ))}
+                </select>
+                <input type="text" placeholder="Location" value={incotermLocation} onChange={(e) => setIncotermLocation(e.target.value)} className={inputClasses} />
+              </div>
+            </Field>
+            <Field label="Payment Terms">
+              <select value={condReglementId} onChange={(e) => setCondReglementId(e.target.value)} className={inputClasses}>
+                <option value="">Select a payment terms</option>
+                {dictionaries?.paymentTerms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.text}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Payment Type" required>
+              <select value={modeReglementId} onChange={(e) => setModeReglementId(e.target.value)} className={inputClasses}>
+                <option value="">Select a payment type</option>
+                {dictionaries?.paymentMethods.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.text}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Bank account">
+              <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} className={inputClasses}>
+                <option value="">Select a bank account</option>
+                {dictionaries?.bankAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.text}
+                  </option>
+                ))}
+              </select>
+            </Field>
           </div>
         </Card>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <Card className="!h-auto shrink-0">
+            <h3 className="font-semibold text-text!">Proposal Summary</h3>
+            <p className="text-xs text-text-faint mb-3">Totals & VAT</p>
+            <div className="space-y-2.5 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-text">Total (excl. tax)</span>
+                <span className="tabular-nums text-text!">{formatMoney(totalExcl)} ZMW</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-text">Total tax</span>
+                <span className="tabular-nums text-text!">{formatMoney(totalTax)} ZMW</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-text">Total (inc. tax)</span>
+                <span className="font-semibold tabular-nums text-text!">{formatMoney(totalExcl + totalTax)} ZMW</span>
+              </div>
+            </div>
+          </Card>
+          <Card className="!h-auto shrink-0">
+            <h3 className="font-semibold text-text! mb-3">Totals</h3>
+            <div className="grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-lg bg-surface-alt p-3">
+                <p className="text-sm font-medium text-text">Total Quantity</p>
+                <p className="text-xl font-bold tabular-nums text-text!">{formatNumber(totalQty)}</p>
+              </div>
+              <div className="rounded-lg bg-surface-alt p-3">
+                <p className="text-sm font-medium text-text">Items</p>
+                <p className="text-xl font-bold tabular-nums text-text!">{lines.length}</p>
+              </div>
+            </div>
+          </Card>
+          <Card className="!h-auto shrink-0">
+            <h3 className="font-semibold text-text! mb-3">Notes</h3>
+            <div className="space-y-3">
+              <Field label="Note (public)">
+                <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} placeholder="Add any additional notes here..." rows={2} className={inputClasses} />
+              </Field>
+              <Field label="Note (private)">
+                <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} rows={2} className={inputClasses} />
+              </Field>
+            </div>
+          </Card>
+        </div>
       </div>
     </StickyFormShell>
   )

@@ -21,7 +21,6 @@ const BACKEND_OWNED_PATHS = [
   '/viewimage.php',
   '/notification_count_ajax.php',
   '/notification_ajax_modern.php',
-  '/ticket_chat_ajax.php',
   '/accountancy',
   '/product',
   '/variants',
@@ -58,12 +57,22 @@ const BACKEND_OWNED_PATHS = [
   '/kitchen',
   '/adherents',
   '/asset',
+  // JSON APIs the app calls under their own top-level directory (<dir>/fapi/*.php). Missing from this list, the production rewrite rule answered them with
+  // index.html (a 200 that is not JSON), so those screens failed and were retried.
+  '/imports',
+  '/exports',
+  '/mainDashboard',
+  '/userdashboard',
+  '/recruitment',
+  '/knowledgemanagement',
   // The previous asset module's own pages (asset_old/list.php, type.php, listcategory.php): what the new pages' "Classic view" button opens.
   '/asset_old',
   // Installment Sales (installment/*.php and installment/api/*.php); the app's own pages are /installments/..., a different segment.
   '/installment',
   // Lead Management (leads/index.php, leads/*_ajax.php, leads/js/*); the app's own pages are /lead-management/..., a different segment.
   '/leads',
+  // ReturnOrders (retunorder/card.php and retunorder/fapi/list.php — the backend's own spelling); the app's page is /warehouses/receptions/credit-notes.
+  '/retunorder',
 ] as const
 
 // Production deploys this build's dist/ output onto the backend's own
@@ -132,6 +141,15 @@ function htaccessPlugin(): Plugin {
   <If "%{REQUEST_URI} == '/' || %{REQUEST_URI} == '/index.html'">
     Header set Cache-Control "no-cache"
   </If>
+</IfModule>
+
+# No other site may show the app inside a frame (BUG-89). Only on the app's own page (every in-app route is served by index.html), so
+# the backend's PHP pages keep their own headers. nosniff, Referrer-Policy and HSTS are not set here: the host already sends them.
+<IfModule mod_headers.c>
+  <FilesMatch "^index\\.html$">
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Content-Security-Policy "frame-ancestors 'self'"
+  </FilesMatch>
 </IfModule>
 `
       const outDir = path.resolve(import.meta.dirname, 'dist')
@@ -208,11 +226,10 @@ const devProxy: Record<string, ProxyOptions> = {
       // Company logo (viewimage.php?modulepart=mycompany) — the navbar fetches it
       // to cache it, which needs it same-origin.
       '^/viewimage\\.php(\\?|$)': proxyConfig(BACKEND_URL),
-      // The navbar bell's own endpoints (notification count + list + dismiss, and
-      // the ticket chat list) — root-level PHP files, same as index.php above.
+      // The navbar bell's own endpoints (notification count + list + dismiss) —
+      // root-level PHP files, same as index.php above.
       '^/notification_count_ajax\\.php(\\?|$)': proxyConfig(BACKEND_URL),
       '^/notification_ajax_modern\\.php(\\?|$)': proxyConfig(BACKEND_URL),
-      '^/ticket_chat_ajax\\.php(\\?|$)': proxyConfig(BACKEND_URL),
       // Legacy accounting/bookkeeping reports (Ledger, Journals) have no
       // REST API — generalLedger.queries.ts fetches these PHP-rendered pages
       // directly (same-origin, DOLSESSID-cookie-authenticated via
@@ -236,10 +253,18 @@ const devProxy: Record<string, ProxyOptions> = {
       '^/imports(/|$)': proxyConfig(BACKEND_URL),
       // The classic Export assistant pages (exports/index.php, exports/export.php), read for the Setup > Export Assistant screens. No React route starts with /exports.
       '^/exports(/|$)': proxyConfig(BACKEND_URL),
+      // JSON APIs under their own directory (see BACKEND_OWNED_PATHS): the Daily Summary drawer, the user dashboard cards, the HRM boxes and the knowledge base.
+      // None of them has a React route of its own at that path.
+      '^/mainDashboard(/|$)': proxyConfig(BACKEND_URL),
+      '^/userdashboard(/|$)': proxyConfig(BACKEND_URL),
+      '^/recruitment(/|$)': proxyConfig(BACKEND_URL),
+      '^/knowledgemanagement(/|$)': proxyConfig(BACKEND_URL),
       // Stripe's JSON API (/stripe/fapi/transactions.php, payouts.php). No React route starts with /stripe.
       '^/stripe(/|$)': proxyConfig(BACKEND_URL),
       // The ECM / document area's JSON API (/ecm/fapi/*). No React route starts with /ecm.
       '^/ecm(/|$)': proxyConfig(BACKEND_URL),
+      // ReturnOrders' JSON API (/retunorder/fapi/list.php — the backend's spelling). No React route starts with /retunorder.
+      '^/retunorder(/|$)': proxyConfig(BACKEND_URL),
       // Projects/Leads module (projet/*.php) and its tag/category creation
       // (categories/card.php?type=6) and vendor-proposal statistics
       // (comm/propal/stats/*) — same no-REST-API scrape pattern, see

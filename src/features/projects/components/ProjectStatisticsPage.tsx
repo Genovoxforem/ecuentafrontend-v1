@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { BriefcaseBusiness, Coins, RefreshCw, Target, UsersRound } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
@@ -124,10 +124,6 @@ export function ProjectStatisticsPage() {
   const customerOptions = useMemo(() => customers.map((customer) => ({ value: customer.id, label: customer.name })), [customers])
   const selectedYear = year ?? data?.selectedYear ?? ''
 
-  useEffect(() => {
-    if (year === undefined && data?.selectedYear) setYear(data.selectedYear)
-  }, [data?.selectedYear, year])
-
   const activeRow = data?.table?.rows.find((row) => row[0] === selectedYear) ?? data?.table?.rows[0]
   const metricValues = SUMMARY_METRICS.map((metric) => {
     let value = tableMetric(data?.table, activeRow, metric.column)
@@ -204,6 +200,7 @@ export function ProjectStatisticsPage() {
         </div>
       )}
 
+      {!isLoading && (
       <Card className="!h-auto !p-3">
         <div className="mb-2 flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-text!">Project Statistics by Year</h2>
@@ -226,13 +223,14 @@ export function ProjectStatisticsPage() {
                   ))}
                 </tr>
               ))}
-              {!isLoading && !data?.table?.rows.length && (
+              {!data?.table?.rows.length && (
                 <tr><td colSpan={data?.table?.headers.length ?? 5} className="px-3 py-5 text-center text-sm text-text-faint">No project statistics available for this selection.</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </Card>
+      )}
     </div>
   )
 }

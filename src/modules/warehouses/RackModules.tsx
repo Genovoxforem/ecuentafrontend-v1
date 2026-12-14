@@ -1,17 +1,15 @@
-import { RacksAreaPage } from '../../features/warehouses/components/RacksAreaPage'
-import { ShelvesPage } from '../../features/warehouses/components/ShelvesPage'
-import { RacksListPage } from '../../features/warehouses/components/RacksListPage'
-import { ProductRackAssignPage } from '../../features/warehouses/components/ProductRackAssignPage'
+import { AssignView, PlacementsView, RacksView, ShelvesView } from '../../features/warehouses/components/RackViews'
 
+// The four Racks menu entries open the live Racks module's four tabs (custom/racks/racksindex.php).
 export function RacksAreaModule() {
-  return <RacksAreaPage />
+  return <RacksView />
 }
 export function ShelvesModule() {
-  return <ShelvesPage />
+  return <ShelvesView />
 }
 export function RacksListModule() {
-  return <RacksListPage />
+  return <PlacementsView />
 }
 export function ProductRackAssignModule() {
-  return <ProductRackAssignPage />
+  return <AssignView />
 }

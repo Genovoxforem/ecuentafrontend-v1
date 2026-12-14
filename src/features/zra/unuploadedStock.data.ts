@@ -1,5 +1,6 @@
 import { fapiGet } from '../../api/fapiEnvelope'
 import type { LegacyCell, LegacyFilter, LegacyTable } from '../generalLedger/legacyTable'
+import { classicDateTime } from './unuploadedCustomers.data'
 
 // Un-uploaded Stock Movements (ZRA) from product/stock/fapi/movement_listunuploaded.php (API #445), with warehouse, batch, date, product-ref, product-label and movement-label
 // filters. The "Upload TO ZRA" write stays on the classic product/stock/zraallupdatestock.php (zraActions.queries.ts).
@@ -17,6 +18,8 @@ interface FapiUnuploadedMovement {
   qty: number
   type_mouvement: number
   datem: string
+  // fapi round 14: the same time as ISO with its offset ("2026-11-26T08:00:29+00:00"), which the classic list shows in the user's zone
+  datem_iso?: string | null
   inventorycode?: string | null
   batch?: string | null
   zrastatus?: string | null
@@ -63,7 +66,8 @@ export function mapUnuploadedMovements(d: FapiUnuploadedMovements, params: Recor
     filters: [null, null, text('product_ref'), text('product_label'), text('batch'), select, null, text('label'), null, null, null, null],
     rows: d.items.map((m) => [
       cell(m.movement_id, null, String(m.movement_id)),
-      cell(usDateTime(m.datem)),
+      // in the user's zone, as the classic list (datem_iso carries the offset; an older answer without it keeps the server's wall time)
+      cell(m.datem_iso ? classicDateTime(m.datem_iso) : usDateTime(m.datem)),
       cell(`${m.product_label} Ref: ${m.product_ref}`, `/product/stock/product.php?id=${m.product_id}`),
       cell(m.product_label),
       cell(m.batch),

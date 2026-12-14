@@ -83,8 +83,15 @@ export const mapBankAccountRow = (a: FapiBankAccount): BankAccountListRow => ({
 })
 
 // list.php?detail=1 answers each row's to_reconcile_summary {count, late} (late = lines older than the alert delay, the classic badge) and balance_text, so nothing is counted here.
+// The detailed list answers the balance of every account as well (checked on newecuenta, 7 Dec 2026: the same balances as list.php?with_balance=1), so the open accounts
+// are read once in their raw form and the Home dashboard (balances + the unreconciled total), the bank list and the entries screens all take their view of it.
+export async function loadOpenAccountsRaw(): Promise<FapiBankAccount[]> {
+  return (await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status: 'opened', limit: 1000 })).accounts
+}
+
 export async function loadBankAccountsDetailed(status: BankAccountStatusFilter): Promise<BankAccountListRow[]> {
-  const d = await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status: status === 'opened' ? 'opened' : status, limit: 1000 })
+  if (status === 'opened') return (await loadOpenAccountsRaw()).map(mapBankAccountRow)
+  const d = await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status, limit: 1000 })
   return d.accounts.map(mapBankAccountRow)
 }
 
@@ -237,8 +244,7 @@ export const loadBankAccountCard = async (accountId: number, currency: string) =
 // The all-account entries summary is absent on live FAPI, so read account counts from list.php instead.
 export async function countUnreconciled(accountId?: number): Promise<number> {
   if (accountId === undefined) {
-    const accounts = await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status: 'opened', limit: 1000 })
-    return sumUnreconciledAccounts(accounts.accounts)
+    return sumUnreconciledAccounts(await loadOpenAccountsRaw())
   }
   const d = await fapiGet<FapiBankEntries>('/compta/bank/fapi/entries.php', { account: accountId || undefined, limit: 1 })
   return d.summary?.to_reconcile ?? 0

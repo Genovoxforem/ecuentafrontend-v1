@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
 import { useAuth } from '../../features/auth/AuthContext'
 import { readSessionCache, writeSessionCache } from '../../utils/sessionCache'
+import { isSwitchedOffMenuNode } from '../switchedOffModules'
 
 // Real menu data, but this backend's own contract differs sharply by
 // environment. The version this was originally built against (ecnta10)
@@ -28,6 +29,8 @@ export interface BackendTopMenu {
 export interface AppMenuResponse {
   topMenus: BackendTopMenu[]
   sections: Record<string, BackendMenuNode[]>
+  // every mainmenu code of a visible node of the backend tree, also those not filed under a top menu (BUG-111 page access)
+  mainmenus?: string[]
 }
 
 // The backend's GET /menu/?action=getMenuData returns a NESTED tree (built
@@ -73,8 +76,8 @@ export function isMenuNodeVisible(n: { enabled?: unknown; perms?: unknown }): bo
 function flattenTree(nodes: BackendMenuTreeNode[]): RawMenuRow[] {
   const out: RawMenuRow[] = []
   function walk(n: BackendMenuTreeNode) {
-    // A disabled / not-permitted node takes its whole subtree with it.
-    if (!isMenuNodeVisible(n)) return
+    // A disabled / not-permitted node takes its whole subtree with it, and so does a module switched off in this app.
+    if (!isMenuNodeVisible(n) || isSwitchedOffMenuNode(n)) return
     out.push({
       rowid: n.rowid,
       fk_menu: n.fk_menu,
@@ -275,8 +278,15 @@ export function buildAppMenuFromRows(rows: RawMenuRow[]): AppMenuResponse {
 // answered the login page ("Nothing here yet"). Checked live on newecuenta, 26 Nov 2026: the same 594 visible nodes with the same fields as /api/menu/.
 // The built menu is kept in sessionStorage for the browser session (see utils/sessionCache.ts). Raise this number whenever
 // buildAppMenuFromRows changes what it builds (v2: parents named by fk_leftmenu), so a tab that was open before the change
-// does not keep showing the old shape until its user signs out.
-const MENU_CACHE_VERSION = 2
+// does not keep showing the old shape until its user signs out (v3: mainmenus kept for the page access check;
+// v4: modules switched off in the app are left out, see ../switchedOffModules.ts; v5: Salon back on, 12 Dec 2026).
+const MENU_CACHE_VERSION = 5
+// The answer of core/fapi/menu.php (the nested tree) built into the sections the sidebar shows.
+export function buildAppMenuFromTree(tree: unknown[]): AppMenuResponse {
+  const rows = flattenTree(tree as BackendMenuTreeNode[])
+  return { ...buildAppMenuFromRows(rows), mainmenus: [...new Set(rows.map((r) => r.mainmenu).filter(Boolean))] }
+}
+
 export const menuCacheKey = (userId: string | number | undefined) => `menu:v${MENU_CACHE_VERSION}:${userId}`
 
 export function useAppMenu() {
@@ -287,13 +297,17 @@ export function useAppMenu() {
     queryFn: async (): Promise<AppMenuResponse> => {
       const d = await fapiGet<{ menu: BackendMenuTreeNode[] }>('/core/fapi/menu.php')
       if (!Array.isArray(d.menu)) throw new Error('Menu response did not include data')
-      const menu = buildAppMenuFromRows(flattenTree(d.menu))
+      const menu = buildAppMenuFromTree(d.menu)
       writeSessionCache(cacheKey, menu)
       return menu
     },
     enabled: !!user?.id,
-    // Asked once per sign-in (and kept for the browser session): the menu does not change while the user works.
+    // The copy kept for the browser session draws the sidebar at once, but a module can be switched off at any time (on the Modules page, the classic
+    // page or by another user) and its menu must then go. So the copy counts as old: the server is asked again behind it on every page load, and
+    // again when the user comes back to the tab, at most once a minute.
     initialData: () => readSessionCache<AppMenuResponse>(cacheKey),
-    staleTime: Infinity,
+    initialDataUpdatedAt: 0,
+    staleTime: 1000 * 60,
+    refetchOnWindowFocus: true,
   })
 }

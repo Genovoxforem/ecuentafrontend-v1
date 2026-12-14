@@ -35,9 +35,9 @@ import { isCrossOriginDeployment } from '../../api/backends'
 const LOGIN_PATH = '/index.php'
 const TOKEN_FIELD_RE = /name=["']token["']\s+value=["']([^"']*)["']/i
 
-// Sign-in no longer waits for this (measured on newecuenta 3 Dec 2026: GET 32 KB + POST answering the whole 596 KB classic home page = 2-4 s,
-// and the dashboard reads only fapi JSON). Instead every classic read waits for it: fetchLegacyDocument / fetchLegacyText and the default
-// axios instance's non-API calls call waitForLegacySession() first, so a classic page opened right after login does not get the login page.
+// Since 4 Dec 2026 (BUG-113) sign-in no longer starts this: the password is not sent to the classic login page. It runs only when a page that
+// still reads a classic page asks the user for the password (LegacyReconnectForm). Classic reads wait for a running one (waitForLegacySession,
+// called by fetchLegacyDocument / fetchLegacyText and the default axios instance's non-API calls); with none running they go at once.
 let pending: Promise<void> | null = null
 const LEGACY_WAIT_CAP_MS = 8000
 

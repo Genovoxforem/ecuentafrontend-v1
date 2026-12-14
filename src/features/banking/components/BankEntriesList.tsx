@@ -18,23 +18,24 @@ const dateInputCls = 'h-9 px-2 rounded-md border border-input-border bg-input-bg
 type SortKey = 'refLabel' | 'description' | 'dateOps' | 'dateValue' | 'paymentType' | 'checkNum' | 'thirdParty' | 'bankAccount' | 'debit' | 'credit' | 'runningBalance' | 'accountStatement' | 'conciliated'
 
 const COLUMNS: { label: string; key?: SortKey; align?: 'right' }[] = [
-  { label: 'Ref', key: 'refLabel' },
+  { label: 'Ref.', key: 'refLabel' },
   { label: 'Description', key: 'description' },
   { label: 'Oper. Date', key: 'dateOps' },
-  { label: 'Value Date', key: 'dateValue' },
+  { label: 'Value date', key: 'dateValue' },
   { label: 'Type', key: 'paymentType' },
   { label: 'Number', key: 'checkNum' },
-  { label: 'Third Party', key: 'thirdParty' },
-  { label: 'Bank Account', key: 'bankAccount' },
+  { label: 'Third-party', key: 'thirdParty' },
+  { label: 'Bank account', key: 'bankAccount' },
   { label: 'Debit', key: 'debit', align: 'right' },
   { label: 'Credit', key: 'credit', align: 'right' },
   { label: 'Balance', key: 'runningBalance', align: 'right' },
-  { label: 'Account Stmt.', key: 'accountStatement' },
+  { label: 'Account statement', key: 'accountStatement' },
   { label: 'Reconciled', key: 'conciliated' },
   { label: 'Actions' },
 ]
 const COLUMN_LABELS = COLUMNS.map((c) => c.label)
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
+// the live bankentries_list.php choices (10 / 25 / 50 / 100; "All" not offered here: the API pages)
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100]
 
 function sortValue(r: BankEntryRow, key: SortKey): string | number {
   switch (key) {
@@ -222,7 +223,7 @@ export function BankEntriesList({ accountId: accountIdProp, embedded = false }: 
   }
 
   return (
-    // -m-6 + flex-1 flex-col: same pattern as ServicesList.tsx / ThirdPartyList.tsx.
+    // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx.
     // When embedded (nested inside BankAccountDetail's "Bank Entries" tab), that
     // page shell + sticky header are dropped since the host page already provides
     // its own header/tabs and isn't a bounded-height flex ancestor.

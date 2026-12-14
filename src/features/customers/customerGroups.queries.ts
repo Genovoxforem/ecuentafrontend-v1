@@ -61,6 +61,8 @@ export interface GroupProductRow {
   ref: string
   label: string
   taxRate: number
+  // the product's default VAT code ("A"), shown after the rate in the live table ("16 A")
+  vatCode: string
   sellPrice: number
   groupPrice: number | null
 }
@@ -228,7 +230,7 @@ export function useGroupProducts(groupId: string | undefined, search: string, of
     placeholderData: keepPreviousData,
     queryFn: async () => {
       let data: ApiEnvelope & {
-        data?: Array<{ product_id: number | string; ref: string | null; label: string | null; tva_tx: number | string | null; sell_price: number | string | null; group_price: number | string | null }>
+        data?: Array<{ product_id: number | string; ref: string | null; label: string | null; tva_tx: number | string | null; default_vat_code?: string | null; sell_price: number | string | null; group_price: number | string | null }>
         hasMore?: boolean
       }
       try {
@@ -244,6 +246,7 @@ export function useGroupProducts(groupId: string | undefined, search: string, of
             ref: p.ref ?? '',
             label: p.label ?? '',
             taxRate: Number(p.tva_tx) || 0,
+            vatCode: p.default_vat_code ?? '',
             sellPrice: Number(p.sell_price) || 0,
             groupPrice: p.group_price === null || p.group_price === undefined ? null : Number(p.group_price),
           }),

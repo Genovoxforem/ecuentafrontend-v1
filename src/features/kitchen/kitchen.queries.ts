@@ -50,20 +50,36 @@ export interface KitchenOrderRow {
 // classic page's own words ("Kitchen Order Management" / "Beverage Order Management", "Select Order Status", "Completed Status", Yes = 1, No = 0).
 export interface KitchenFilterOptions {
   title: string
-  orderStatus: { value: string; label: string }[] // first entry is the "Select Order Status" placeholder
-  completed: { value: string; label: string }[] // first entry is the "Completed Status" placeholder
+  orderStatus: { value: string; label: string }[] // first entry is the "All statuses" choice
+  completed: { value: string; label: string }[] // first entry is the "All" choice
 }
 
 const KITCHEN_TITLES = { kitchen: 'Kitchen Order Management', beverage: 'Beverage Order Management' } as const
+
+// kitchen/ordermanagement.php (live, 12 Dec 2026): Order status 'All statuses | Pending | Received | Preparing | Ready to serve | Served | Cancelled',
+// Completed 'All | Yes | No'. form_options.php gives the same six values in another order and as 'Ready To Serve', so the values come from the
+// API and the order / wording from the classic select; a value the classic select does not have keeps the API label, at the end.
+const CLASSIC_STATUS_ORDER: Array<[string, string]> = [
+  ['pending', 'Pending'],
+  ['received', 'Received'],
+  ['preparing', 'Preparing'],
+  ['ready_to_serve', 'Ready to serve'],
+  ['served', 'Served'],
+  ['cancelled', 'Cancelled'],
+]
 
 export function kitchenOptionsFromFapi(d: { order_statuses?: Array<{ value: string; label: string }> }, kind: 'kitchen' | 'beverage'): KitchenFilterOptions {
   const statuses = d.order_statuses ?? []
   if (statuses.length === 0) throw new Error('The order filters were not found in the backend answer.')
   return {
     title: KITCHEN_TITLES[kind],
-    orderStatus: [{ value: '', label: 'Select Order Status' }, ...statuses.map((x) => ({ value: x.value, label: x.label }))],
+    orderStatus: [
+      { value: '', label: 'All statuses' },
+      ...CLASSIC_STATUS_ORDER.filter(([v]) => statuses.some((x) => x.value === v)).map(([value, label]) => ({ value, label })),
+      ...statuses.filter((x) => !CLASSIC_STATUS_ORDER.some(([v]) => v === x.value)).map((x) => ({ value: x.value, label: x.label })),
+    ],
     completed: [
-      { value: '', label: 'Completed Status' },
+      { value: '', label: 'All' },
       { value: '1', label: 'Yes' },
       { value: '0', label: 'No' },
     ],

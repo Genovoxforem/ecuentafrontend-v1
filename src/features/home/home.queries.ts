@@ -46,7 +46,7 @@ export function homeBanks(accounts: BankAccountRow[] | undefined, legacyRows: Da
     const total = accounts.reduce((sum, a) => sum + a.balance, 0)
     return accounts.map((a) => ({
       id: a.id,
-      name: a.label,
+      name: a.ref || a.label,
       amount: a.balance,
       currency: a.currencyCode || fallbackCurrency,
       percent: total > 0 ? Math.max(0, Math.round((a.balance / total) * 100)) : 0,

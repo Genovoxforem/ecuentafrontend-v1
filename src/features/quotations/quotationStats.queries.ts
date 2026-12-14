@@ -12,6 +12,8 @@ export function useQuotationStats(year: number, filters: QuotationStatsFilters =
         year: stats.year,
         countByMonth: stats.count_by_month,
         amountByMonth: stats.amount_by_month,
+        averageByMonth: stats.average_by_month ?? {},
+        years: stats.years ?? [],
         summary: {
           count: stats.summary.count,
           totalAmount: stats.summary.total_amount,

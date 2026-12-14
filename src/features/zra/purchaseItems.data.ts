@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { fetchLegacyDocument } from '../../shared/legacyHtmlFetch'
+import { fapiGet } from '../../api/fapiEnvelope'
 
-// "View Invoice" on ZRA > Automatic Purchase: the item details of one purchase, read from custom/zra/getpurchasesmodel.php?invoiceno=<row id>
-// (the id is the button's data-invoice-id in getpurchases_ajax.php). There is no JSON for it: the page answers an HTML fragment (60 KB for a
-// 5-item invoice on 5.10, read 13 Nov 2026) whose cells carry stable ids (`itemcode_<invoice>_<n>`, `vattaxable_...`, `toTaL_...`), so the
-// reader looks those ids up and never depends on the layout. Read only: the classic drawer's link / remove-product buttons are not offered.
+// "View Invoice" on ZRA > Automatic Purchase: the item details of one purchase, on GET custom/zra/fapi/getpurchasesmodel.php?invoiceno=<row id>
+// (API #513, 4 Dec 2026), replacing the scraped HTML fragment of the classic getpurchasesmodel.php. It reads the purchase ZRA sent earlier from
+// llx_zrapurchases (no ZRA call): purchase {invoice_no, supplier {name, tpin, branch}, supplier_exists} and the items sorted by itemSeq with every
+// value the drawer prints. No host holds a purchase row (newecuenta answers 404 "Purchase not found"): the backend proved equality with the
+// classic file on a synthetic row (119/119 values). Read only: the classic drawer's link / remove-product buttons are not offered.
 
 export interface PurchaseItem {
   sequence: string
@@ -45,67 +46,93 @@ export interface PurchaseItemsDetails {
   items: PurchaseItem[]
 }
 
-const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
+interface FapiPurchaseItem {
+  item_seq?: number | string | null
+  item_name?: string | null
+  item_code?: string | null
+  item_class_code?: string | null
+  qty?: number | string | null
+  pkg?: number | string | null
+  qty_unit_code?: string | null
+  qty_unit_label?: string | null
+  pkg_unit_code?: string | null
+  pkg_unit_label?: string | null
+  vat_category?: string | null
+  ipl_category?: string | null
+  tl_category?: string | null
+  excise_category?: string | null
+  vat_taxable_amount?: number | string | null
+  ipl_taxable_amount?: number | string | null
+  tl_taxable_amount?: number | string | null
+  excise_taxable_amount?: number | string | null
+  vat_amount?: number | string | null
+  ipl_amount?: number | string | null
+  tl_amount?: number | string | null
+  excise_amount?: number | string | null
+  price?: number | string | null
+  supply_amount?: number | string | null
+  discount_rate?: number | string | null
+  total_amount?: number | string | null
+  product?: { id: number; name?: string | null; zra_status?: string | null } | null
+}
 
-export function parsePurchaseItems(doc: Document): PurchaseItemsDetails {
-  const text = (root: ParentNode, prefix: string) => clean(root.querySelector(`[id^="${prefix}"]`)?.textContent)
-  const supplier = doc.querySelector('[id^="supplierdet_"]')
-  const invoiceNo = (supplier as HTMLInputElement | null)?.value ?? clean(doc.querySelector('h5.dialog-title')?.textContent).replace(/^Invoice No\s*:\s*/i, '').replace(/\s*-\s*Item Details$/i, '')
-  const items: PurchaseItem[] = []
-  for (const tr of Array.from(doc.querySelectorAll('table tbody tr'))) {
-    const cells = tr.querySelectorAll(':scope > td')
-    if (cells.length < 10) continue
-    items.push({
-      sequence: clean(cells[0].textContent),
-      name: text(tr, 'productname_') || clean(cells[1].firstChild?.textContent),
-      productHref: tr.querySelector('[id^="productname_"]')?.getAttribute('href') ?? '',
-      itemCode: text(tr, 'itemcode_'),
-      classCode: text(tr, 'classcode_'),
-      quantity: text(tr, 'qty_'),
-      packageQuantity: /\/\s*([\d.]+)/.exec(clean(cells[2].textContent))?.[1] ?? '',
-      quantityUnit: text(tr, 'qtyunit_'),
-      packageUnit: text(tr, 'pkgunit_'),
-      vatCode: text(tr, 'vatcode_'),
-      ipl: text(tr, 'ipl_'),
-      tl: text(tr, 'tl_'),
-      excise: text(tr, 'excise_'),
-      vatTaxable: text(tr, 'vattaxable_'),
-      iplTaxable: text(tr, 'ipltaxable_'),
-      tlTaxable: text(tr, 'tltaxable_'),
-      exciseTaxable: text(tr, 'excisetaxable_'),
-      vatTax: text(tr, 'vattax_'),
-      iplTax: text(tr, 'ipltax_'),
-      tlTax: text(tr, 'tltax_'),
-      exciseTax: text(tr, 'excisetax_'),
-      price: text(tr, 'itemPrice_'),
-      supplyAmount: text(tr, 'suplyAmnt_'),
-      discount: text(tr, 'dcRt_'),
-      total: text(tr, 'toTaL_'),
-      zraStatus: clean(cells[cells.length - 1].querySelector('.badge')?.textContent),
-    })
-  }
+interface FapiPurchaseModel {
+  purchase?: { invoice_no?: string | null; supplier?: { name?: string | null; tpin?: string | null; branch?: string | null } | null; supplier_exists?: boolean }
+  items?: FapiPurchaseItem[]
+}
+
+const s = (v: unknown) => (v == null ? '' : String(v))
+// The classic cells print N/A for an empty tax category and "-" for no discount rate.
+const cat = (v: string | null | undefined) => (v ? v : 'N/A')
+
+export function mapPurchaseModel(d: FapiPurchaseModel): PurchaseItemsDetails {
+  const p = d.purchase ?? {}
   return {
-    invoiceNo,
-    supplierName: text(doc, 'supplierName_'),
-    supplierTpin: text(doc, 'supplierTpin_'),
-    supplierBranch: text(doc, 'supplierBranch_'),
-    supplierNote: clean(doc.querySelector('.text-end .badge')?.textContent),
-    items,
+    invoiceNo: s(p.invoice_no),
+    supplierName: s(p.supplier?.name),
+    supplierTpin: s(p.supplier?.tpin),
+    supplierBranch: s(p.supplier?.branch),
+    // The classic badge of a known supplier (5.10, 13 Nov 2026); its text for an unknown one was not seen.
+    supplierNote: p.supplier_exists ? 'Supplier Name or Tpin Already Exists' : '',
+    items: (d.items ?? []).map((i) => ({
+      sequence: s(i.item_seq),
+      name: i.product?.name || s(i.item_name),
+      productHref: i.product?.id ? `/product/card.php?id=${i.product.id}` : '',
+      itemCode: s(i.item_code),
+      classCode: s(i.item_class_code),
+      quantity: s(i.qty),
+      packageQuantity: s(i.pkg),
+      quantityUnit: i.qty_unit_label || s(i.qty_unit_code),
+      packageUnit: i.pkg_unit_label || s(i.pkg_unit_code),
+      vatCode: cat(i.vat_category),
+      ipl: cat(i.ipl_category),
+      tl: cat(i.tl_category),
+      excise: cat(i.excise_category),
+      vatTaxable: s(i.vat_taxable_amount),
+      iplTaxable: s(i.ipl_taxable_amount),
+      tlTaxable: s(i.tl_taxable_amount),
+      exciseTaxable: s(i.excise_taxable_amount),
+      vatTax: s(i.vat_amount),
+      iplTax: s(i.ipl_amount),
+      tlTax: s(i.tl_amount),
+      exciseTax: s(i.excise_amount),
+      price: s(i.price),
+      supplyAmount: s(i.supply_amount),
+      discount: i.discount_rate == null || i.discount_rate === '' ? '-' : s(i.discount_rate),
+      total: s(i.total_amount),
+      zraStatus: s(i.product?.zra_status),
+    })),
   }
 }
 
-export async function loadPurchaseItems(invoiceId: number): Promise<PurchaseItemsDetails> {
-  const doc = await fetchLegacyDocument('/custom/zra/getpurchasesmodel.php', new URLSearchParams({ invoiceno: String(invoiceId) }))
-  // An unknown id answers one alert: <div class="alert theme-warning">Purchase not found</div>
-  const alert = clean(doc.querySelector('.alert')?.textContent)
-  if (alert && !doc.querySelector('table')) throw new Error(alert)
-  return parsePurchaseItems(doc)
+export async function loadPurchaseItems(invoiceId: number, signal?: AbortSignal): Promise<PurchaseItemsDetails> {
+  return mapPurchaseModel(await fapiGet<FapiPurchaseModel>('/custom/zra/fapi/getpurchasesmodel.php', { invoiceno: invoiceId }, signal))
 }
 
 export function usePurchaseItems(invoiceId: number | null) {
   return useQuery({
     queryKey: ['zra', 'purchaseItems', invoiceId],
-    queryFn: () => loadPurchaseItems(invoiceId as number),
+    queryFn: ({ signal }) => loadPurchaseItems(invoiceId as number, signal),
     enabled: invoiceId !== null,
     staleTime: 1000 * 60,
     retry: false,

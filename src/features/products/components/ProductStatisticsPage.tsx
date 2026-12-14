@@ -7,26 +7,61 @@ import { useProductStatistics, type ProductStatsFilters } from '../productTools.
 import type { ProductStatSeries } from '../productTypes'
 import { LegacyLoadingCard, LegacyErrorCard } from './LegacyReportStates'
 import { ProductPopularityPanel } from './ProductPopularityPanel'
+import { fontPx } from '../../../shared/fontScale'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+// The live page's chart titles and order (product/stats/card.php?id=all), two charts a row: customer then vendor side of each document.
+const ORDER = ['proposals', 'proposals_suppliers', 'orders', 'orders_suppliers', 'invoices', 'invoices_suppliers', 'contracts', 'mrp']
+const TITLES: Record<'byunit' | 'bynumber', Record<string, string>> = {
+  byunit: {
+    proposals: 'Number of units on proposals',
+    proposals_suppliers: 'Number of units on vendor proposals',
+    orders: 'Number of units on sales orders',
+    orders_suppliers: 'Number of units on purchase orders',
+    invoices: 'Number of units on customer invoices',
+    invoices_suppliers: 'Number of units on vendor invoices',
+    contracts: 'Number of units on contracts',
+    mrp: 'Number of units to produce in manufacturing orders',
+  },
+  bynumber: {
+    proposals: 'Number of proposals',
+    proposals_suppliers: 'Number of vendor proposals',
+    orders: 'Number of sales orders',
+    orders_suppliers: 'Number of purchase orders',
+    invoices: 'Number of customer invoices',
+    invoices_suppliers: 'Number of vendor invoices',
+    contracts: 'Number of contracts',
+    mrp: 'Number of manufacturing orders',
+  },
+}
+const rank = (key?: string) => { const i = ORDER.indexOf(key ?? ''); return i < 0 ? ORDER.length : i }
 const selectCls = 'w-full text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand/30'
 
 // labels: one per point (e.g. "Nov 25" for a rolling twelve months); without
 // them the points are read as January–December.
-export function StatMiniChart({ series, color, labels }: { series: ProductStatSeries; color: string; labels?: string[] | null }) {
+export function StatMiniChart({ series, color, labels, title }: { series: ProductStatSeries; color: string; labels?: string[] | null; title?: string }) {
   const data = series.monthly.map((v, i) => ({ month: labels?.[i] ?? MONTHS[i] ?? String(i + 1), value: v }))
   return (
     <Card>
       <div className="flex items-center justify-between mb-2">
-        <h3 className="text-sm font-semibold text-text!">{series.label}</h3>
-        <span className="text-xs font-medium rounded-md bg-brand/10 text-brand px-2 py-0.5">{series.total}</span>
+        {title ? (
+          <h3 className="text-sm font-semibold text-text!">
+            {title} <span className="font-normal text-text-faint">({series.total})</span>
+          </h3>
+        ) : (
+          <>
+            <h3 className="text-sm font-semibold text-text!">{series.label}</h3>
+            <span className="text-xs font-medium rounded-md bg-brand/10 text-brand px-2 py-0.5">{series.total}</span>
+          </>
+        )}
       </div>
       <ResponsiveContainer width="100%" height={140}>
         <BarChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
           <XAxis dataKey="month" stroke="var(--color-text-faint)" fontSize={10.5} tickLine={false} axisLine={false} interval={0} />
           <Tooltip
             cursor={{ fill: 'var(--color-surface-hover)' }}
-            contentStyle={{ fontSize: 12.6, background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', borderRadius: 8, padding: '6px 8px' }}
+            contentStyle={{ fontSize: fontPx('base'), background: 'var(--color-surface-alt)', border: '1px solid var(--color-border)', borderRadius: 8, padding: '6px 8px' }}
           />
           <Bar dataKey="value" fill={color} radius={[3, 3, 0, 0]} />
         </BarChart>
@@ -41,17 +76,19 @@ export function StatMiniChart({ series, color, labels }: { series: ProductStatSe
 // year (or the twelve months ending this one) and the measure (units on the
 // lines, or number of documents). A series whose module is off or not readable
 // is left out and named, so an empty chart is never read as zero. An older
-// backend falls back to scraping product/stats/card.php. "By popularity"
+// backend falls back to scraping product/stats/card.php.
 // "By popularity" is product/fapi/popularity.php (see ProductPopularityPanel.tsx).
 export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; title?: string }) {
   const currentYear = new Date().getFullYear()
   const [tab, setTab] = useState<'chart' | 'popularity'>('chart')
   const [type, setType] = useState<0 | 1>(initialType)
-  const [draft, setDraft] = useState<{ categoryId: number; year: number }>({ categoryId: 0, year: 0 })
-  const [filters, setFilters] = useState<ProductStatsFilters>({ mode: 'byunit', year: 0, categoryId: 0 })
+  const [draft, setDraft] = useState<{ categoryId: number; year: number }>({ categoryId: 0, year: currentYear })
+  const [filters, setFilters] = useState<ProductStatsFilters>({ mode: 'byunit', year: currentYear, categoryId: 0 })
   const { data, isLoading, isError, error, refetch, isFetching } = useProductStatistics(type, filters)
   const { data: categories } = useCategories(0)
   const years = Array.from({ length: 11 }, (_, i) => currentYear - i)
+  // the live list is sorted by name, with "- Without tag/category -" last
+  const tagOptions = [...(categories?.items ?? [])].sort((a, b) => a.fullLabel.localeCompare(b.fullLabel))
   const series = data?.series
 
   return (
@@ -75,7 +112,7 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
       </div>
 
       {tab === 'popularity' ? (
-        <ProductPopularityPanel type={type} />
+        <ProductPopularityPanel />
       ) : (
         <>
           <Card className="!h-auto">
@@ -90,19 +127,20 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
               <label className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-text-faint">Tags/categories</span>
                 <select value={draft.categoryId} onChange={(e) => setDraft({ ...draft, categoryId: Number(e.target.value) })} className={selectCls}>
-                  <option value={0}>All</option>
-                  <option value={-2}>No tag</option>
-                  {(categories?.items ?? []).map((c) => (
+                  <option value={0} />
+                  {tagOptions.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.fullLabel}
                     </option>
                   ))}
+                  <option value={-2}>- Without tag/category -</option>
                 </select>
               </label>
               <label className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-text-faint">Year</span>
                 <select value={draft.year} onChange={(e) => setDraft({ ...draft, year: Number(e.target.value) })} className={selectCls}>
-                  <option value={0}>Last 12 months</option>
+                  {/* the live first choice is blank; here it reads the API without a year (the twelve months ending this month) */}
+                  <option value={0} />
                   {years.map((y) => (
                     <option key={y} value={y}>
                       {y}
@@ -161,9 +199,9 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
                 <p className="text-sm text-text-faint">No usage data for this selection.</p>
               </Card>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                {series.map((s, i) => (
-                  <StatMiniChart key={s.label} series={s} labels={data?.labels} color={`var(--color-chart-${(i % 8) + 1})`} />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {[...series].sort((a, b) => rank(a.key) - rank(b.key)).map((s, i) => (
+                  <StatMiniChart key={s.key ?? s.label} series={s} title={s.key ? TITLES[filters.mode]?.[s.key] : undefined} labels={data?.labels} color={`var(--color-chart-${(i % 8) + 1})`} />
                 ))}
               </div>
             ))}

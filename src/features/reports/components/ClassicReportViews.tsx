@@ -142,7 +142,7 @@ export function BalanceSheetView({ vertical, title }: { vertical: boolean; title
           <button type="submit" className={primaryBtn}>
             View
           </button>
-          {sheet && <TableExportButtons title={sheet.title} getExportData={getExportData} />}
+          {sheet && <div className="ml-auto"><TableExportButtons title={sheet.title} getExportData={getExportData} /></div>}
         </form>
       </Card>
       <Status q={q} label="Loading the balance sheet…" />

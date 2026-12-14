@@ -401,7 +401,7 @@ export function periodLabels(periods: string[]): string[] {
 }
 
 export function statsViewFromApi(d: GlobalStatsData): ProductStatsView {
-  const series = Object.values(d.series ?? {}).map((s): ProductStatSeries => ({ label: s.label, total: s.total, monthly: s.points.map((p) => p.value) }))
+  const series = Object.entries(d.series ?? {}).map(([key, s]): ProductStatSeries => ({ key, label: s.label, total: s.total, monthly: s.points.map((p) => p.value) }))
   const skipped = (d.skipped ?? []).map((s) => (typeof s === 'string' ? s : [s.series ?? s.key, s.reason].filter(Boolean).join(': ')))
   return { series, labels: periodLabels(d.periods ?? []), periodLabel: d.year_label, covers: d.covers ?? null, skipped, source: 'api' }
 }

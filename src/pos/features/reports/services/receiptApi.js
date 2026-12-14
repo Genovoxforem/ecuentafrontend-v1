@@ -1,5 +1,6 @@
 import QRCode from "qrcode";
 import { get } from "../../../services/axios";
+import { fapiGet } from "../../../../api/fapiEnvelope";
 import { cacheReceipt, getCachedReceipt, getCachedOrderMeta } from "../../../services/posCache";
 import { fetchInvoiceDetail } from "./reportsApi";
 
@@ -110,49 +111,74 @@ const withQrDataUri = async (zra) => {
     }
 };
 
-// api/pos/receipt/index.php returns full invoice detail (company, customer,
-// line items, payments) needed to render a receipt — distinct from the
-// reports list endpoint, which only has one summary row per invoice.
-// Network-first: always tries the live endpoint (an invoice's payments/
-// change can update after the fact). On failure, tries reshaping
-// api/invoices/index.php's detail response (see above) before finally
-// falling back to the last cached copy of this exact invoice — e.g. no
-// network at all. Successful fetches (from either endpoint) refresh the
-// cache for next time.
-//
-// fetchCompanyBranding and getCachedOrderMeta are both fired immediately,
-// in parallel with whichever of the two paths above ends up running,
-// rather than after — independent lookups, no reason to pay their latency
-// sequentially. Only merged onto a receipt that actually loaded; the final
-// offline-cache fallback returns as-is (no network/lookup left to ask).
-//
-// Company info merge order is branding's fields first, then receipt's own
-// spread on top — receiptFromInvoiceDetail (the "Include of main fails"
-// fallback path) never sets `company` at all, so without this a receipt
-// built that way would render a blank letterhead — no company name,
-// address, phone, or tpin — even though api/invoices/details.php has all
-// of it. When the primary endpoint *did* succeed, its own company fields
-// still win (spread last), branding's copy of the same fields just goes
-// unused.
-//
-// order_type/table_label come from getCachedOrderMeta (see posCache.js) —
-// neither backend path ever sets these at all (no api/pos/* endpoint reads
-// or writes fk_transport_mode/place), so there's no "receipt's own wins"
-// precedence to worry about here, unlike company — always safe to just
-// spread the cached copy in when present.
+// takeposnew/fapi/receipt.php?invoice_id=N (API #531, 4 Dec 2026): the POS receipt of one invoice as the classic takeposnew/receipt.php
+// computes it (header, company, customer, sales associate, lines, totals, payments with change, the ZRA SDC block), key-authenticated. The
+// backend compared the receipt text of 6 newecuenta invoices with the classic page: identical. Read live for invoice 136 (4 Dec 2026).
+// Mapped into the shape InvoiceReceipt.jsx renders: "Qty: 1 X 38.79 ZMW = 45.00 ZMW" (unit price = subprice, as the classic text).
+export const receiptFromFapi = (d) => {
+    const inv = d.invoice || {};
+    const [datePart, ...timeParts] = String(inv.date_display || inv.date || "").split(" ");
+    const z = d.zra || null;
+    const payments = d.payments || [];
+    return {
+        invoice_ref: inv.ref,
+        invoice_date: datePart,
+        invoice_time: timeParts.join(" "),
+        terminal: inv.terminal != null ? String(inv.terminal) : "",
+        sales_associate: d.sales_associate?.name ? d.sales_associate.name.replace(/\s+/g, " ").trim() : "",
+        order_type: /table/i.test(inv.order_type || "") ? "table" : inv.order_type ? "pickup" : "",
+        table_label: inv.table_label || "",
+        company: d.company ? { ...d.company, logo: d.company.logo_url || "" } : undefined,
+        customer: { name: d.customer?.name, tpin: d.customer?.tpin },
+        currency: d.currency,
+        lines: (d.lines || []).map((line) => ({
+            product_label: line.label,
+            description: line.description,
+            tva_tx: line.tva_tx,
+            qty: line.qty,
+            price_unit: line.subprice,
+            total_ttc: line.total_ttc,
+        })),
+        total_ht: d.totals?.total_ht,
+        total_tva: d.totals?.total_tva,
+        total_ttc: d.totals?.total_ttc,
+        payments: payments.map((p) => ({ payment_label: p.label, payment_code: p.code, amount: p.amount })),
+        change: payments.reduce((s, p) => s + (Number(p.change) || 0), 0),
+        zra_sdc:
+            z && z.rcptNo
+                ? {
+                      receipt_no: z.rcptNo,
+                      internal_data: z.intrlData,
+                      invoice_signature: z.rcptSign,
+                      invoice_no: z.invoiceNo,
+                      sdc_id: z.sdcId,
+                      mrc: z.mrcNo,
+                      date: z.vsdcRcptPbctDate,
+                      qr_code_url: z.qrCodeUrl,
+                  }
+                : null,
+    };
+};
+
+// Network-first: takeposnew/fapi/receipt.php; when it fails, the invoice detail reshaped (receiptFromInvoiceDetail above, with the company
+// letterhead from api/invoices/details.php), and last the cached copy of this invoice (no network at all). A loaded receipt refreshes the
+// cache. order_type / table_label of the cached order meta (posCache.js) win when present: the POS stored them when the sale was made.
 export const fetchReceipt = async (invoiceId) => {
-    const brandingPromise = fetchCompanyBranding(invoiceId);
     const orderMetaPromise = getCachedOrderMeta(invoiceId);
     let receipt;
     try {
-        const data = await get(`/api/pos/receipt/index.php?id=${invoiceId}`);
-        if (!data.success) throw new Error(data.error || data.message || "Failed to load receipt");
-        receipt = data.receipt;
+        receipt = receiptFromFapi(await fapiGet("/takeposnew/fapi/receipt.php", { invoice_id: invoiceId }));
     } catch (primaryErr) {
         try {
             const detail = await fetchInvoiceDetail(invoiceId);
             if (!detail.success) throw new Error(detail.error || "Failed to load invoice detail", { cause: primaryErr });
-            receipt = receiptFromInvoiceDetail(detail.invoice);
+            const branding = await fetchCompanyBranding(invoiceId);
+            const base = receiptFromInvoiceDetail(detail.invoice);
+            receipt = {
+                ...base,
+                ...(branding ? { company: { ...branding.company } } : {}),
+                zra_sdc: base.zra_sdc || branding?.zra_sdc || null,
+            };
         } catch (fallbackErr) {
             const cached = await getCachedReceipt(invoiceId);
             if (cached) return cached;
@@ -160,12 +186,10 @@ export const fetchReceipt = async (invoiceId) => {
         }
     }
 
-    const [branding, orderMeta] = await Promise.all([brandingPromise, orderMetaPromise]);
-    const zraSdc = receipt.zra_sdc || branding?.zra_sdc || null;
+    const orderMeta = await orderMetaPromise;
     const finalReceipt = {
         ...receipt,
-        ...(branding ? { company: { ...branding.company, ...receipt.company } } : {}),
-        ...(zraSdc ? { zra_sdc: await withQrDataUri(zraSdc) } : {}),
+        ...(receipt.zra_sdc ? { zra_sdc: await withQrDataUri(receipt.zra_sdc) } : {}),
         ...(orderMeta || {}),
     };
     cacheReceipt(invoiceId, finalReceipt);

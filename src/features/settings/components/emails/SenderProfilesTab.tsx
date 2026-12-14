@@ -148,7 +148,7 @@ function ProfileRowView({
         {visibleColumns.modificationDate && <td className="whitespace-nowrap px-2 py-1.5 text-xs text-text-muted">{row.modificationDate}</td>}
         {visibleColumns.status && (
           <td className="whitespace-nowrap px-2 py-1.5">
-            <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${row.active ? 'bg-success-bg text-success-fg' : 'bg-surface-hover text-text-muted'}`}>
+            <span className={`rounded px-2 py-0.5 text-xs font-medium ${row.active ? 'bg-success-bg text-success-fg' : 'bg-surface-hover text-text-muted'}`}>
               {row.active ? 'Enabled' : 'Disabled'}
             </span>
           </td>
@@ -278,7 +278,7 @@ export function SenderProfilesTab() {
                   </div>
                 </th>
               </tr>
-              <tr className="border-b border-border text-left text-[11px] text-slate-700">
+              <tr className="border-b border-border text-left text-sm text-slate-700">
                 {PROFILE_COLUMNS.filter(({ key }) => visibleColumns[key]).map(({ key, label }) => (
                   <th key={key} className="bg-slate-100 px-2 py-1.5 font-medium">
                     {label}

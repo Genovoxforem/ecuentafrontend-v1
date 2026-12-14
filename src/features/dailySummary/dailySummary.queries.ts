@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { fetchLegacyDocument } from '../../shared/legacyHtmlFetch'
+import { fapiGet } from '../../api/fapiEnvelope'
 
 export interface DailySummaryCell {
   text: string
@@ -13,7 +13,7 @@ export interface DailySummaryRow {
 export interface DailySummaryTable {
   headers: DailySummaryCell[]
   rows: DailySummaryRow[]
-  // True for the two P&L tables the classic page lays out side by side.
+  // True for the two P&L tables when they are laid out side by side (the classic drawer of 4 Dec 2026 stacks them).
   side: boolean
   // The "Net Profit" line is drawn as a one-row table of its own.
   highlight: boolean
@@ -29,37 +29,114 @@ export interface DailySummaryData {
   sections: DailySummarySection[]
 }
 
-const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
+// The navbar "Daily Summary" drawer (classic mainDashboard/menuoffcanvas_ajax.php?type=summary, loaded by the home page's drawer since the
+// server stopped printing #summary into index.php: BUG-156) on mainDashboard/fapi/daily_summary.php with the API key (4 Dec 2026, AN-209 / H-1
+// of Home_Fapi_Creation_04Dec2026.md; built by the backend, not yet in its API list). Its basis: "Same queries and rules as
+// mainDashboard/menuoffcanvas_ajax.php?type=summary". Checked live 4 Dec 2026: today equals the classic drawer (Bank Balance 90,574.90, the
+// rest 0); ?date=2026-11-19 has one income row (IN-V-26-0092, Walking, Cash, 172.41 + 27.59 = 200.00); 422 for a date that is not a real day.
+// The table layout below is the classic drawer's (read 4 Dec 2026): amounts right-aligned; an empty Income / Expenses table is one row of
+// 10 cells; their total row is "Total …" over 3 columns, the three amounts, then 4 blank columns; Net Profit is a one-row table "ZMW 0.00".
 
-function parseCell(el: Element): DailySummaryCell {
-  return { text: clean(el.textContent), end: el.classList.contains('text-end'), colSpan: Number(el.getAttribute('colspan')) || 1 }
+interface Amount {
+  label: string
+  amount: number
+}
+interface Balance {
+  rows: Amount[]
+  total: number
+  total_label: string
+}
+interface MoneyRow {
+  voucher_no: string
+  particulars: string
+  mode: string
+  taxable_amount: number
+  vat: number
+  total_amount: number
+  dept: string
+  approved_by: string
+  payment_ref: string
+  remarks: string
+}
+interface MoneyBlock {
+  rows: MoneyRow[]
+  totals: { taxable_amount: number; vat: number; total_amount: number }
+  total_label: string
+  empty_message: string
+}
+export interface FapiDailySummary {
+  title: string
+  company: string
+  date: string
+  date_label: string
+  currency: string
+  opening_balance: Balance
+  income: MoneyBlock
+  expenses: MoneyBlock
+  profit_loss: { income: Amount[]; total_income: number; expenses: Amount[]; total_expenses: number; net_label: string; net_amount: number }
+  closing_balance: Balance
+  labels: {
+    sections: string[]
+    columns: { balance: string[]; income: string[]; expenses: string[]; profit_loss_income: string[]; profit_loss_expenses: string[] }
+  }
 }
 
-// The classic page prints the summary server-side into the home page's right-hand
-// offcanvas (#summary); there is no JSON endpoint, so it is read from that block.
-export function parseDailySummary(doc: Document): DailySummaryData | null {
-  const root = doc.querySelector('#summary')
-  if (!root) return null
-  const heads = Array.from(root.querySelectorAll('.headtitle1')).map((h) => clean(h.textContent))
-  const sections: DailySummarySection[] = []
-  for (const sec of Array.from(root.querySelectorAll('.section'))) {
-    const title = clean(sec.querySelector('.section-title')?.textContent)
-    const tables: DailySummaryTable[] = Array.from(sec.querySelectorAll('table')).map((t) => ({
-      headers: Array.from(t.querySelectorAll('thead th')).map(parseCell),
-      rows: Array.from(t.querySelectorAll('tbody tr')).map((tr) => ({
-        cells: Array.from(tr.children).map(parseCell),
-        total: tr.classList.contains('total-row') || tr.classList.contains('profit-row'),
-      })),
-      side: !!t.closest('.col-md-6'),
-      highlight: !!t.querySelector('.profit-row'),
-    }))
-    sections.push({ title, tables })
-  }
+const money = (n: number) => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const cell = (text: string, end = false, colSpan = 1): DailySummaryCell => ({ text, end, colSpan })
+// the amount columns of a header (right-aligned on the classic page)
+const head = (labels: string[]) => labels.map((l) => cell(l, /amount|vat/i.test(l)))
+
+function balanceTable(b: Balance, labels: string[]): DailySummaryTable {
   return {
-    title: clean(root.querySelector('.headtitle')?.textContent) || 'Daily Summary',
-    company: (heads.find((h) => /^Company Name/i.test(h)) ?? '').replace(/^Company Name\s*:\s*/i, ''),
-    date: (heads.find((h) => /^Date/i.test(h)) ?? '').replace(/^Date\s*:\s*/i, ''),
-    sections,
+    headers: head(labels),
+    rows: [...b.rows.map((r) => ({ cells: [cell(r.label), cell(money(r.amount), true)], total: false })), { cells: [cell(b.total_label), cell(money(b.total), true)], total: true }],
+    side: false,
+    highlight: false,
+  }
+}
+
+function moneyTable(m: MoneyBlock, labels: string[]): DailySummaryTable {
+  const rows: DailySummaryRow[] = m.rows.length
+    ? m.rows.map((r) => ({
+        cells: [cell(r.voucher_no), cell(r.particulars), cell(r.mode), cell(money(r.taxable_amount), true), cell(money(r.vat), true), cell(money(r.total_amount), true), cell(r.dept), cell(r.approved_by), cell(r.payment_ref), cell(r.remarks)],
+        total: false,
+      }))
+    : [{ cells: [cell(m.empty_message, false, labels.length || 10)], total: false }]
+  rows.push({ cells: [cell(m.total_label, false, 3), cell(money(m.totals.taxable_amount), true), cell(money(m.totals.vat), true), cell(money(m.totals.total_amount), true), cell('', false, 4)], total: true })
+  return { headers: head(labels), rows, side: false, highlight: false }
+}
+
+function plTable(items: Amount[], total: number, totalLabel: string, labels: string[]): DailySummaryTable {
+  return {
+    headers: head(labels),
+    rows: [...items.map((r) => ({ cells: [cell(r.label), cell(money(r.amount), true)], total: false })), { cells: [cell(totalLabel), cell(money(total), true)], total: true }],
+    side: false,
+    highlight: false,
+  }
+}
+
+export function mapDailySummary(d: FapiDailySummary): DailySummaryData {
+  const s = d.labels.sections
+  const c = d.labels.columns
+  const pl = d.profit_loss
+  return {
+    title: d.title || 'Daily Summary',
+    company: d.company,
+    date: d.date_label,
+    sections: [
+      { title: s[0], tables: [balanceTable(d.opening_balance, c.balance)] },
+      { title: s[1], tables: [moneyTable(d.income, c.income)] },
+      { title: s[2], tables: [moneyTable(d.expenses, c.expenses)] },
+      {
+        title: s[3],
+        tables: [
+          plTable(pl.income, pl.total_income, d.income.total_label, c.profit_loss_income),
+          plTable(pl.expenses, pl.total_expenses, d.expenses.total_label, c.profit_loss_expenses),
+          { headers: [], rows: [{ cells: [cell(pl.net_label), cell(`${d.currency} ${money(pl.net_amount)}`, true)], total: true }], side: false, highlight: true },
+        ],
+      },
+      { title: s[4], tables: [balanceTable(d.closing_balance, c.balance)] },
+    ],
   }
 }
 
@@ -68,11 +145,6 @@ export function useDailySummary(enabled = true) {
     queryKey: ['daily-summary'],
     enabled,
     staleTime: 60_000,
-    queryFn: async () => {
-      const doc = await fetchLegacyDocument('/index.php?mainmenu=home')
-      const data = parseDailySummary(doc)
-      if (!data) throw new Error('The daily summary was not found on the backend page.')
-      return data
-    },
+    queryFn: async () => mapDailySummary(await fapiGet<FapiDailySummary>('/mainDashboard/fapi/daily_summary.php')),
   })
 }

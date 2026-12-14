@@ -48,7 +48,7 @@ function RackPreview({ rack }: { rack: HotelRackRoom[] }) {
               .map((r) => {
                 const s = STATUS_STYLES[r.status] ?? STATUS_STYLES.ready
                 return (
-                  <span key={r.id} title={`${r.type} · ${r.status}`} className={`w-10 h-9 rounded-md border grid place-items-center text-[11px] font-medium ${s.chip}`}>
+                  <span key={r.id} title={`${r.type} · ${r.status}`} className={`w-10 h-9 rounded-md border grid place-items-center text-sm font-medium ${s.chip}`}>
                     {r.no}
                   </span>
                 )
@@ -149,7 +149,7 @@ export function HotelDashboard() {
             >
               <div className="w-24 h-24 rounded-full bg-surface-alt grid place-items-center flex-col">
                 <span className="text-xl font-bold text-text!">{dashboard.occupancy}%</span>
-                <span className="text-[10px] text-text-faint uppercase tracking-wide">Occupied</span>
+                <span className="text-xs text-text-faint uppercase tracking-wide">Occupied</span>
               </div>
             </div>
             <div className="flex-1 space-y-2">

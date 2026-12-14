@@ -43,6 +43,7 @@ import {
   type AddFollowupInput,
 } from '../ticketDetail.queries'
 import { ROUTES } from '../../../routes'
+import { downloadTicketFile, useTicketChat, useTicketContacts, useTicketDocuments, useTicketFollowups } from '../ticketTabs.data'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 
 const inputCls = 'w-full text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5 disabled:bg-surface disabled:text-text-faint disabled:cursor-default'
@@ -62,24 +63,6 @@ const STATUS_PILLS = [
 const TABS = ['Ticket', 'Contacts/Addresses', 'Linked Files', 'Follow-up', 'Timeline', 'Chat'] as const
 type Tab = (typeof TABS)[number]
 
-interface SessionContact {
-  name: string
-  createdAt: number
-}
-interface SessionFile {
-  kind: 'upload' | 'link'
-  name: string
-  createdAt: number
-}
-interface SessionFollowup extends AddFollowupInput {
-  assignedUserName: string
-  createdAt: number
-}
-interface SessionChatMessage {
-  message: string
-  private: boolean
-  createdAt: number
-}
 
 function Unavailable({ label }: { label: string }) {
   return (
@@ -98,20 +81,13 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-// Via ticket_list_ajax.php (see useTicketDetail's own header comment for
-// which classic-page fields that leaves unavailable) plus the action set
-// from card.php/contact.php/document.php/followup.php/chat.php — see
-// ticketDetail.queries.ts.
+// The card from ticket/fapi/card.php (useTicketDetail) plus the actions on ticket/fapi card / contact / document / followup / chat
+// (ticketDetail.queries.ts).
 export function TicketDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { data: ticket, isLoading, isError, error, refetch } = useTicketDetail(id)
   const [tab, setTab] = useState<Tab>('Ticket')
-
-  const [sessionContacts, setSessionContacts] = useState<SessionContact[]>([])
-  const [sessionFiles, setSessionFiles] = useState<SessionFile[]>([])
-  const [sessionFollowups, setSessionFollowups] = useState<SessionFollowup[]>([])
-  const [sessionChats, setSessionChats] = useState<SessionChatMessage[]>([])
 
   if (isLoading) return <LegacyLoadingCard label="Loading ticket…" />
   if (isError || !ticket)
@@ -143,11 +119,11 @@ export function TicketDetail() {
       </div>
 
       {tab === 'Ticket' && <TicketMainTab ticket={ticket} onDeleted={() => navigate(ROUTES.ticketList)} />}
-      {tab === 'Contacts/Addresses' && <TicketContactsTab ticket={ticket} sessionContacts={sessionContacts} onAdded={(c) => setSessionContacts((s) => [c, ...s])} />}
-      {tab === 'Linked Files' && <TicketFilesTab ticket={ticket} sessionFiles={sessionFiles} onAdded={(f) => setSessionFiles((s) => [f, ...s])} />}
-      {tab === 'Follow-up' && <TicketFollowupTab ticket={ticket} sessionFollowups={sessionFollowups} onAdded={(f) => setSessionFollowups((s) => [f, ...s])} />}
-      {tab === 'Timeline' && <TicketTimelineTab followups={sessionFollowups} chats={sessionChats} />}
-      {tab === 'Chat' && <TicketChatTab ticket={ticket} sessionChats={sessionChats} onAdded={(c) => setSessionChats((s) => [c, ...s])} />}
+      {tab === 'Contacts/Addresses' && <TicketContactsTab ticket={ticket} />}
+      {tab === 'Linked Files' && <TicketFilesTab ticket={ticket} />}
+      {tab === 'Follow-up' && <TicketFollowupTab ticket={ticket} />}
+      {tab === 'Timeline' && <TicketTimelineTab ticket={ticket} />}
+      {tab === 'Chat' && <TicketChatTab ticket={ticket} />}
     </div>
   )
 }
@@ -372,15 +348,31 @@ function TicketMainTab({ ticket, onDeleted }: { ticket: TicketRow; onDeleted: ()
   )
 }
 
-function TicketContactsTab({
-  ticket,
-  sessionContacts,
-  onAdded,
-}: {
-  ticket: TicketRow
-  sessionContacts: SessionContact[]
-  onAdded: (c: SessionContact) => void
-}) {
+// Loading / error / empty row of a tab list.
+function ListState({ q, cols, empty }: { q: { isLoading: boolean; isError: boolean; error: unknown; data?: unknown }; cols: number; empty: boolean }) {
+  if (q.isLoading)
+    return (
+      <tr>
+        <td colSpan={cols} className="py-3 text-text-faint">Loading…</td>
+      </tr>
+    )
+  if (q.isError)
+    return (
+      <tr>
+        <td colSpan={cols} className="py-3 text-danger">{q.error instanceof Error ? q.error.message : 'Could not load.'}</td>
+      </tr>
+    )
+  if (empty)
+    return (
+      <tr>
+        <td colSpan={cols} className="py-3 text-text-faint italic">None</td>
+      </tr>
+    )
+  return null
+}
+
+function TicketContactsTab({ ticket }: { ticket: TicketRow }) {
+  const contacts = useTicketContacts(ticket.id)
   const { data: filters } = useAgendaFilterOptions()
   const addUserContact = useAddTicketUserContact(String(ticket.id), ticket.trackId)
   const [userId, setUserId] = useState('')
@@ -409,8 +401,7 @@ function TicketContactsTab({
           type="button"
           disabled={!userId || addUserContact.isPending}
           onClick={() => {
-            const name = filters?.users.find((u) => String(u.id) === userId)?.name ?? `User #${userId}`
-            addUserContact.mutate(userId, { onSuccess: () => onAdded({ name, createdAt: Date.now() }) })
+            addUserContact.mutate(userId, { onSuccess: () => setUserId('') })
           }}
           className={primaryBtn}
         >
@@ -426,31 +417,31 @@ function TicketContactsTab({
         <thead>
           <tr className="text-left text-xs text-text-faint uppercase border-b border-border">
             <th className="py-1.5">Nature Of Contact</th>
-            <th className="py-1.5">Name</th>
+            <th className="py-1.5">Third-party</th>
+            <th className="py-1.5">Users/Contacts</th>
+            <th className="py-1.5">Contact type</th>
+            <th className="py-1.5">Status</th>
           </tr>
         </thead>
         <tbody>
-          {sessionContacts.length === 0 ? (
-            <tr>
-              <td colSpan={2} className="py-3 text-text-faint italic">
-                None added this session.
-              </td>
+          <ListState q={contacts} cols={5} empty={!!contacts.data && contacts.data.length === 0} />
+          {contacts.data?.map((c) => (
+            <tr key={c.rowid} className="border-b border-border last:border-0">
+              <td className="py-1.5 text-text-muted">{c.nature}</td>
+              <td className="py-1.5 text-text-muted">{c.thirdParty}</td>
+              <td className="py-1.5 text-text!">{c.name}</td>
+              <td className="py-1.5 text-text-muted">{c.type}</td>
+              <td className="py-1.5 text-text-muted">{c.status}</td>
             </tr>
-          ) : (
-            sessionContacts.map((c, i) => (
-              <tr key={i} className="border-b border-border last:border-0">
-                <td className="py-1.5 text-text-muted">Support Technician</td>
-                <td className="py-1.5 text-text!">{c.name}</td>
-              </tr>
-            ))
-          )}
+          ))}
         </tbody>
       </table>
     </Card>
   )
 }
 
-function TicketFilesTab({ ticket, sessionFiles, onAdded }: { ticket: TicketRow; sessionFiles: SessionFile[]; onAdded: (f: SessionFile) => void }) {
+function TicketFilesTab({ ticket }: { ticket: TicketRow }) {
+  const docs = useTicketDocuments(ticket.id)
   const upload = useUploadTicketDocument(String(ticket.id))
   const link = useLinkTicketDocument(String(ticket.id))
   const [file, setFile] = useState<File | null>(null)
@@ -468,7 +459,7 @@ function TicketFilesTab({ ticket, sessionFiles, onAdded }: { ticket: TicketRow; 
             disabled={!file || upload.isPending}
             onClick={() => {
               if (!file) return
-              upload.mutate(file, { onSuccess: () => { onAdded({ kind: 'upload', name: file.name, createdAt: Date.now() }); setFile(null) } })
+              upload.mutate(file, { onSuccess: () => setFile(null) })
             }}
             className={primaryBtn}
           >
@@ -488,7 +479,7 @@ function TicketFilesTab({ ticket, sessionFiles, onAdded }: { ticket: TicketRow; 
             onClick={() =>
               link.mutate(
                 { link: linkUrl.trim(), label: linkLabel.trim() },
-                { onSuccess: () => { onAdded({ kind: 'link', name: linkLabel.trim() || linkUrl.trim(), createdAt: Date.now() }); setLinkUrl(''); setLinkLabel('') } },
+                { onSuccess: () => { setLinkUrl(''); setLinkLabel('') } },
               )
             }
             className={primaryBtn}
@@ -502,30 +493,43 @@ function TicketFilesTab({ ticket, sessionFiles, onAdded }: { ticket: TicketRow; 
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs text-text-faint uppercase border-b border-border">
-            <th className="py-1.5">File / Link</th>
+            <th className="py-1.5">Documents</th>
+            <th className="py-1.5">Size</th>
+            <th className="py-1.5">Date</th>
           </tr>
         </thead>
         <tbody>
-          {sessionFiles.length === 0 ? (
-            <tr>
-              <td className="py-3 text-text-faint italic">None added this session.</td>
+          <ListState q={docs} cols={3} empty={!!docs.data && docs.data.files.length === 0 && docs.data.links.length === 0} />
+          {docs.data?.files.map((f) => (
+            <tr key={`f-${f.name}`} className="border-b border-border last:border-0">
+              <td className="py-1.5">
+                <button type="button" onClick={() => void downloadTicketFile(ticket.id, f.name)} className="flex items-center gap-1.5 text-brand hover:underline">
+                  <Paperclip size={13} className="text-text-faint" /> {f.name}
+                </button>
+              </td>
+              <td className="py-1.5 text-text-muted">{f.size}</td>
+              <td className="py-1.5 text-text-muted">{f.date}</td>
             </tr>
-          ) : (
-            sessionFiles.map((f, i) => (
-              <tr key={i} className="border-b border-border last:border-0">
-                <td className="py-1.5 text-text! flex items-center gap-1.5">
-                  {f.kind === 'upload' ? <Paperclip size={13} className="text-text-faint" /> : <Link2 size={13} className="text-text-faint" />} {f.name}
-                </td>
-              </tr>
-            ))
-          )}
+          ))}
+          {docs.data?.links.map((l) => (
+            <tr key={`l-${l.id}`} className="border-b border-border last:border-0">
+              <td className="py-1.5">
+                <a href={l.url} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-brand hover:underline">
+                  <Link2 size={13} className="text-text-faint" /> {l.label || l.url}
+                </a>
+              </td>
+              <td className="py-1.5" />
+              <td className="py-1.5 text-text-muted">{l.date}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </Card>
   )
 }
 
-function TicketFollowupTab({ ticket, sessionFollowups, onAdded }: { ticket: TicketRow; sessionFollowups: SessionFollowup[]; onAdded: (f: SessionFollowup) => void }) {
+function TicketFollowupTab({ ticket }: { ticket: TicketRow }) {
+  const history = useTicketFollowups(ticket.id)
   const { data: filters } = useAgendaFilterOptions()
   const add = useAddTicketFollowup(String(ticket.id), ticket.trackId)
   const [taskTitle, setTaskTitle] = useState('')
@@ -540,8 +544,6 @@ function TicketFollowupTab({ ticket, sessionFollowups, onAdded }: { ticket: Tick
     const input: AddFollowupInput = { taskTitle, description, assignedUserId, taskDeadline, ticketTag, workStatus, processingStatus }
     add.mutate(input, {
       onSuccess: () => {
-        const assignedUserName = filters?.users.find((u) => String(u.id) === assignedUserId)?.name ?? ''
-        onAdded({ ...input, assignedUserName, createdAt: Date.now() })
         setTaskTitle('')
         setDescription('')
         setTicketTag('')
@@ -616,45 +618,61 @@ function TicketFollowupTab({ ticket, sessionFollowups, onAdded }: { ticket: Tick
       <Card className="!h-auto">
         <p className="text-sm font-semibold text-text! mb-2">Follow-up History</p>
         <div className="space-y-2">
-          {sessionFollowups.length === 0 ? (
-            <p className="text-text-faint italic text-sm">None added this session.</p>
-          ) : (
-            sessionFollowups.map((f, i) => (
-              <div key={i} className="rounded-lg border border-border p-3">
-                <p className="font-medium text-text!">{f.taskTitle}</p>
-                <div className="flex flex-wrap gap-2 mt-1">
-                  <span className="rounded-full border border-border px-2 py-0.5 text-xs">Work: {WORK_STATUS_OPTIONS.find((o) => o.value === f.workStatus)?.label}</span>
-                  <span className="rounded-full border border-border px-2 py-0.5 text-xs">Stage: {PROCESSING_STATUS_OPTIONS.find((o) => o.value === f.processingStatus)?.label}</span>
-                </div>
-                {f.assignedUserName && <p className="text-xs text-text-faint mt-1">Assigned to: {f.assignedUserName}</p>}
+          {history.isLoading && <p className="text-text-faint text-sm">Loading…</p>}
+          {history.isError && <p className="text-danger text-sm">{history.error instanceof Error ? history.error.message : 'Could not load.'}</p>}
+          {history.data && history.data.length === 0 && <p className="text-text-faint italic text-sm">None</p>}
+          {history.data?.map((f) => (
+            <div key={f.id} className="rounded-lg border border-border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-medium text-text!">{f.title || 'Follow-up entry'}</p>
+                <span className="text-xs text-text-faint">{f.date}</span>
               </div>
-            ))
-          )}
+              {f.description && <p className="text-sm text-text-muted mt-1 whitespace-pre-line">{f.description}</p>}
+              <div className="flex flex-wrap gap-2 mt-1">
+                {f.tag && <span className="rounded-full border border-border px-2 py-0.5 text-xs">{f.tag}</span>}
+                {f.workStatus && <span className="rounded-full border border-border px-2 py-0.5 text-xs">Work: {f.workStatus}</span>}
+                {f.processingStatus && <span className="rounded-full border border-border px-2 py-0.5 text-xs">Stage: {f.processingStatus}</span>}
+              </div>
+              {(f.assignedTo || f.deadline) && (
+                <p className="text-xs text-text-faint mt-1">
+                  {f.assignedTo && `Assigned to: ${f.assignedTo}`}
+                  {f.assignedTo && f.deadline && ' · '}
+                  {f.deadline && `Deadline: ${f.deadline}`}
+                </p>
+              )}
+              {f.createdBy && <p className="text-xs text-text-faint">By {f.createdBy}</p>}
+            </div>
+          ))}
         </div>
       </Card>
     </div>
   )
 }
 
-function TicketTimelineTab({ followups, chats }: { followups: SessionFollowup[]; chats: SessionChatMessage[] }) {
-  type Entry = { kind: 'followup'; data: SessionFollowup } | { kind: 'chat'; data: SessionChatMessage }
+// This app's timeline: the follow-ups and the chat messages of the ticket together, newest first.
+function TicketTimelineTab({ ticket }: { ticket: TicketRow }) {
+  const followups = useTicketFollowups(ticket.id)
+  const chats = useTicketChat(ticket.id)
+  type Entry = { kind: 'followup' | 'chat'; key: string; text: string; date: string }
   const entries: Entry[] = [
-    ...followups.map((data): Entry => ({ kind: 'followup', data })),
-    ...chats.map((data): Entry => ({ kind: 'chat', data })),
-  ].sort((a, b) => b.data.createdAt - a.data.createdAt)
+    ...(followups.data ?? []).map((f): Entry => ({ kind: 'followup', key: `f${f.id}`, text: f.title || 'Follow-up entry', date: f.date })),
+    ...(chats.data ?? []).map((c): Entry => ({ kind: 'chat', key: `c${c.id}`, text: c.text, date: c.date })),
+  ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
 
   return (
     <Card className="!h-auto">
-      {entries.length === 0 ? (
-        <p className="text-text-faint italic text-sm py-4 text-center">No activity added this session yet.</p>
+      {followups.isLoading || chats.isLoading ? (
+        <p className="text-text-faint text-sm py-4 text-center">Loading…</p>
+      ) : entries.length === 0 ? (
+        <p className="text-text-faint italic text-sm py-4 text-center">No activity yet.</p>
       ) : (
         <div className="space-y-2">
-          {entries.map((e, i) => (
-            <div key={i} className="flex items-start gap-2 rounded-lg border border-border p-3">
+          {entries.map((e) => (
+            <div key={e.key} className="flex items-start gap-2 rounded-lg border border-border p-3">
               {e.kind === 'followup' ? <ListChecks size={14} className="text-brand mt-0.5" /> : <Send size={14} className="text-brand mt-0.5" />}
               <div>
-                <p className="text-sm text-text!">{e.kind === 'followup' ? e.data.taskTitle : e.data.message}</p>
-                <p className="text-xs text-text-faint">{new Date(e.data.createdAt).toLocaleString()}</p>
+                <p className="text-sm text-text!">{e.text}</p>
+                <p className="text-xs text-text-faint">{e.date}</p>
               </div>
             </div>
           ))}
@@ -664,7 +682,8 @@ function TicketTimelineTab({ followups, chats }: { followups: SessionFollowup[];
   )
 }
 
-function TicketChatTab({ ticket, sessionChats, onAdded }: { ticket: TicketRow; sessionChats: SessionChatMessage[]; onAdded: (c: SessionChatMessage) => void }) {
+function TicketChatTab({ ticket }: { ticket: TicketRow }) {
+  const chat = useTicketChat(ticket.id)
   const add = useAddChatMessage(String(ticket.id), ticket.trackId)
   const [message, setMessage] = useState('')
   const [isPrivate, setIsPrivate] = useState(false)
@@ -688,7 +707,7 @@ function TicketChatTab({ ticket, sessionChats, onAdded }: { ticket: TicketRow; s
           onClick={() =>
             add.mutate(
               { message: message.trim(), private: isPrivate },
-              { onSuccess: () => { onAdded({ message: message.trim(), private: isPrivate, createdAt: Date.now() }); setMessage('') } },
+              { onSuccess: () => setMessage('') },
             )
           }
           className={`${primaryBtn} w-full justify-center`}
@@ -703,21 +722,22 @@ function TicketChatTab({ ticket, sessionChats, onAdded }: { ticket: TicketRow; s
           <History size={15} /> Chat History
         </p>
         <div className="space-y-2">
-          {sessionChats.length === 0 ? (
-            <p className="text-text-faint italic text-sm">None sent this session.</p>
-          ) : (
-            sessionChats.map((c, i) => (
-              <div key={i} className="rounded-lg border border-border p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${c.private ? 'bg-warning-bg text-warning-fg' : 'bg-neutral-bg text-neutral-fg'}`}>
-                    {c.private ? 'Private' : 'Public'}
-                  </span>
-                  <span className="text-xs text-text-faint">{new Date(c.createdAt).toLocaleString()}</span>
-                </div>
-                <p className="text-sm text-text! mt-1">{c.message}</p>
+          {chat.isLoading && <p className="text-text-faint text-sm">Loading…</p>}
+          {chat.isError && <p className="text-danger text-sm">{chat.error instanceof Error ? chat.error.message : 'Could not load.'}</p>}
+          {chat.data && chat.data.length === 0 && <p className="text-text-faint italic text-sm">None</p>}
+          {chat.data?.map((c) => (
+            <div key={c.id} className="rounded-lg border border-border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-xs font-medium px-1.5 py-0.5 rounded ${c.private ? 'bg-warning-bg text-warning-fg' : 'bg-neutral-bg text-neutral-fg'}`}>
+                  {c.private ? 'Private' : 'Public'}
+                </span>
+                <span className="text-xs text-text-faint">
+                  {c.author} · {c.date}
+                </span>
               </div>
-            ))
-          )}
+              <p className="text-sm text-text! mt-1 whitespace-pre-line">{c.text}</p>
+            </div>
+          ))}
         </div>
       </Card>
     </div>

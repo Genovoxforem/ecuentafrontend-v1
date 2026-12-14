@@ -20,6 +20,7 @@ import {
   type SupplierStock,
 } from '../entitywiseDaily.data'
 import { inputCls, RangeBar, ReportError, ReportLoading, TabBar } from './ReportWidgets'
+import { fontPx } from '../../../shared/fontScale'
 
 const th = 'px-2 py-2 text-xs font-semibold uppercase tracking-wide text-text-faint whitespace-nowrap'
 const td = 'px-2 py-1.5 text-sm text-text-muted'
@@ -174,10 +175,10 @@ function SalesSummaryTab({ f }: { f: EntitywiseFilters }) {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chart} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border, #e2e8f0)" />
-                  <XAxis dataKey="name" tick={{ fontSize: 10 }} />
-                  <YAxis tick={{ fontSize: 10 }} tickFormatter={(v: number) => fmt(v)} width={70} />
+                  <XAxis dataKey="name" tick={{ fontSize: fontPx('xs') }} />
+                  <YAxis tick={{ fontSize: fontPx('xs') }} tickFormatter={(v: number) => fmt(v)} width={70} />
                   <Tooltip formatter={(v) => fmt(v as number)} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend wrapperStyle={{ fontSize: fontPx('sm') }} />
                   <Bar dataKey="Sales" fill="#3b82f6" radius={[3, 3, 0, 0]} />
                   <Bar dataKey="Expense" fill="#ef4444" radius={[3, 3, 0, 0]} />
                   <Bar dataKey="Deposit" fill="#10b981" radius={[3, 3, 0, 0]} />

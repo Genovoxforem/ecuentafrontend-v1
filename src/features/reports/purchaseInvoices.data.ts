@@ -1,16 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
+import { fapiGet } from '../../api/fapiEnvelope'
 import type { ReportTable } from '../../shared/legacyReportTableParser'
-import { fmt, fmtDate, num, usDate } from './reportFormat'
+import { fmt, fmtDate, num } from './reportFormat'
 
-// "Purchase Invoices" of the Reports Center (classic compta/resultat/purchase_report.php). The classic page posts to the same file:
-//   action=getReportData, date_range "MM/DD/YYYY-MM/DD/YYYY", type -1 All | 0 Purchases | 2 Returns, source "" All Sources | manual | automatic | asycuda
-// -> { success, data { date_range { start, end, display }, summary { invoice_count, total_purchase, total_paid, total_unpaid, by_source { Manual, Automatic, Asycuda } },
-//      income [invoice] } }
-// An invoice carries rowid, ref, ref_supplier, type_label, datef, date_lim_reglement, socid, nom, code_fournisseur, mode_label, cond_label, source_label,
-// total_ht, total_tva, amount, paidamount, multicurrency_code, author, status_label. Row fields and the filters were read on the 172.16.5.10 instance
-// (43 invoices from 2026-10-01; type 2 = 1 return; source asycuda = 0) because newecuenta holds no purchase invoice; the summary keys are also seen on newecuenta.
-// The classic page shows the summary as badges (Invoices, Purchase Total, Paid, Unpaid, Manual, Automatic, Asycuda), 18 columns and a totals row.
-// The page's session cookie is needed (the file is not key-authenticated).
+// "Purchase Invoices" of the Reports Center (classic compta/resultat/purchase_report.php) on GET compta/resultat/fapi/purchase_report.php
+// (API #499, 4 Dec 2026), replacing the page's session-only POST action=getReportData. Params: date_from / date_to, type -1 All | 0 Purchases |
+// 2 Returns, source manual | automatic | asycuda. Answer: items (id, ref, ref_supplier, type_label, date, date_due, socid, vendor,
+// code_fournisseur, mode_label, cond_label, source_label, total_ht, total_tva, total_ttc, paid, balance, currency, author, status_label), totals and
+// summary (invoice_count, total_purchase, total_paid, total_unpaid, by_source). The backend compared 15 filter sets with the classic page on its
+// whtest clone (rows, order, cells, totals, summary equal). newecuenta holds no supplier invoice (0 rows on 4 Dec 2026).
+// The table keeps the 18 columns of the classic page on the 172.16.5.10 instance (the newecuenta page now shows 14: no Ref.Vendor, Due Date,
+// Vendor Code, Payment Terms) and a totals row.
 
 export type PurchaseTypeFilter = '-1' | '0' | '2'
 export type PurchaseSourceFilter = '' | 'manual' | 'automatic' | 'asycuda'
@@ -65,48 +65,39 @@ export interface PurchaseReport {
   invoices: PurchaseInvoice[]
 }
 
-interface RawInvoice {
-  rowid: string
+interface FapiInvoice {
+  id: number
   ref: string
   ref_supplier?: string | null
   type_label?: string | null
-  datef?: string | null
-  date_lim_reglement?: string | null
-  socid: string
-  nom?: string | null
+  date?: string | null
+  date_due?: string | null
+  socid?: number | null
+  vendor?: string | null
   code_fournisseur?: string | null
   mode_label?: string | null
   cond_label?: string | null
   source_label?: string | null
   total_ht?: number | string
   total_tva?: number | string
-  amount?: number | string
-  paidamount?: number | string
-  multicurrency_code?: string | null
+  total_ttc?: number | string
+  paid?: number | string
+  currency?: string | null
   author?: string | null
   status_label?: string | null
 }
 
-interface RawAnswer {
-  success: boolean
-  message?: string
-  data: {
-    date_range?: { display?: string }
-    summary?: { invoice_count?: number; total_purchase?: number; total_paid?: number; total_unpaid?: number; by_source?: { Manual?: number; Automatic?: number; Asycuda?: number } }
-    income: RawInvoice[]
-  }
+interface FapiAnswer {
+  period?: { from?: string; to?: string }
+  summary?: { invoice_count?: number; total_purchase?: number; total_paid?: number; total_unpaid?: number; by_source?: { Manual?: number; Automatic?: number; Asycuda?: number } }
+  items?: FapiInvoice[]
 }
 
-export async function loadPurchaseReport(from: string, to: string, type: PurchaseTypeFilter, source: PurchaseSourceFilter): Promise<PurchaseReport> {
-  const body = new URLSearchParams({ action: 'getReportData', date_range: `${usDate(from)}-${usDate(to)}`, type, source })
-  const res = await fetch('/compta/resultat/purchase_report.php', { method: 'POST', credentials: 'same-origin', body })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  const json = (await res.json()) as RawAnswer
-  if (!json.success) throw new Error(json.message || 'Report request failed.')
-  const d = json.data
+export function mapPurchaseReport(d: FapiAnswer, from: string, to: string): PurchaseReport {
   const s = d.summary ?? {}
   return {
-    periodLabel: d.date_range?.display ?? `${from} To ${to}`,
+    // The classic data call's display text: "2026-10-01 To 2026-11-10".
+    periodLabel: `${d.period?.from ?? from} To ${d.period?.to ?? to}`,
     summary: {
       invoiceCount: s.invoice_count ?? 0,
       totalPurchase: num(s.total_purchase),
@@ -116,34 +107,40 @@ export async function loadPurchaseReport(from: string, to: string, type: Purchas
       automatic: s.by_source?.Automatic ?? 0,
       asycuda: s.by_source?.Asycuda ?? 0,
     },
-    invoices: (d.income ?? []).map((r) => ({
-      id: Number(r.rowid),
+    invoices: (d.items ?? []).map((r) => ({
+      id: r.id,
       ref: r.ref,
       refSupplier: r.ref_supplier ?? '',
       type: r.type_label ?? '',
-      date: fmtDate(r.datef),
-      dueDate: fmtDate(r.date_lim_reglement),
-      vendorId: Number(r.socid),
-      vendor: r.nom ?? '',
+      date: fmtDate(r.date),
+      dueDate: fmtDate(r.date_due),
+      vendorId: Number(r.socid) || 0,
+      vendor: r.vendor ?? '',
       vendorCode: r.code_fournisseur ?? '',
       paymentMode: r.mode_label ?? '',
       paymentTerms: r.cond_label ?? '',
       source: r.source_label || 'Manual',
       totalHt: num(r.total_ht),
       totalVat: num(r.total_tva),
-      amount: num(r.amount),
-      paid: num(r.paidamount),
-      currency: r.multicurrency_code ?? '',
+      amount: num(r.total_ttc),
+      paid: num(r.paid),
+      currency: r.currency ?? '',
       author: r.author ?? '',
       status: r.status_label ?? '',
     })),
   }
 }
 
+// One page of 1000 rows: the classic page lists the whole period at once.
+export async function loadPurchaseReport(from: string, to: string, type: PurchaseTypeFilter, source: PurchaseSourceFilter, signal?: AbortSignal): Promise<PurchaseReport> {
+  const d = await fapiGet<FapiAnswer>('/compta/resultat/fapi/purchase_report.php', { date_from: from, date_to: to, type, ...(source ? { source } : {}), limit: 1000 }, signal)
+  return mapPurchaseReport(d, from, to)
+}
+
 export function usePurchaseReport(from: string, to: string, type: PurchaseTypeFilter, source: PurchaseSourceFilter) {
   return useQuery({
     queryKey: ['reports', 'purchaseInvoices', from, to, type, source],
-    queryFn: () => loadPurchaseReport(from, to, type, source),
+    queryFn: ({ signal }) => loadPurchaseReport(from, to, type, source, signal),
     enabled: Boolean(from && to),
     staleTime: 30_000,
   })

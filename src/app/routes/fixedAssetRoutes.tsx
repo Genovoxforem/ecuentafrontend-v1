@@ -3,6 +3,7 @@ import { Route } from 'react-router-dom'
 import { ROUTES } from '../../routes'
 import { RouteBoundary } from '../RouteBoundary'
 
+const AssetDashboardModule = lazy(() => import('../../modules/fixedAsset/FixedAssetModules').then((m) => ({ default: m.AssetDashboardModule })))
 const AssetsDetailsModule = lazy(() => import('../../modules/fixedAsset/FixedAssetModules').then((m) => ({ default: m.AssetsDetailsModule })))
 const AssetNewModule = lazy(() => import('../../modules/fixedAsset/FixedAssetModules').then((m) => ({ default: m.AssetNewModule })))
 const AssetCardModule = lazy(() => import('../../modules/fixedAsset/FixedAssetModules').then((m) => ({ default: m.AssetCardModule })))
@@ -21,6 +22,7 @@ const AssetTransactionReportModule = lazy(() => import('../../modules/fixedAsset
 
 // Routes of the fixedAsset area, rendered inside the app layout (see src/App.tsx).
 const PAGES: Array<[string, ComponentType]> = [
+  [ROUTES.fixedAssetDashboard, AssetDashboardModule],
   [ROUTES.fixedAssetList, AssetsDetailsModule],
   [ROUTES.fixedAssetNew, AssetNewModule],
   [ROUTES.fixedAssetDetail, AssetCardModule],

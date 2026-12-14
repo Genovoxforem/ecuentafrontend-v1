@@ -1,10 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { getStoredToken, setStoredToken, registerUnauthorizedHandler } from '../../api/axios'
 import { fapiGet } from '../../api/fapiEnvelope'
-import { loginRequest, fetchMe, type LoginCredentials } from './auth.api'
+import { loginRequest, fetchMe, renewToken, revokeToken, type LoginCredentials } from './auth.api'
 import { watchTokenExpiry } from './tokenExpiry'
-import { establishLegacySession } from './legacySession'
 import { clearSessionCache } from '../../utils/sessionCache'
+import { clearUserDirectory } from '../users/userDirectory.data'
+
+// How long before the token's expiry it is renewed.
+const RENEW_LEAD_MS = 10 * 60 * 1000
 
 export interface AuthUser {
   id: string
@@ -36,56 +39,48 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-// The user and permissions verified at sign-in, kept with the token they belong to, so the app opens from this copy and
-// does not ask GET /user/ again on every load. It is only the screen's view of who is signed in: every request is still
-// checked by the server, and a 401 from any of them signs the user out. Cleared on logout and on any token change.
-const ME_CACHE_KEY = 'ecuenta_me'
-type CachedMe = { token: string; user: AuthUser; rights: Record<string, Record<string, boolean>> }
-
-function readCachedMe(): CachedMe | null {
-  try {
-    const token = getStoredToken()
-    const raw = localStorage.getItem(ME_CACHE_KEY)
-    if (!token || !raw) return null
-    const cached = JSON.parse(raw) as CachedMe
-    return cached.token === token && cached.user?.id ? cached : null
-  } catch {
-    return null
-  }
+// BUG-110: the signed-in user and rights are no longer kept in localStorage: they live in memory, so a page reload asks the server for them
+// again (one call). signedInUser is the same in-memory copy for code outside React (settings.queries.ts reads the entity from it).
+// A copy left in localStorage by an earlier version is deleted.
+let signedInUser: AuthUser | null = null
+export function getSignedInUser(): AuthUser | null {
+  return signedInUser
 }
-
-function writeCachedMe(user: AuthUser, rights: Record<string, Record<string, boolean>>) {
-  try {
-    const token = getStoredToken()
-    if (token) localStorage.setItem(ME_CACHE_KEY, JSON.stringify({ token, user, rights } satisfies CachedMe))
-  } catch {
-    /* storage unavailable: the app just waits for the check next time */
-  }
-}
-
-function clearCachedMe() {
-  try {
-    localStorage.removeItem(ME_CACHE_KEY)
-  } catch {
-    /* ignore */
-  }
+try {
+  localStorage.removeItem('ecuenta_me')
+} catch {
+  /* storage unavailable */
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [cached] = useState(readCachedMe)
-  const [user, setUser] = useState<AuthUser | null>(cached?.user ?? null)
-  const [rights, setRights] = useState<Record<string, Record<string, boolean>>>(cached?.rights ?? {})
-  const [status, setStatus] = useState<'loading' | 'authenticated' | 'anonymous'>(cached ? 'authenticated' : 'loading')
+  const [user, setUserState] = useState<AuthUser | null>(null)
+  const setUser = useCallback((u: AuthUser | null) => {
+    signedInUser = u
+    setUserState(u)
+  }, [])
+  const [rights, setRights] = useState<Record<string, Record<string, boolean>>>({})
+  const [status, setStatus] = useState<'loading' | 'authenticated' | 'anonymous'>('loading')
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null)
 
-  const logout = useCallback(() => {
-    clearCachedMe()
+  // The token is renewed before it expires (see the effect below); each new token bumps this so the watchers re-arm on it.
+  const [tokenVersion, setTokenVersion] = useState(0)
+
+  const clearSession = useCallback(() => {
     clearSessionCache()
+    clearUserDirectory()
     setStoredToken(null)
     setUser(null)
     setRights({})
     setStatus('anonymous')
-  }, [])
+  }, [setUser])
+
+  // An explicit sign-out (Log Out button) also revokes the bearer_token on the server (core/fapi/auth.php?action=revoke, BUG-108), so a copy of it is dead at
+  // once. Not awaited: the user is signed out here whatever the server answers.
+  const logout = useCallback(() => {
+    const token = getStoredToken()
+    if (token) void revokeToken(token)
+    clearSession()
+  }, [clearSession])
 
   const clearSessionExpiredMessage = useCallback(() => setSessionExpiredMessage(null), [])
 
@@ -95,10 +90,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // fires, i.e. a protected call was rejected with an expired/invalid
     // token, not a user-initiated logout.
     registerUnauthorizedHandler(() => {
+      // A token the server already refused is not revoked again.
       setSessionExpiredMessage('Your session expired — please sign in again.')
-      logout()
+      clearSession()
     })
-  }, [logout])
+  }, [clearSession])
 
   useEffect(() => {
     const token = getStoredToken()
@@ -106,51 +102,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStatus('anonymous')
       return
     }
-    // The user and rights were verified at sign-in and are kept with this token: they are not asked for again on every
-    // load. A token the server no longer accepts is still caught by the first protected call (401 signs the user out).
-    if (cached) return
+    // A reload asks the server who the key belongs to (the user is not stored, BUG-110); a key it no longer accepts signs the user out.
     fetchMe()
       .then((me) => {
         setUser(me.user)
         setRights(me.permissions)
         setStatus('authenticated')
-        writeCachedMe(me.user, me.permissions)
       })
       .catch(() => {
-        clearCachedMe()
         setStoredToken(null)
         setUser(null)
         setRights({})
         setStatus('anonymous')
       })
-  }, [])
+  }, [setUser])
 
-  // BUG-108: when the key's own expiry (the JWT exp) passes, make one cheap authenticated call so the server answers 401 and the user is signed out
-  // with the session-expired message at that moment, not in the middle of the next save. The server decides: a 200 changes nothing. There is no
-  // renew or revoke call in the backend yet (AN-153), so those two parts of BUG-108 stay open.
+  // BUG-108: the token is renewed RENEW_LEAD_MS before its own expiry (core/fapi/auth.php?action=renew gives a new 24 h token for the same user). A refused
+  // renewal changes nothing here: the watcher below then fires at the real expiry and the server's 401 signs the user out.
+  useEffect(() => {
+    if (status !== 'authenticated') return
+    return watchTokenExpiry(
+      getStoredToken(),
+      () => {
+        const before = getStoredToken()
+        void renewToken()
+          .then((fresh) => {
+            // A sign-out or a new sign-in while the call was running must not be overwritten by the old session's token.
+            if (fresh && getStoredToken() === before) {
+              setStoredToken(fresh)
+              setTokenVersion((v) => v + 1)
+            }
+          })
+          .catch(() => {})
+      },
+      Date.now,
+      RENEW_LEAD_MS,
+    )
+  }, [status, tokenVersion])
+
+  // When the token's own expiry passes (a renewal that could not be made, a tab that was asleep), make one cheap authenticated call so the server answers
+  // 401 and the user is signed out with the session-expired message at that moment, not in the middle of the next save. The server decides: a 200 changes nothing.
   useEffect(() => {
     if (status !== 'authenticated') return
     return watchTokenExpiry(getStoredToken(), () => {
       void fapiGet('/core/fapi/users.php', { limit: 1 }).catch(() => {})
     })
-  }, [status])
+  }, [status, tokenVersion])
 
   const login = useCallback(async (credentials: LoginCredentials) => {
     setSessionExpiredMessage(null)
     const data = await loginRequest(credentials)
     setStoredToken(data.bearer_token)
-    // The classic (index.php) login runs in the background: sign-in no longer waits for it (2-4 s on newecuenta, and the dashboard reads only
-    // fapi JSON). Classic reads wait for it themselves (waitForLegacySession in legacySession.ts). It never throws.
-    // Started only after the API login has answered: started together with it (tried 22 Oct 2026) the two logins raced on the PHP
-    // session cookie, the legacy login was refused, and every session-only call (menu, users, projects) got the login page back.
-    void establishLegacySession(credentials.login, credentials.password)
+    // BUG-113: the password is no longer sent a second time to the classic login page (index.php) at sign-in. A page that still reads a
+    // classic page asks for the password itself when it finds no classic session (LegacyReconnectForm), as after a page reload.
     const me = await fetchMe(data.user_id)
     setUser(me.user)
     setRights(me.permissions)
     setStatus('authenticated')
-    writeCachedMe(me.user, me.permissions)
     return me.user
-  }, [])
+  }, [setUser])
 
   // permissions come back flattened, e.g. rights.invoice.write
   const hasRight = useCallback(

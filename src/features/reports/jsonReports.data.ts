@@ -125,10 +125,11 @@ interface FapiNonMovement {
 
 export async function loadNonMovementStock(period: ReportPeriod | null, filters: Record<string, string>): Promise<TableReportPage> {
   const type = filters.producttype === 'sold' ? 'sold' : 'notsold'
-  const items = await allPages(async (page) => {
+  const all = await allPages(async (page) => {
     const d = await fapiGet<{ items: FapiNonMovement[]; pagination: { pages: number } }>('/product/fapi/productnonmovement.php', { type, date_from: period?.start, date_to: period?.end, page, limit: 200 })
     return { items: d.items, pages: d.pagination.pages }
   })
+  const items = filters.ptype ? all.filter((p) => p.type_label.toLowerCase().startsWith(filters.ptype)) : all
   return {
     table: {
       headers: ['Ref.', 'Type', 'Label', 'Qty'],
@@ -136,7 +137,13 @@ export async function loadNonMovementStock(period: ReportPeriod | null, filters:
       links: items.map((p) => [ROUTES.productDetail.replace(':id', String(p.product_id)), null, null, null]),
       footers: [],
     },
-    options: { producttype: [{ value: 'sold', label: 'Sold Products' }] },
+    options: {
+      producttype: [{ value: 'sold', label: 'Sold products' }],
+      ptype: [
+        { value: 'product', label: 'Products' },
+        { value: 'service', label: 'Services' },
+      ],
+    },
   }
 }
 
@@ -163,7 +170,7 @@ const groupedBetween = (n: number | null | undefined, min: number, max: number) 
 export async function loadBatchwiseStock(_period: ReportPeriod | null, filters: Record<string, string>): Promise<TableReportPage> {
   const [found, warehouses, products] = await Promise.all([
     allPages(async (page) => {
-      const d = await fapiGet<{ items: FapiBatchProduct[]; pagination: { pages: number } }>('/custom/reports/fapi/batchwisestock.php', { product: filters.product || undefined, warehouse: filters.warehouse || undefined, page, limit: 200 })
+      const d = await fapiGet<{ items: FapiBatchProduct[]; pagination: { pages: number } }>('/custom/reports/fapi/batchwisestock.php', { product: filters.product || undefined, warehouse: filters.warehouse || undefined, with_stock: filters.with_stock || undefined, subject_to_lot_serial: filters.subject_to_lot_serial || undefined, page, limit: 200 })
       return { items: d.items, pages: d.pagination.pages }
     }),
     fapiGet<{ items: Array<{ id: number; ref: string }> }>('/product/stock/fapi/warehouses.php', { limit: 200 }),
@@ -190,6 +197,11 @@ export async function loadBatchwiseStock(_period: ReportPeriod | null, filters: 
     options: {
       product: products.items.map((p) => ({ value: String(p.id), label: `${p.ref} - ${p.label}` })),
       warehouse: warehouses.items.map((w) => ({ value: String(w.id), label: w.ref })),
+      with_stock: [
+        { value: '1', label: 'With stock' },
+        { value: '0', label: 'Without stock' },
+      ],
+      subject_to_lot_serial: [{ value: '1', label: 'Yes' }],
     },
   }
 }
@@ -320,11 +332,26 @@ interface FapiBestProductRow {
   total_ttc: number
 }
 
-export async function loadBestProducts(): Promise<TableReportPage> {
-  const rows = await allPages(async (page) => {
+// The live page also has Top N and Quantity / Revenue / Margin ordering (14 Dec 2026): applied here to the rows of the fapi (Margin is not in the answer).
+// Its period, sales rep, invoice status and customer filters are not parameters of best_product.php / best_service.php (GET-checked 14 Dec 2026: ignored).
+const BEST_OPTIONS = {
+  top: [10, 20, 50, 100].map((n) => ({ value: String(n), label: `Top ${n}` })),
+  sort: [
+    { value: 'qty', label: 'Quantity' },
+    { value: 'revenue', label: 'Revenue' },
+  ],
+}
+function pickBest(rows: FapiBestProductRow[], filters: Record<string, string>) {
+  const sorted = filters.sort === 'qty' ? [...rows].sort((a, b) => b.qty_sold - a.qty_sold) : filters.sort === 'revenue' ? [...rows].sort((a, b) => b.total_ttc - a.total_ttc) : rows
+  return filters.top ? sorted.slice(0, Number(filters.top)) : sorted
+}
+
+export async function loadBestProducts(filters: Record<string, string> = {}): Promise<TableReportPage> {
+  const all = await allPages(async (page) => {
     const d = await fapiGet<{ items: FapiBestProductRow[]; pagination: { pages: number } }>('/compta/resultat/fapi/best_product.php', { limit: PAGE, page })
     return { items: d.items, pages: d.pagination.pages }
   })
+  const rows = pickBest(all, filters)
   return {
     table: {
       headers: ['Product Name', 'Product Id', 'No of Invoice', 'Sold'],
@@ -332,7 +359,7 @@ export async function loadBestProducts(): Promise<TableReportPage> {
       links: rows.map((p) => [ROUTES.productDetail.replace(':id', String(p.product_id)), null, null, null]),
       footers: [],
     },
-    options: {},
+    options: BEST_OPTIONS,
   }
 }
 
@@ -739,11 +766,12 @@ interface FapiRecurringRow {
 
 const usDay = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? usDate(iso.slice(0, 10)) : '—')
 
-export async function loadRecurringInvoices(): Promise<TableReportPage> {
-  const rows = await allPages(async (page) => {
-    const d = await fapiGet<{ items: FapiRecurringRow[]; pagination: { pages: number } }>('/compta/facture/fapi/recurring_invoices.php', { limit: PAGE, page })
+export async function loadRecurringInvoices(filters: Record<string, string> = {}): Promise<TableReportPage> {
+  const all = await allPages(async (page) => {
+    const d = await fapiGet<{ items: FapiRecurringRow[]; pagination: { pages: number } }>('/compta/facture/fapi/recurring_invoices.php', { limit: PAGE, page, status: filters.status || undefined })
     return { items: d.items, pages: d.pagination.pages }
   })
+  const rows = all.filter((r) => (!filters.recurring || (r.frequency > 0) === (filters.recurring === '1')) && (!filters.unit || r.unit_frequency === filters.unit))
   return {
     table: {
       headers: ['Ref.', 'Third-party', 'Amount (excl. tax)', 'VAT', 'Amount (inc. tax)', 'Recurring', 'Frequency', 'Number of generation done', 'Date latest gen.', 'Date next gen.', 'Status', 'Events'],
@@ -767,7 +795,22 @@ export async function loadRecurringInvoices(): Promise<TableReportPage> {
       links: rows.map((r) => [null, r.socid ? ROUTES.customerDetail.replace(':id', String(r.socid)) : null, null, null, null, null, null, null, null, null, null, null]),
       footers: [],
     },
-    options: {},
+    options: {
+      status: [
+        { value: '0', label: 'Draft' },
+        { value: '1', label: 'Active' },
+        { value: '-1', label: 'Suspended' },
+      ],
+      recurring: [
+        { value: '1', label: 'Yes' },
+        { value: '0', label: 'No' },
+      ],
+      unit: [
+        { value: 'd', label: 'Day' },
+        { value: 'm', label: 'Month' },
+        { value: 'y', label: 'Year' },
+      ],
+    },
   }
 }
 
@@ -806,7 +849,7 @@ export const JSON_LOADERS: Record<string, (period: ReportPeriod | null, filters:
   'stock-at-date': (period, filters) => loadStockAtDate(period, filters),
   'warehouse-summary': () => loadWarehouseSummary(),
   popularity: (_period, filters) => loadPopularity(filters),
-  'best-products': () => loadBestProducts(),
+  'best-products': (_period, filters) => loadBestProducts(filters),
   'best-services': () => loadBestServices(),
   'turnover-users': (period) => loadTurnoverUsers(period),
   'turnover-third-parties': () => loadTurnoverThirdParties(),
@@ -824,7 +867,7 @@ export const JSON_LOADERS: Record<string, (period: ReportPeriod | null, filters:
   'journal-finance': (period) => loadJournalReport('BQ', period),
   'chart-of-accounts': () => loadChartOfAccounts(),
   'tax-accounts': () => loadTaxAccounts(),
-  'recurring-invoices': () => loadRecurringInvoices(),
+  'recurring-invoices': (_period, filters) => loadRecurringInvoices(filters),
   'expense-reports': (period, filters) => loadExpenseReports(period, filters),
   'sales-payment': (_period, filters) => loadSalesPaymentReport(filters),
   'expenses-by-category': (period, filters) => loadExpenseCategory(period, filters),

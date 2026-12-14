@@ -304,7 +304,7 @@ export function StockTab({ id }: { id: string | undefined }) {
             fallback={
               diffRows.length > 0 ? (
             <div className="mt-1 pt-2 border-t border-border space-y-1">
-              <p className="text-[10px] font-semibold text-text-faint uppercase tracking-wide">Virtual Stock Breakdown</p>
+              <p className="text-xs font-semibold text-text-faint uppercase tracking-wide">Virtual Stock Breakdown</p>
               {diffRows.map((row) => (
                 <p key={row.label} className="text-xs text-text-muted">
                   {row.label}: {formatNumber(row.value)}

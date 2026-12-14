@@ -87,11 +87,11 @@ export function FilterRow({
   return (
     <div className="grid items-end gap-2 px-1 pb-3 md:grid-cols-[1fr_1fr_1fr_auto]">
       <input aria-label="Search" className={inputClasses} placeholder={placeholder} value={q} onChange={(e) => onChange('q', e.target.value)} />
-      <label className="flex flex-col gap-0.5 text-[11px] font-medium text-text-faint">
+      <label className="flex flex-col gap-0.5 text-sm font-medium text-text-faint">
         Created from
         <input type="date" className={inputClasses} value={from} onChange={(e) => onChange('from', e.target.value)} />
       </label>
-      <label className="flex flex-col gap-0.5 text-[11px] font-medium text-text-faint">
+      <label className="flex flex-col gap-0.5 text-sm font-medium text-text-faint">
         Created to
         <input type="date" className={inputClasses} value={to} onChange={(e) => onChange('to', e.target.value)} />
       </label>

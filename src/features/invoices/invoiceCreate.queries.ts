@@ -35,6 +35,9 @@ export interface NewInvoiceInput {
   currencyRate?: number
   shippingCharges?: number
   shippingVatRate?: number
+  // The invoice-level discount of the live Invoice Summary: a percentage (0-100) or an amount off the total with tax.
+  globalDiscountValue?: number
+  globalDiscountType?: 'percent' | 'amount'
   paymentAmount?: number
   useAdvance?: boolean
   // Shipment details
@@ -122,6 +125,10 @@ async function createViaFapi(input: NewInvoiceInput & { type?: number; incotermI
   if (input.shippingCharges && input.shippingCharges > 0) {
     body.shipping_amount_ttc = input.shippingCharges
     if (input.shippingVatRate !== undefined) body.shipping_vat_rate = input.shippingVatRate
+  }
+  if (input.globalDiscountValue && input.globalDiscountValue > 0) {
+    body.global_discount_value = input.globalDiscountValue
+    body.global_discount_type = input.globalDiscountType ?? 'percent'
   }
   if (validate && input.useAdvance) body.use_advance = true
   if (input.type === 6 || input.type === 7) {

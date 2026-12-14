@@ -354,7 +354,7 @@ export function OrderDetail() {
                       }`}
                     >
                       <Icon size={14} className="shrink-0" /> {label}
-                      {badge > 0 && <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-danger-bg text-danger-fg text-[10px] font-bold">{badge}</span>}
+                      {badge > 0 && <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-danger-bg text-danger-fg text-xs font-bold">{badge}</span>}
                     </button>
                   )
                 })}

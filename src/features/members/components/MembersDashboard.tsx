@@ -9,6 +9,7 @@ import { loadMemberArea } from '../membersApi.data'
 import { MemberClassicTable } from './MemberClassicTable'
 import { MembersModuleOffNote } from './MembersModuleOffNote'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
+import { fontPx } from '../../../shared/fontScale'
 
 const STATUS_COLORS = { outOfDate: '#bc9526', upToDate: '#25a580', resiliated: '#d9534f', draft: '#cbd3d3' }
 
@@ -32,7 +33,7 @@ function QuickLinkTile({ icon: Icon, label, to }: { icon: typeof Users; label: s
   return (
     <Link to={to} className="flex h-[88px] w-[84px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg bg-surface-hover text-text-muted text-center hover:bg-brand/10 hover:text-brand transition-colors">
       <Icon size={18} />
-      <span className="text-[11px] leading-tight px-1">{label}</span>
+      <span className="text-sm leading-tight px-1">{label}</span>
     </Link>
   )
 }
@@ -86,7 +87,8 @@ export function MembersDashboard() {
                       <Cell fill={STATUS_COLORS.draft} />
                     </Pie>
                     <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: 11.55 }} />
+                    {/* the classic legend keeps the data order: Out-of-date, Up-to-date, Terminated members, Draft members */}
+                    <Legend itemSorter={null} wrapperStyle={{ fontSize: fontPx('sm') }} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -96,20 +98,19 @@ export function MembersDashboard() {
               <div className="px-4 py-3 border-b border-border">
                 <h3 className="text-sm font-semibold text-text!">{data.perYear.title} — Total amount</h3>
               </div>
-              {data.yearBars.length > 0 && (
-                <div className="p-3 border-b border-border" style={{ height: 220 }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={data.yearBars}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="year" tick={{ fontSize: 10.5 }} />
-                      <YAxis tick={{ fontSize: 10.5 }} width={48} />
-                      <Tooltip />
-                      <Bar dataKey="amount" fill={STATUS_COLORS.upToDate} name="Total amount" />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-              <MemberClassicTable table={data.perYear} title="" />
+              {/* adherents/index.php draws this box as a bar chart only (empty axes when there is no subscription); the year table is the
+                  separate "Subscriptions / Year" box at the bottom, next to "Members types". */}
+              <div className="p-3" style={{ height: 220 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.yearBars}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="year" tick={{ fontSize: fontPx('sm') }} />
+                    <YAxis tick={{ fontSize: fontPx('sm') }} width={48} />
+                    <Tooltip />
+                    <Bar dataKey="amount" fill={STATUS_COLORS.upToDate} name="Total amount" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             </Card>
 
             <Card className="!h-auto !p-0 overflow-hidden">
@@ -120,13 +121,14 @@ export function MembersDashboard() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.byType}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="type" tick={{ fontSize: 10.5 }} />
-                    <YAxis tick={{ fontSize: 10.5 }} width={24} allowDecimals={false} />
+                    <XAxis dataKey="type" tick={{ fontSize: fontPx('sm') }} />
+                    <YAxis tick={{ fontSize: fontPx('sm') }} width={24} allowDecimals={false} />
                     <Tooltip />
                     <Bar dataKey="draft" stackId="a" fill={STATUS_COLORS.draft} name="Draft members" />
                     <Bar dataKey="outOfDate" stackId="a" fill={STATUS_COLORS.outOfDate} name="Out-of-date" />
                     <Bar dataKey="upToDate" stackId="a" fill={STATUS_COLORS.upToDate} name="Up-to-date" />
                     <Bar dataKey="terminated" stackId="a" fill={STATUS_COLORS.resiliated} name="Terminated members" />
+                    <Legend itemSorter={null} wrapperStyle={{ fontSize: fontPx('sm') }} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -158,7 +160,7 @@ export function MembersDashboard() {
                 <h4 className="text-sm font-semibold text-text!">Subscriptions</h4>
               </div>
               <div className="flex flex-wrap gap-2 p-3">
-                <QuickLinkTile icon={PlusCircle} label="New subscription" to={ROUTES.memberSubscriptions} />
+                <QuickLinkTile icon={PlusCircle} label="New subscription" to={ROUTES.memberListNewSubscription} />
                 <QuickLinkTile icon={List} label="List" to={ROUTES.memberSubscriptions} />
                 <QuickLinkTile icon={BarChart3} label="Statistics" to={ROUTES.memberStatistics} />
               </div>
@@ -168,7 +170,7 @@ export function MembersDashboard() {
                 <h4 className="text-sm font-semibold text-text!">Tags/Categories</h4>
               </div>
               <div className="flex flex-wrap gap-2 p-3">
-                <QuickLinkTile icon={Tag} label="New tag/category" to={ROUTES.memberList} />
+                <QuickLinkTile icon={Tag} label="New tag/category" to={`${ROUTES.memberTags}?action=create`} />
               </div>
             </Card>
             <Card className="!h-auto !p-0 overflow-hidden">
@@ -176,7 +178,7 @@ export function MembersDashboard() {
                 <h4 className="text-sm font-semibold text-text!">Members types</h4>
               </div>
               <div className="flex flex-wrap gap-2 p-3">
-                <QuickLinkTile icon={PlusCircle} label="New" to={ROUTES.memberTypes} />
+                <QuickLinkTile icon={PlusCircle} label="New" to={`${ROUTES.memberTypes}?new=1`} />
                 <QuickLinkTile icon={List} label="List" to={ROUTES.memberTypes} />
               </div>
             </Card>
@@ -184,6 +186,7 @@ export function MembersDashboard() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <MemberClassicTable table={data.byTypeTable} />
+            <MemberClassicTable table={data.perYear} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

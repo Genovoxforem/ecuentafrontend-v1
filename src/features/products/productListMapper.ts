@@ -36,6 +36,7 @@ export function richRowFromListItem(item: ProductListItem): RichProductRow {
     stockDesired: Number(item.desired_stock) || 0,
     stockReserved: Number(item.total_reserved) || 0,
     stockPhysical: Number(item.stock) || 0,
+    stockMissing: item.stock === null || item.stock === undefined,
     classification: item.zra?.classification || null,
     zraStatus: item.zra?.status ?? '',
     vatCode: item.default_vat_code ?? '',
@@ -45,6 +46,9 @@ export function richRowFromListItem(item: ProductListItem): RichProductRow {
     lotStatus: item.lot_status ?? '',
     nature: item.nature ?? '',
     toBatch: item.tobatch ?? null,
+    hasUnit: (item.unit?.id ?? 0) > 0,
+    zraOk: item.zra?.code === '000',
+    stockAlert: Number(item.stock_alert) || 0,
     avatarBg: null,
     avatarColor: null,
   }

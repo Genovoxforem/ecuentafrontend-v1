@@ -659,7 +659,7 @@ export function HotelSuiteNewBooking() {
               <CalendarDays size={13} className="text-brand shrink-0" />
               {fmtShortDate(checkIn)} – {fmtShortDate(checkOut)}
             </span>
-            <span className="shrink-0 flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-brand/10 text-brand">
+            <span className="shrink-0 flex items-center gap-1 text-sm font-semibold px-2 py-0.5 rounded-full bg-brand/10 text-brand">
               <Moon size={11} /> {nights} Night{nights === 1 ? '' : 's'}
             </span>
           </div>

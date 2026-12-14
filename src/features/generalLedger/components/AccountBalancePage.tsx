@@ -34,7 +34,7 @@ export function AccountBalancePage() {
     const params = new URLSearchParams({ accountCode: code })
     if (range.start) params.set('dateStart', range.start)
     if (range.end) params.set('dateEnd', range.end)
-    return `${ROUTES.ledgerDashboard}?${params.toString()}`
+    return `${ROUTES.ledgerByAccount}?${params.toString()}`
   }
 
   return (

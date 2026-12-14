@@ -153,6 +153,8 @@ export interface CreateQuotationInput {
   project_id?: number
   cond_reglement_id?: number
   mode_reglement_id?: number
+  // The live page's "Bank account" (an open bank account of form_options bank_accounts; create.php / update.php take it since 11 Dec 2026).
+  fk_account?: number
   multicurrency_code?: string
   multicurrency_tx?: number
   // Header fields the classic create form also sends; create.php reports any it does not store in ignored_fields[].

@@ -1,18 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { Link } from 'react-router-dom'
-import { RefreshCcw, LoaderCircle, Pencil, Plus, X, CheckCircle2, Copy, Trash2, ExternalLink, FileText, Banknote, MoreHorizontal, Search, Download } from 'lucide-react'
+import { RefreshCcw, LoaderCircle, Pencil, Plus, X, CheckCircle2, Copy, Trash2, ExternalLink, FileText, Banknote, MoreHorizontal, Search, Download, Boxes, Wrench, Shield, ReceiptText, Upload } from 'lucide-react'
 import { ROUTES } from '../../../../routes'
 import { Card } from '../../../../shared/components/dashboard/DashboardKit'
 import { useProductOptions } from '../../../products/products.queries'
 import { useAddSalesInvoiceLine, useUpdateSalesInvoiceLine, useDeleteSalesInvoiceLine, useSyncSalesInvoiceZra, fetchSalesProductPricing, type SalesLineInput } from '../../salesInvoice.queries'
 import type { SalesInvoiceData, SalesInvoiceLine } from '../../salesInvoiceApi'
-import { useGenerateSalesDocument, useDeleteSalesDocument, useSalesInvoiceZraPortal } from '../../salesInvoiceTabs.queries'
+import { useGenerateSalesDocument, useDeleteSalesDocument, useUploadSalesDocument, useSalesInvoiceZraPortal } from '../../salesInvoiceTabs.queries'
 import { useConfirm } from '../../../../shared/components/ConfirmDialog'
 import { resolveLegacyRoute } from '../../../../shared/legacyRoute'
 import { usePaymentTypeOptions, useBankAccountOptions, useRecordSalesPayment, useCanDeleteInvoicePayment, usePaymentDeleteConditions, useDeleteInvoicePayment, type RecordPaymentInput } from '../../salesInvoiceActions.queries'
 import { ActionButton, TabTitle, inputCls, selectCls } from './InvoiceDetailShared'
-import { InvoiceActionButtons } from './actionButtons'
+import { InvoiceActionButtons, PosTicketModal } from './actionButtons'
+import { CustomerCard, InvoiceDetailsCard, PriceDetailsCard } from './summaryCards'
 
 // inv.payment_status_class from the real API is a literal Bootstrap class
 // (bg-success/bg-secondary/etc) — mapped the same way as statusBadgeCls.
@@ -275,6 +276,9 @@ export function LinkedFilesMiniCard({ data }: { data: SalesInvoiceData }) {
   const selectedModel = model || data.models.find((m) => m.selected)?.value || data.models[0]?.value || ''
   const [lang, setLang] = useState('en_US')
   const [menuOpen, setMenuOpen] = useState(false)
+  const upload = useUploadSalesDocument(facid)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [showPosTicket, setShowPosTicket] = useState(false)
   const generate = (copy: boolean) => {
     setMenuOpen(false)
     generateDoc.mutate({ model: selectedModel, lang, token: '', copy })
@@ -284,7 +288,32 @@ export function LinkedFilesMiniCard({ data }: { data: SalesInvoiceData }) {
   // as a small card — name, "size · date", preview, download and delete.
   return (
     <Card className="!h-auto">
-      <TabTitle count={data.invoice.nb_files}>Linked Files</TabTitle>
+      <div className="flex items-center justify-between gap-2">
+        <TabTitle count={data.invoice.nb_files}>Linked Files</TabTitle>
+        <div className="flex items-center gap-1.5">
+          {Number(data.invoice.statut) >= 1 && (
+            <button type="button" title="POS Ticket" aria-label="POS Ticket" onClick={() => setShowPosTicket(true)} className="rounded-md border border-input-border p-1.5 text-text-muted hover:bg-surface-hover">
+              <ReceiptText size={14} />
+            </button>
+          )}
+          <ActionButton tone="info" icon={Upload} pending={upload.isPending} onClick={() => fileInput.current?.click()}>
+            Upload File
+          </ActionButton>
+          <input
+            ref={fileInput}
+            type="file"
+            aria-label="Upload a file"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file) upload.mutate(file)
+              e.target.value = ''
+            }}
+          />
+        </div>
+      </div>
+      {upload.isError && <p className="mt-2 text-xs text-danger">{upload.error instanceof Error ? upload.error.message : 'Upload failed.'}</p>}
+      {showPosTicket && <PosTicketModal facid={facid} onCancel={() => setShowPosTicket(false)} />}
       <div className="mt-3 space-y-2">
         <p className="text-xs font-semibold text-text-faint uppercase tracking-wide">Generate PDF</p>
         <div className="grid grid-cols-2 gap-2">
@@ -397,11 +426,50 @@ function ZraQr({ url }: { url: string }) {
     }
   }, [url])
   return src ? (
-    <div className="text-center">
-      <img src={src} alt="ZRA QR code" className="mx-auto h-28 w-28" />
+    <div className="shrink-0 text-center">
+      <img src={src} alt="ZRA QR code" className="h-28 w-28" />
       <p className="mt-1 text-xs text-text-faint">Scan to verify</p>
     </div>
   ) : null
+}
+
+// Labels above their values on the left, the QR on the right. A status text over 40 characters is an error message: the badge then says "Failed".
+function ZraDetails({ zra }: { zra: SalesInvoiceData['zra'] }) {
+  const ok = zra.errorcode === '000'
+  const long = zra.status.length > 40
+  const error = zra.errormessage || (long ? zra.status : '')
+  const rows: [string, string | number, boolean?][] = [
+    ['Error Code', ok ? '' : zra.errorcode, true],
+    ['Error Message', error, true],
+    ['Receipt No', zra.receipt_no],
+    ['Internal Data', zra.internal_data],
+    ['Invoice Signature', zra.signature],
+    ['Invoice No', zra.invoice_no],
+    ['SDC ID', zra.sdc_id],
+    ['MRC', zra.mrc],
+    ['Date', zra.date],
+  ]
+  return (
+    <div className="mt-3 flex items-start gap-3 text-sm">
+      <div className="min-w-0 flex-1 space-y-2">
+        <div>
+          <p className="text-xs text-text-faint">ZRA Invoice Status</p>
+          <span className={`mt-0.5 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${ok ? 'bg-success-bg text-success-fg' : zra.errorcode ? 'bg-danger-bg text-danger-fg' : 'bg-warning-bg text-warning-fg'}`}>
+            {ok ? 'IT IS SUCCEEDED' : long ? 'Failed' : zra.status || 'Not Submitted'}
+          </span>
+        </div>
+        {rows
+          .filter(([, value]) => value)
+          .map(([label, value, bad]) => (
+            <div key={label}>
+              <p className="text-xs text-text-faint">{label}</p>
+              <p className={`break-all font-mono text-xs ${bad ? 'text-danger' : 'text-text!'}`}>{value}</p>
+            </div>
+          ))}
+      </div>
+      {zra.qr_url && <ZraQr url={zra.qr_url} />}
+    </div>
+  )
 }
 
 export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
@@ -412,57 +480,13 @@ export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
   const [showPaymentModal, setShowPaymentModal] = useState(false)
   const { data: canDeletePayment } = useCanDeleteInvoicePayment(facid)
   const [deletingPayment, setDeletingPayment] = useState<{ rowid: string; ref: string } | null>(null)
-  // Backend bug: inv.currency_symbol always returns the company's base
-  // currency (ZMW) regardless of the invoice's own currency, and
-  // total_ht_f/total_tva_f/total_ttc_f are always base-currency amounts —
-  // the classic compta/sales/card.php page itself pairs these base amounts
-  // with the multicurrency_symbol label (showing "100 INR" for what is
-  // actually 100 ZMW), which is wrong. Handled here by switching to the
-  // multicurrency_total_*_f fields (the foreign-currency amounts) whenever
-  // the invoice carries a foreign currency — those fields come back as "0"
-  // for base-currency invoices, which is how this is detected.
-  const isForeignCurrency = Number(inv.multicurrency_total_ttc) > 0
-  const amountHt = isForeignCurrency ? inv.multicurrency_total_ht_f : inv.total_ht_f
-  const amountTva = isForeignCurrency ? inv.multicurrency_total_tva_f : inv.total_tva_f
-  const amountTtc = isForeignCurrency ? inv.multicurrency_total_ttc_f : inv.total_ttc_f
-  const amountSymbol = isForeignCurrency ? inv.multicurrency_symbol : inv.currency_symbol
+  const base = inv.currency || inv.currency_symbol
+  const canRecord = inv.statut === '1' && (inv.type !== '8' || (inv.paye === '0' && data.balance_raw > 0))
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <div className="lg:col-span-2 space-y-4">
-        <Card className="!h-auto">
-          <TabTitle>Invoice Details</TabTitle>
-          {/* Three columns with hairline dividers between cells; label above, value below. */}
-          <div className="mt-3 grid grid-cols-1 text-sm sm:grid-cols-3">
-            {/* As the classic card: the payment type as "code - label", Bank Account and Incoterms only when set. */}
-            {(
-              [
-                ['Type', inv.type_label],
-                ['Discounts', inv.discount_info],
-                ['Invoice Date', inv.date],
-                ['Payment Terms', inv.cond_reglement_label],
-                ['Payment Due On', inv.date_due],
-                ['Payment Type', inv.mode_reglement ? `${inv.mode_reglement}${inv.mode_reglement_label ? ` - ${inv.mode_reglement_label}` : ''}` : ''],
-                ['Currency', inv.currency],
-                ...(inv.bank_label ? [['Bank Account', inv.bank_label]] : []),
-                ...(inv.incoterms ? [['Incoterms', inv.incoterms]] : []),
-              ] as [string, string][]
-            ).map(([label, value]) => (
-              <div
-                key={label}
-                className="border-t border-border px-4 py-3 first:border-t-0 sm:border-l sm:[&:nth-child(-n+3)]:border-t-0 sm:[&:nth-child(3n+1)]:border-l-0 sm:[&:nth-child(3n+1)]:pl-0"
-              >
-                <p className="text-xs text-text-faint">{label}</p>
-                <p className="mt-0.5 font-semibold text-text!">{value || '—'}</p>
-              </div>
-            ))}
-          </div>
-          <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-hover text-text-muted text-xs font-medium">
-              {inv.ventil_compta ? 'Posted to Ledger' : 'Not Posted to Ledger'}
-            </span>
-          </div>
-        </Card>
+        <InvoiceDetailsCard data={data} />
 
         <ItemTableCard data={data} />
 
@@ -472,7 +496,7 @@ export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
               <TabTitle>Payment Details</TabTitle>
               {inv.payment_status && <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${bootstrapBadgeCls(inv.payment_status_class)}`}>{inv.payment_status}</span>}
             </div>
-            {Number(inv.statut) === 1 && (
+            {canRecord && (
               <ActionButton tone="success" icon={Banknote} onClick={() => setShowPaymentModal(true)}>
                 Record Payment
               </ActionButton>
@@ -513,7 +537,7 @@ export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
                         )}
                         {p.bank_entry_id != null && <div className="text-xs text-text-faint">Entry #{p.bank_entry_id}</div>}
                       </td>
-                      <td className="px-4 py-2.5 text-right text-text!">{p.amount_f}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold text-text!">{p.amount_f} {base}</td>
                       {canDeletePayment && (
                         <td className="px-4 py-2.5 text-center">
                           <button
@@ -538,17 +562,17 @@ export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
             <div className="space-y-1.5 px-4 py-3 border-t border-border text-sm">
               <div className="flex justify-between">
                 <span className="text-text-muted">Already Paid (Without Credit Notes And Down Payments)</span>
-                <span className="font-medium text-text!">{data.total_paid}</span>
+                <span className="font-medium text-success-fg">{data.total_paid} {base}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-text-muted">Billed</span>
                 <span className="font-medium text-text!">
-                  {amountTtc} {amountSymbol}
+                  {inv.total_ttc_f} {base}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="font-semibold text-text!">Remaining Unpaid</span>
-                <span className={`font-bold ${data.balance_raw > 0 ? 'text-danger' : 'text-success'}`}>{data.balance}</span>
+                <span className={`font-bold ${data.balance_raw > 0 ? 'text-danger' : 'text-success'}`}>{data.balance} {base}</span>
               </div>
             </div>
           )}
@@ -580,53 +604,25 @@ export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
       </div>
 
       <div className="space-y-4">
-        <Card className="!h-auto">
-          <TabTitle>Price Details</TabTitle>
-          <div className="space-y-1.5 mt-3 text-sm">
-            <div className="flex justify-between">
-              <span className="text-text-muted">Subtotal (Excl. Tax)</span>
-              <span className="font-medium text-text!">
-                {amountHt} {amountSymbol}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              {/* The classic card's rate: total VAT over total excl. tax, when both are above 0. */}
-              <span className="text-text-muted">
-                VAT{' '}
-                {Number(inv.total_tva) > 0 && Number(inv.total_ht) > 0 && <small className="text-text-faint">({((Number(inv.total_tva) / Number(inv.total_ht)) * 100).toFixed(2)}%)</small>}
-              </span>
-              <span className="font-medium text-text!">
-                {amountTva} {amountSymbol}
-              </span>
-            </div>
-            <div className="flex justify-between pt-1.5 border-t border-border">
-              <span className="font-semibold text-text!">Total (Incl. Tax)</span>
-              <span className="font-bold text-brand">
-                {amountTtc} {amountSymbol}
-              </span>
-            </div>
-          </div>
-        </Card>
+        <CustomerCard data={data} />
+        <PriceDetailsCard data={data} />
 
         <Card className="!h-auto">
           <div className="flex items-center justify-between">
-            <TabTitle>ZRA Invoice Details</TabTitle>
+            <h3 className="flex items-center gap-2 font-semibold text-text!">
+              <Shield size={16} className="text-success-fg" /> ZRA Invoice Details
+            </h3>
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowZraPortal(true)}
-                title="View ZRA Portal Details"
-                className="flex items-center gap-1 rounded-md border border-input-border p-1.5 text-text-muted hover:bg-surface-hover"
-              >
-                <ExternalLink size={12} />
+              <button type="button" onClick={() => setShowZraPortal(true)} title="View ZRA Portal Details" className="flex items-center gap-1 rounded-md border border-input-border p-1.5 text-text-muted hover:bg-surface-hover">
+                <ExternalLink size={13} />
               </button>
               {data.zra.errorcode && data.zra.errorcode !== '000' && (
                 <button
                   type="button"
                   disabled={zraSync.isPending}
                   onClick={() => zraSync.mutate()}
-                  title="Query ZRA for this invoice's latest status"
-                  className="flex items-center gap-1.5 rounded-md border border-input-border px-2.5 py-1 text-xs font-medium text-text hover:bg-surface-hover disabled:opacity-60"
+                  title="Sync with ZRA"
+                  className="flex items-center gap-1.5 rounded-md bg-success px-2.5 py-1 text-xs font-medium text-white hover:opacity-90 disabled:opacity-60"
                 >
                   {zraSync.isPending ? <LoaderCircle size={12} className="animate-spin" /> : <RefreshCcw size={12} />}
                   Sync
@@ -641,43 +637,7 @@ export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
               {zraSync.data.zra_status || zraSync.data.message || (zraSync.data.updated ? 'Updated' : 'No change')}
             </p>
           )}
-          <div className="space-y-2 mt-3 text-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-text-muted">ZRA Invoice Status</span>
-              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${data.zra.errorcode === '000' ? 'bg-success-bg text-success-fg' : data.zra.errorcode ? 'bg-danger-bg text-danger-fg' : 'bg-warning-bg text-warning-fg'}`}>
-                {data.zra.errorcode === '000' ? 'IT IS SUCCEEDED' : data.zra.status || 'Not Submitted'}
-              </span>
-            </div>
-            {data.zra.errorcode && data.zra.errorcode !== '000' && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-text-muted">Error Code</span>
-                <span className="font-mono text-xs text-danger">{data.zra.errorcode}</span>
-              </div>
-            )}
-            {data.zra.errormessage && (
-              <div className="flex items-start justify-between gap-2">
-                <span className="text-text-muted">Error Message</span>
-                <span className="font-mono text-xs text-danger text-right break-all">{data.zra.errormessage}</span>
-              </div>
-            )}
-            {[
-              ['Receipt No', data.zra.receipt_no],
-              ['Internal Data', data.zra.internal_data],
-              ['Invoice Signature', data.zra.signature],
-              ['Invoice No', data.zra.invoice_no],
-              ['SDC ID', data.zra.sdc_id],
-              ['MRC', data.zra.mrc],
-              ['Date', data.zra.date],
-            ].map(([label, value]) =>
-              value ? (
-                <div key={label} className="flex items-center justify-between gap-2">
-                  <span className="text-text-muted">{label}</span>
-                  <span className="font-medium text-text! text-right break-all">{value}</span>
-                </div>
-              ) : null,
-            )}
-            {data.zra.qr_url && <ZraQr url={data.zra.qr_url} />}
-          </div>
+          <ZraDetails zra={data.zra} />
         </Card>
 
         <LinkedFilesMiniCard data={data} />
@@ -759,9 +719,13 @@ function ItemTableCard({ data }: { data: SalesInvoiceData }) {
   const facid = inv.id
   const socid = inv.socid
   const isDraft = inv.statut === '0'
-  // See InvoiceMainTab's own isForeignCurrency comment — same real bug,
-  // same fix, applied per-line here.
-  const isForeignCurrency = Number(inv.multicurrency_total_ttc) > 0
+  // The classic header counts product and service lines (not title/subtotal lines) and adds up their quantities.
+  const counted = data.lines.filter((l) => l.product_type !== '9' && Number(l.qty))
+  const totalQty = counted.reduce((sum, l) => sum + Number(l.qty), 0)
+  // The classic columns: Lot/Batch only when a line carries a lot.
+  const hasLots = data.lines.some((l) => l.lot_number || l.expiry_date || l.lot_eatby)
+  const columns = 7 + (hasLots ? 1 : 0) + (isDraft ? 1 : 0)
+  const foreignAmount = (value: string | number, l: SalesInvoiceLine) => (l.multicurrency_code ? <div className="text-xs text-text-faint">{value} {l.multicurrency_code}</div> : null)
 
   const [showAddRow, setShowAddRow] = useState(false)
   const [productId, setProductId] = useState('')
@@ -853,8 +817,11 @@ function ItemTableCard({ data }: { data: SalesInvoiceData }) {
 
   return (
     <Card className="!h-auto !p-0 overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
         <TabTitle>Item Table</TabTitle>
+        <span className="ml-auto whitespace-nowrap text-xs text-text-muted">
+          Items: <strong className="text-text!">{counted.length}</strong> · Total qty: <strong className="text-text!">{totalQty.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong>
+        </span>
         {isDraft && (
           <button
             type="button"
@@ -870,7 +837,7 @@ function ItemTableCard({ data }: { data: SalesInvoiceData }) {
           <thead>
             <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border">
               <th className="font-medium px-4 py-2.5">Product/Service</th>
-              <th className="font-medium px-4 py-2.5">Lot/Batch</th>
+              {hasLots && <th className="font-medium px-4 py-2.5">Lot/Batch</th>}
               <th className="font-medium px-4 py-2.5">VAT</th>
               <th className="font-medium px-4 py-2.5 text-right">Unit Price (Excl.)</th>
               <th className="font-medium px-4 py-2.5 text-right">Unit Price (Inc. Tax)</th>
@@ -883,7 +850,7 @@ function ItemTableCard({ data }: { data: SalesInvoiceData }) {
           <tbody>
             {data.lines.length === 0 && (
               <tr>
-                <td colSpan={isDraft ? 9 : 8} className="px-4 py-6 text-center text-text-faint italic">
+                <td colSpan={columns} className="px-4 py-6 text-center text-text-faint italic">
                   No lines on this invoice.
                 </td>
               </tr>
@@ -891,29 +858,45 @@ function ItemTableCard({ data }: { data: SalesInvoiceData }) {
             {data.lines.map((l) => (
               <tr key={l.rowid} className="border-b border-border last:border-0">
                 <td className="px-4 py-2.5">
-                  {l.product_id && Number(l.product_id) > 0 ? (
-                    <Link to={ROUTES.productDetail.replace(':id', l.product_id)} className="font-medium text-brand hover:underline">
-                      {l.label}
-                    </Link>
-                  ) : (
-                    <span className="font-medium text-text!">{l.label}</span>
-                  )}
-                  {l.product_ref && <div className="text-xs text-text-faint">Ref: {l.product_ref}</div>}
+                  <div className="flex items-center gap-2">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-hover text-brand">{l.product_type === '1' ? <Wrench size={13} /> : <Boxes size={13} />}</span>
+                    <div className="min-w-0">
+                      {l.product_id && Number(l.product_id) > 0 ? (
+                        <Link to={ROUTES.productDetail.replace(':id', l.product_id)} className="font-medium text-brand hover:underline">
+                          {l.label}
+                        </Link>
+                      ) : (
+                        <span className="font-medium text-text!">{l.label}</span>
+                      )}
+                      {l.product_ref && <div className="text-xs text-text-faint">Ref: {l.product_ref}</div>}
+                    </div>
+                  </div>
                 </td>
-                <td className="px-4 py-2.5 text-text-muted">
-                  {l.lot_number || '—'}
-                  {(l.expiry_date || l.lot_eatby) && <div className="text-xs text-text-faint">Exp: {l.expiry_date || l.lot_eatby}</div>}
+                {hasLots && (
+                  <td className="px-4 py-2.5 text-text-muted">
+                    {l.lot_number || '—'}
+                    {(l.expiry_date || l.lot_eatby) && <div className="text-xs text-text-faint">Exp: {l.expiry_date || l.lot_eatby}</div>}
+                  </td>
+                )}
+                <td className="px-4 py-2.5">
+                  <span className="rounded-full bg-surface-hover px-2 py-0.5 text-xs font-semibold text-text!">
+                    {Number(l.tva_tx)}%{l.vat_src_code ? ` (${l.vat_src_code})` : ''}
+                  </span>
                 </td>
-                <td className="px-4 py-2.5 text-text-muted">
-                  {Number(l.tva_tx)}%{l.vat_src_code ? ` (${l.vat_src_code})` : ''}
-                </td>
-                <td className="px-4 py-2.5 text-right text-text-muted">{isForeignCurrency ? l.multicurrency_subprice_f : l.pu_ht_f}</td>
                 <td className="px-4 py-2.5 text-right text-text-muted">
-                  {isForeignCurrency ? (Number(l.multicurrency_subprice) * (1 + Number(l.tva_tx) / 100)).toFixed(2) : l.pu_ttc_f}
+                  {l.pu_ht_f}
+                  {foreignAmount(l.multicurrency_subprice_f, l)}
+                </td>
+                <td className="px-4 py-2.5 text-right text-text-muted">
+                  {l.pu_ttc_f}
+                  {foreignAmount((Number(l.multicurrency_subprice) * (1 + Number(l.tva_tx) / 100)).toFixed(2), l)}
                 </td>
                 <td className="px-4 py-2.5 text-right text-text-muted">{l.qty}</td>
                 <td className="px-4 py-2.5 text-right text-text-muted">{l.remise_percent !== '' ? `${Number(l.remise_percent)}%` : '0.00'}</td>
-                <td className="px-4 py-2.5 text-right text-text!">{isForeignCurrency ? l.multicurrency_total_ttc_f : l.total_ttc_f}</td>
+                <td className="px-4 py-2.5 text-right font-semibold text-text!">
+                  {l.total_ttc_f}
+                  {foreignAmount(l.multicurrency_total_ttc_f, l)}
+                </td>
                 {isDraft && (
                   <td className="px-4 py-2.5">
                     <div className="flex items-center justify-center gap-1.5">

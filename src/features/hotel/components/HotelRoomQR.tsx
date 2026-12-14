@@ -18,7 +18,7 @@ function RoomQrCard({ no, type }: { no: string; type: string }) {
       <p className="font-semibold text-text!">Room {no}</p>
       <p className="text-xs text-text-faint mb-2">{type}</p>
       <div className="min-h-[140px] flex items-center justify-center">{dataUrl ? <img src={dataUrl} width={140} height={140} alt={`QR for room ${no}`} /> : <span className="text-xs text-text-faint">Generating…</span>}</div>
-      <p className="text-[10px] text-text-faint mt-2 break-all">order.php?room={no}</p>
+      <p className="text-xs text-text-faint mt-2 break-all">order.php?room={no}</p>
     </div>
   )
 }
@@ -38,7 +38,7 @@ export function HotelRoomQR() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <h3 className="font-semibold text-text!">Room QR Codes</h3>
-              <span className="text-[10px] font-semibold text-text-faint uppercase tracking-wide">{rooms.length} Rooms</span>
+              <span className="text-xs font-semibold text-text-faint uppercase tracking-wide">{rooms.length} Rooms</span>
             </div>
             <button
               type="button"

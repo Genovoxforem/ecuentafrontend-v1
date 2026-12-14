@@ -134,7 +134,7 @@ function MetricTile({ icon: Icon, color, label, value, caption }: { icon: React.
         <Icon size={18} />
       </span>
       <div className="min-w-0">
-        <p className="text-[10px] font-semibold text-text-faint uppercase tracking-wide">{label}</p>
+        <p className="text-xs font-semibold text-text-faint uppercase tracking-wide">{label}</p>
         <p className="text-lg font-bold text-text! truncate">{value}</p>
         {caption && <p className="text-xs text-text-faint truncate">{caption}</p>}
       </div>

@@ -7,7 +7,7 @@ import type { VariantAttribute } from '../../../api/products'
 import { useAttributeAction, useVariantAttributeList } from '../productTools.queries'
 import { LegacyLoadingCard, LegacyErrorCard } from './LegacyReportStates'
 
-const COLUMNS = ['Ref', 'Label', '# of Different Values', '# of Linked Products', '']
+const COLUMNS = ['Ref.', 'Label', 'No. of different values', 'Number of products', '']
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 
 // Variant attributes — variants/fapi/attributes.php (list, create, move up/down;
@@ -60,12 +60,15 @@ export function VariantAttributesPage() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <SlidersHorizontal size={20} className="text-brand" /> Variant Attributes for Products
-        </h2>
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
+            <SlidersHorizontal size={20} className="text-brand" /> Variant attributes for products
+          </h2>
+          {/* The live page also says "Drag rows to reorder product attributes and their values."; here the order is changed with the arrows, so that line is left out. */}
+        </div>
         {data?.canCreate && (
           <button type="button" onClick={() => setShowForm((v) => !v)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-            {showForm ? <X size={14} /> : <Plus size={14} />} {showForm ? 'Close' : 'New attribute'}
+            {showForm ? <X size={14} /> : <Plus size={14} />} {showForm ? 'Close' : 'New'}
           </button>
         )}
       </div>
@@ -105,7 +108,7 @@ export function VariantAttributesPage() {
               <thead className="sticky top-0 z-10">
                 <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
                   {COLUMNS.map((col, i) => (
-                    <th key={col || i} className={`font-medium px-3 py-2.5 whitespace-nowrap ${col.startsWith('#') ? 'text-right' : ''}`}>
+                    <th key={col || i} className={`font-medium px-3 py-2.5 whitespace-nowrap ${i === 2 || i === 3 ? 'text-right' : ''}`}>
                       {col}
                     </th>
                   ))}
@@ -115,7 +118,7 @@ export function VariantAttributesPage() {
                 {rows.length === 0 ? (
                   <tr>
                     <td className="px-3 py-4 text-text-faint italic" colSpan={COLUMNS.length}>
-                      No variant attributes defined yet.
+                      No product attributes yet — create the first one.
                     </td>
                   </tr>
                 ) : (

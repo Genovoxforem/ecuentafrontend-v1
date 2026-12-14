@@ -232,7 +232,7 @@ export function HotelAddRoomPage() {
               placeholder="Search Classification Code.."
               className={`w-full ${fieldCls}`}
             />
-            {clsLabel && <p className="text-[11px] text-text-faint mt-1 truncate">{clsLabel}</p>}
+            {clsLabel && <p className="text-sm text-text-faint mt-1 truncate">{clsLabel}</p>}
             {clsOpen && cls.trim().length >= 2 && clsResults && clsResults.length > 0 && (
               <div className="absolute z-10 mt-1 w-full max-h-52 overflow-y-auto rounded-lg border border-border bg-surface shadow-lg">
                 {clsResults.slice(0, 30).map((o) => (
@@ -351,7 +351,7 @@ export function HotelAddRoomPage() {
             {/* r=fxrate — real USD-equivalent toggle (see useHotelFxRate's
                 own comment); only shown when the backend has it enabled. */}
             {fxRate?.enabled && Number(rate) > 0 && (
-              <p className="text-[11px] text-text-faint mt-1">≈ {fxRate.code ?? 'USD'} {(Number(rate) * fxRate.rate).toLocaleString(undefined, { maximumFractionDigits: 2 })}</p>
+              <p className="text-sm text-text-faint mt-1">≈ {fxRate.code ?? 'USD'} {(Number(rate) * fxRate.rate).toLocaleString(undefined, { maximumFractionDigits: 2 })}</p>
             )}
           </div>
 

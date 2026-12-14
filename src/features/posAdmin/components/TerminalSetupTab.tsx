@@ -18,7 +18,7 @@ function Field({ label, required, hint, children }: { label: string; required?: 
         {required && ' *'}
       </label>
       {children}
-      {hint && <p className="text-[11px] text-text-faint mt-1">{hint}</p>}
+      {hint && <p className="text-sm text-text-faint mt-1">{hint}</p>}
     </div>
   )
 }

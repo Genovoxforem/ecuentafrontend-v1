@@ -225,7 +225,7 @@ export function AccountingJournalPage({ config, icon: Icon }: { config: JournalC
                           {' '}
                           {r.partyId ? (
                             <Link to={ROUTES.customerDetail.replace(':id', r.partyId)} className="inline-flex items-center gap-1.5 align-middle text-brand hover:underline">
-                              <span className="w-6 h-6 rounded-full bg-brand text-white text-[10px] font-bold grid place-items-center">{initials(r.partyName)}</span>
+                              <span className="w-6 h-6 rounded-full bg-brand text-white text-xs font-bold grid place-items-center">{initials(r.partyName)}</span>
                               {r.partyName}
                             </Link>
                           ) : (

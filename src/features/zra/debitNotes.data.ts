@@ -1,17 +1,16 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { isCrossOriginDeployment } from '../../api/backends'
-import { fetchLegacyText, NOT_SIGNED_IN_MESSAGE, parseLegacyJson } from '../../shared/legacyHtmlFetch'
+import { fapi } from '../../api/axios'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
+import { saveBlob } from '../../utils/download'
 
-// Debit Notes (custom/zra/debitnote_list.php). Since 30 Nov 2026 the classic page is a shell that draws its list in the browser (window.ACWS, acws-list.js,
-// custom/zra/js/debitnote-list.js): the page itself holds no table, so reading its HTML printed "The list on this backend page was not recognised". The rows come
-// from the page's own data call, debitnote_list.php?format=rows&page&per&q&search_status&sort&dir (checked live on newecuenta, 30 Nov 2026: GET works as well as the
-// page's POST; 5 debit notes; search_status "" all, 0 draft, 1 validated, 2 closed, pending, synced, failed; q searches ref, customer, source and ZRA message; sort ref,
-// date, customer, amount; page / per page). It answers { ok, page, per, pages, total, filtered, rows: [{ rowid, selectable, ref, date, customer, source, reason, ttc, status,
-// zra, zra_msg }], totals: { count, synced, ttc, total } } with the ref, status and ZRA cells as small HTML fragments. The "Upload selected to ZRA" button is its own script:
-// POST debitnote_ajax.php with action=sync, the page's own token (window.ACWS.token) and ids[0..n], answered with { ok, error?, results: [{ id, ok, code, message }], synced,
-// total }. Still a classic-session call: no key-authenticated (fapi) route exists for debit notes (checked 11 and 30 Nov 2026).
-
-export const DEBIT_NOTES_PATH = '/custom/zra/debitnote_list.php'
+// Debit Notes (classic custom/zra/debitnote_list.php) on key-authenticated custom/zra/fapi (4 Dec 2026):
+//   GET  custom/zra/fapi/debitnote_list.php (API #511) the rows with plain values (id, ref, date, customer, source_ref, reason, total_ttc,
+//        status / status_label, zra_state / zra_label / zra_message, selectable), totals {count, total_ttc, synced, total} and pagination; same
+//        SQL, filters (q; search_status "" / 0 / 1 / 2 / pending / synced / failed), sort (ref / date / amount / customer) as the classic. The
+//        backend compared 19 filter / sort / page sets and the CSV with the classic page on newecuenta: equal. format=csv = the classic CSV.
+//   POST custom/zra/fapi/debitnote.php     (API #512) "Upload selected to ZRA": {action: 'sync', ids} -> {synced, total, results [{id, ref, ok,
+//        code, message}]}; 503 when ZRA is not reachable (nothing sent). Never run on newecuenta (a real ZRA submission).
+// format=pdf (since 5 Dec 2026): the list's own filters and sort, every page, the classic renderer; starts with %PDF- and is named Debit_Notes_YYYY-MM-DD.pdf.
 
 // The segments of the classic page (its All / Draft / Validated / Closed / Pending ZRA / Synced / Failed buttons).
 export const DEBIT_NOTE_SEGMENTS = [
@@ -63,122 +62,99 @@ export interface DebitNotePage {
   totals: { count: number; synced: number; ttc: number }
 }
 
-interface RawDebitNoteRow {
-  rowid: number | string
-  selectable?: number | boolean
+interface FapiDebitNote {
+  id: number
   ref: string
-  date: string
-  customer: string
-  source: string
-  reason: string
-  ttc: string
-  status: string
-  zra: string
-  zra_msg: string
+  date?: string | null
+  customer?: string | null
+  source_ref?: string | null
+  reason?: string | null
+  total_ttc?: number | string | null
+  status?: number | null
+  status_label?: string | null
+  zra_state?: string | null
+  zra_label?: string | null
+  zra_message?: string | null
+  selectable?: boolean
 }
 
-interface RawDebitNoteList {
-  ok?: boolean
-  error?: string
-  page?: number
-  pages?: number
-  filtered?: number
-  total?: number
-  rows?: RawDebitNoteRow[]
-  totals?: { count?: number; synced?: number; ttc?: string | number }
+interface FapiDebitNoteList {
+  items?: FapiDebitNote[]
+  totals?: { count?: number; total_ttc?: number | string; synced?: number; total?: number }
+  pagination?: { page?: number; pages?: number; total?: number }
 }
 
-// A cell comes as an HTML fragment (a link, a badge): its text, its first link and the colour class of its badge.
-export function fragment(html: unknown): { text: string; href: string | null; tone: BadgeTone } {
-  const doc = new DOMParser().parseFromString(`<body>${String(html ?? '')}</body>`, 'text/html')
-  const cls = doc.body.querySelector('[class*="theme-"]')?.className ?? ''
-  const tone: BadgeTone = /theme-success/.test(cls) ? 'success' : /theme-danger/.test(cls) ? 'danger' : /theme-warning/.test(cls) ? 'warning' : /theme-info/.test(cls) ? 'info' : 'neutral'
-  return { text: (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim(), href: doc.body.querySelector('a[href]')?.getAttribute('href') ?? null, tone }
+// "2026-10-31" -> "10/31/2026" and 45 -> "45.00": the classic cells.
+const usDay = (v: string | null | undefined) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v ?? '')
+  return m ? `${m[2]}/${m[3]}/${m[1]}` : (v ?? '')
 }
+const money = (v: unknown) => Number(v ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-const queryParam = (href: string | null, name: string) => new URLSearchParams((href ?? '').split('?')[1] ?? '').get(name) ?? ''
+// Badge colours as the classic cells (seen live: Validated = info, Synced = success, Failed = danger). Draft, Closed and Pending were not seen on
+// a classic row (none exists on newecuenta): neutral / neutral / warning are this app's choice.
+const STATUS_TONE: Record<number, BadgeTone> = { 0: 'neutral', 1: 'info', 2: 'neutral' }
+const ZRA_TONE: Record<string, BadgeTone> = { synced: 'success', failed: 'danger', pending: 'warning' }
 
-// The three calls below read the classic page with the classic login session. From another address than the backend's (the deployed site) the browser blocks them
-// and says only "Failed to fetch": say what is going on instead.
-export async function classicFetch(url: string, init: RequestInit, what = 'Debit notes'): Promise<Response> {
-  try {
-    return await fetch(url, init)
-  } catch (e) {
-    if (e instanceof TypeError) {
-      throw new Error(
-        isCrossOriginDeployment()
-          ? `${what} are read from the classic backend page, which needs the classic login session. That session is not available from this address, so the list cannot be shown here yet.`
-          : 'The backend could not be reached.',
-      )
-    }
-    throw e
+export function mapDebitNote(r: FapiDebitNote): DebitNoteRow {
+  return {
+    id: String(r.id),
+    selectable: !!r.selectable,
+    ref: r.ref,
+    invoiceId: String(r.id),
+    date: usDay(r.date),
+    customer: r.customer ?? '',
+    source: r.source_ref ?? '',
+    reason: r.reason ?? '',
+    amount: money(r.total_ttc),
+    status: { text: r.status_label ?? '', tone: STATUS_TONE[Number(r.status)] ?? 'neutral' },
+    zra: { text: r.zra_label ?? '', tone: ZRA_TONE[r.zra_state ?? ''] ?? 'neutral' },
+    message: r.zra_message ?? '',
   }
 }
 
-function listParams(query: DebitNoteQuery, format: string): URLSearchParams {
-  return new URLSearchParams({ format, page: String(query.page), per: String(query.per), q: query.q, search_status: query.status, sort: query.sort, dir: query.dir })
+const LIST = '/custom/zra/fapi/debitnote_list.php'
+
+function listParams(query: DebitNoteQuery): Record<string, string | number> {
+  const p: Record<string, string | number> = { page: query.page, limit: query.per, sort: query.sort, dir: query.dir }
+  if (query.q) p.q = query.q
+  if (query.status) p.search_status = query.status
+  return p
 }
 
-export async function fetchDebitNotes(query: DebitNoteQuery): Promise<DebitNotePage> {
-  const res = await classicFetch(`${DEBIT_NOTES_PATH}?${listParams(query, 'rows')}`, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  let data: RawDebitNoteList
-  try {
-    data = await parseLegacyJson<RawDebitNoteList>(res)
-  } catch (e) {
-    if (e instanceof Error && e.message === NOT_SIGNED_IN_MESSAGE) throw e
-    throw new Error('The debit notes list sent back something other than its data. Reload the page to try again.')
-  }
-  if (!data.ok) throw new Error(data.error || 'The debit notes list could not be read.')
-  const rows = (data.rows ?? []).map((r): DebitNoteRow => {
-    const ref = fragment(r.ref)
-    return {
-      id: String(r.rowid),
-      selectable: !!r.selectable,
-      ref: ref.text,
-      invoiceId: queryParam(ref.href, 'facid') || queryParam(ref.href, 'id'),
-      date: fragment(r.date).text,
-      customer: fragment(r.customer).text,
-      source: fragment(r.source).text,
-      reason: fragment(r.reason).text,
-      amount: fragment(r.ttc).text,
-      status: { text: fragment(r.status).text, tone: fragment(r.status).tone },
-      zra: { text: fragment(r.zra).text, tone: fragment(r.zra).tone },
-      message: fragment(r.zra_msg).text,
-    }
-  })
+export async function fetchDebitNotes(query: DebitNoteQuery, signal?: AbortSignal): Promise<DebitNotePage> {
+  const d = await fapiGet<FapiDebitNoteList>(LIST, listParams(query), signal)
+  const rows = (d.items ?? []).map(mapDebitNote)
   return {
     rows,
-    page: data.page ?? query.page,
-    pages: Math.max(1, data.pages ?? 1),
-    filtered: data.filtered ?? rows.length,
-    total: data.total ?? rows.length,
-    totals: { count: Number(data.totals?.count ?? rows.length), synced: Number(data.totals?.synced ?? 0), ttc: Number(data.totals?.ttc ?? 0) },
+    page: d.pagination?.page ?? query.page,
+    pages: Math.max(1, d.pagination?.pages ?? 1),
+    filtered: d.pagination?.total ?? rows.length,
+    total: d.totals?.total ?? rows.length,
+    totals: { count: Number(d.totals?.count ?? rows.length), synced: Number(d.totals?.synced ?? 0), ttc: Number(d.totals?.total_ttc ?? 0) },
   }
 }
 
 export function useDebitNotes(query: DebitNoteQuery) {
-  return useQuery({ queryKey: ['zra', 'debitNotes', query], queryFn: () => fetchDebitNotes(query), staleTime: 0, placeholderData: keepPreviousData })
+  return useQuery({ queryKey: ['zra', 'debitNotes', query], queryFn: ({ signal }) => fetchDebitNotes(query, signal), staleTime: 0, placeholderData: keepPreviousData })
 }
 
-// The PDF / CSV buttons of the classic page: the same call with format=pdf|csv and the same filters (search, status segment, sort), answered as a file with every matching
-// debit note: the classic script sends no page or page size (checked live 30 Nov 2026: with or without them the CSV holds all 5 rows, 4 for the Failed segment). The PDF's
-// name comes with slashes ("Debit_Notes_11/30/2026.pdf"), which a file name cannot hold, and the PDF body starts with a UTF-8 byte-order mark ahead of "%PDF-" (viewers accept it).
+// The PDF / CSV buttons: every matching debit note (the search, segment and sort, no page). CSV = custom/zra/fapi/debitnote_list.php?format=csv
+// (the classic CSV, with the key); PDF = the same call with format=pdf (since 5 Dec 2026: starts with %PDF-, named Debit_Notes_YYYY-MM-DD.pdf; the
+// classic file had a byte-order mark and slashes in its name, BUG-149). A name with unsafe characters is still made a valid file name.
+export const fileName = (disposition: string | null | undefined, fallback: string) => /filename="?([^";]+)"?/.exec(disposition ?? '')?.[1]?.replace(/[/:*?"<>|]+/g, '-') ?? fallback
+
 export async function downloadDebitNotes(format: 'pdf' | 'csv', query: DebitNoteQuery): Promise<void> {
-  const params = listParams(query, format)
-  params.delete('page')
-  params.delete('per')
-  const res = await classicFetch(`${DEBIT_NOTES_PATH}?${params}`, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`Export failed (HTTP ${res.status})`)
-  const name = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') ?? '')?.[1]?.replace(/[\/:*?"<>|]+/g, '-') ?? `debit-notes.${format}`
-  const blob = await res.blob()
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = name
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(link.href), 4000)
+  const params = listParams(query)
+  delete params.page
+  delete params.limit
+  let res
+  try {
+    res = await fapi.get<Blob>(LIST, { params: { ...params, format }, responseType: 'blob', timeout: 120000 })
+  } catch (e) {
+    throw new Error(`Export failed (HTTP ${(e as { response?: { status?: number } }).response?.status ?? '?'})`)
+  }
+  saveBlob(res.data, fileName(String(res.headers?.['content-disposition'] ?? ''), `debit-notes.${format}`))
 }
 
 export interface DebitNoteSyncOutcome {
@@ -193,55 +169,13 @@ export interface DebitNoteSyncResult {
   results: DebitNoteSyncOutcome[]
 }
 
-interface RawSyncResponse {
-  ok?: boolean
-  error?: string
-  synced?: number
-  total?: number
-  results?: { id?: string | number; ok?: boolean; code?: string; message?: string }[]
-}
-
-// The page's own token: the classic script posts window.ACWS.token (the page's "meta anti-csrf" token is another one).
-export function readDebitNotePageToken(html: string): string {
-  const acws = html.match(/window\.ACWS\s*=\s*(\{[^;]*\});/)
-  if (acws) {
-    try {
-      const token = (JSON.parse(acws[1]) as { token?: string }).token
-      if (token) return token
-    } catch {
-      /* fall through to the meta / hidden input below */
-    }
-  }
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  return doc.querySelector<HTMLMetaElement>('meta[name="anti-csrf-currenttoken"]')?.content ?? doc.querySelector<HTMLInputElement>('input[name="token"]')?.value ?? ''
-}
-
-async function listPageToken(): Promise<string> {
-  const token = readDebitNotePageToken(await fetchLegacyText(DEBIT_NOTES_PATH).catch((e) => { throw e instanceof TypeError ? new Error('The classic login session is not available from this address.') : e }))
-  if (!token) throw new Error('Could not read the backend session token — sign out and back in, then retry.')
-  return token
-}
-
 async function syncDebitNotes(ids: string[]): Promise<DebitNoteSyncResult> {
-  const token = await listPageToken()
-  const body = new URLSearchParams({ action: 'sync', token })
-  ids.forEach((id, i) => body.set(`ids[${i}]`, id))
-  const res = await fetch('/custom/zra/debitnote_ajax.php', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' },
-    body,
+  const d = await fapiPost<{ synced?: number; total?: number; results?: { id?: string | number; ok?: boolean; code?: string; message?: string }[] }>('/custom/zra/fapi/debitnote.php', {
+    action: 'sync',
+    ids: ids.map(Number),
   })
-  let data: RawSyncResponse
-  try {
-    data = await parseLegacyJson<RawSyncResponse>(res)
-  } catch (e) {
-    if (e instanceof Error && e.message === NOT_SIGNED_IN_MESSAGE) throw e
-    throw new Error(res.ok ? 'The backend did not answer the upload request.' : `Legacy backend returned ${res.status}.`)
-  }
-  if (!data.ok) throw new Error(data.error || 'Upload failed')
-  const results = (data.results ?? []).map((r) => ({ id: String(r.id ?? ''), ok: !!r.ok, code: r.code ?? '', message: r.message ?? '' }))
-  return { synced: data.synced ?? results.filter((r) => r.ok).length, total: data.total ?? results.length, results }
+  const results = (d.results ?? []).map((r) => ({ id: String(r.id ?? ''), ok: !!r.ok, code: r.code ?? '', message: r.message ?? '' }))
+  return { synced: d.synced ?? results.filter((r) => r.ok).length, total: d.total ?? results.length, results }
 }
 
 export function useSyncDebitNotes() {

@@ -42,6 +42,8 @@ const CARD_ROUTES: { path: string; params: string[]; route: string }[] = [
   { path: '/expense/card.php', params: ['id'], route: ROUTES.expenseCard },
   // Ecuenta's user profile (same ids as user/card.php).
   { path: '/userprofile/index.php', params: ['id'], route: ROUTES.userDetail },
+  // The user card (a link of userdashboard/fapi/people.php: My profile, Complete profile).
+  { path: '/user/card.php', params: ['id'], route: ROUTES.userDetail },
   { path: '/product/stock/card.php', params: ['id'], route: ROUTES.warehouseDetail },
   { path: '/product/inventory/card.php', params: ['id'], route: ROUTES.inventoryDetail },
   // Bank account card, one bank entry (rowid) and one account of the chart of accounts (the links of the Reports Center bank and ledger tables).
@@ -90,6 +92,9 @@ const LIST_ROUTES: { path: string; when?: { param: string; value: string }; rout
   { path: '/compta/bank/list.php', route: ROUTES.bankingAccounts },
   { path: '/product/stock/list.php', route: ROUTES.warehouseList },
   { path: '/custom/zra/zraindex.php', route: ROUTES.zra },
+  // The user list (the All users / See all links of userdashboard/fapi/people.php) and the user dashboard itself.
+  { path: '/user/list.php', route: ROUTES.usersDashboard },
+  { path: '/userdashboard.php', route: ROUTES.userDashboard },
   { path: '/takeposnew/index.php', route: '/pos' },
   { path: '/custom/pharmacy/app.php', route: ROUTES.pharmacyDashboard },
   { path: '/compta/facture/invoicetemplate_list.php', route: ROUTES.invoiceTemplates },
@@ -120,7 +125,8 @@ const LIST_ROUTES: { path: string; when?: { param: string; value: string }; rout
   { path: '/installment/reports.php', route: ROUTES.installmentReports },
   { path: '/installment/settings.php', when: { param: 'leftmenu', value: 'installment_plans' }, route: `${ROUTES.installmentSettings}?tab=plans` },
   { path: '/installment/settings.php', route: ROUTES.installmentSettings },
-  // The previous asset module's pages, which the new asset pages' "Classic view" button opens.
+  // A link to one of the previous asset module's pages (the pages are gone from the live server) opens its React page, which reads asset/fapi.
+  { path: '/cron/list.php', route: ROUTES.scheduledJobs },
   { path: '/asset_old/list.php', route: ROUTES.fixedAssetClassicList },
   { path: '/asset_old/type.php', route: ROUTES.fixedAssetClassicTypes },
   { path: '/asset_old/listcategory.php', route: ROUTES.fixedAssetClassicCategory },
@@ -207,6 +213,16 @@ export function resolveLegacyRoute(url: string | null | undefined): string | nul
     // The fragment is "#reports/summary?idmenu=…": the key is what precedes any / or ?.
     const key = parsed.hash.replace(/^#/, '').split(/[/?]/)[0]
     return PAYROLL_V2_HASH_ROUTES[key] ?? ROUTES.payrollV2Dashboard
+  }
+  if (path.endsWith('/asset/index.php')) {
+    // The Fixed Asset module is one page since Dec 2026 (asset/js/app.js): "#/dashboard", "#/assets", "#/new", "#/asset/12[/tab]",
+    // "#/depreciation[/period]", "#/reports[/tab]", "#/setup/types|categories|groups|insurers". No fragment opens the dashboard.
+    const [name, a] = parsed.hash.replace(/^#\/?/, '').split('?')[0].split('/')
+    const setup: Record<string, string> = { types: ROUTES.fixedAssetTypes, categories: ROUTES.fixedAssetCategory, groups: ROUTES.fixedAssetGroup, insurers: ROUTES.fixedAssetInsuranceCompany }
+    if (name === 'asset' && /^\d+/.test(a ?? '')) return ROUTES.fixedAssetDetail.replace(':id', String(parseInt(a, 10)))
+    if (name === 'setup') return setup[a ?? ''] ?? ROUTES.fixedAssetTypes
+    const main: Record<string, string> = { assets: ROUTES.fixedAssetList, new: ROUTES.fixedAssetNew, depreciation: ROUTES.fixedAssetDepreciation, reports: ROUTES.fixedAssetReports }
+    return main[name ?? ''] ?? ROUTES.fixedAssetDashboard
   }
   if (path.endsWith('/custom/salon/app.php')) {
     // The Salon app is one page; each menu entry names its screen in the fragment ("#/calendar?idmenu=…"): the key is what follows "#/" up to any / or ?.

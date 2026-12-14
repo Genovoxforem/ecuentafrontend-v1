@@ -1,9 +1,10 @@
 import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 'react'
-import { Route } from 'react-router-dom'
+import { Navigate, Route } from 'react-router-dom'
 import { RouteBoundary } from '../RouteBoundary'
 import { RouteFallback } from '../../shared/components/RouteFallback'
 import { SALON_NAV } from '../../features/salon/salonNav'
 import { ROUTES } from '../../routes'
+import { isModuleSwitchedOff } from '../../shared/switchedOffModules'
 
 const SalonLayout = lazy(() => import('../../shared/components/layout/SalonLayout').then((m) => ({ default: m.SalonLayout })))
 
@@ -48,9 +49,13 @@ export function salonSuiteRoutes() {
     <Route
       path="/salon"
       element={
-        <Suspense fallback={<RouteFallback />}>
-          <SalonLayout />
-        </Suspense>
+        isModuleSwitchedOff('salon') ? (
+          <Navigate to={ROUTES.home} replace />
+        ) : (
+          <Suspense fallback={<RouteFallback />}>
+            <SalonLayout />
+          </Suspense>
+        )
       }
     >
       {items.map((i) => {

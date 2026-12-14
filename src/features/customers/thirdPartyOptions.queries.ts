@@ -54,7 +54,7 @@ async function fetchWizardOptions(): Promise<WizardOptionsResponse> {
 // endpoint and started returning the real llx_multicurrency rows instead.
 export interface CustomerLookups {
   defaultCountryId: number | null
-  countries: Array<{ id: number; label: string }>
+  countries: Array<{ id: number; label: string; code?: string }>
   currencies: Array<{ code: string; name: string }>
   legalForms: Array<{ id: number; code: string; label: string }>
   typent: Array<{ id: number; label: string }>
@@ -98,7 +98,7 @@ export const customerLookupsQuery = queryOptions({
     const data = await fetchWizardOptions()
     return {
       defaultCountryId: data.default_country_id,
-      countries: data.countries.map((c) => ({ id: c.id, label: c.label })),
+      countries: data.countries.map((c) => ({ id: c.id, label: c.label, code: c.code })),
       currencies: data.currencies.map((c) => ({ code: c.code, name: c.label })),
       // The reference customer wizard prefixes each legal form with its
       // country (e.g. "[Argentina] Monotributista"). Preserve that context so
@@ -144,29 +144,6 @@ export function useStatesByCountry(countryId: string | undefined) {
     enabled: !!countryId,
     staleTime: 1000 * 60 * 10,
   })
-}
-
-// societe/api/societes.php (the real endpoint the legacy "New Third Party"
-// wizard itself posts to — see ThirdPartyCreateForm.tsx's create mutation)
-// enforces Dolibarr's own CSRF token check on mutations, unlike the
-// read-only societe/api/* GETs this app already uses elsewhere. Confirmed
-// live: the token is both a `societeToken` JS global AND a hidden
-// `<input name="token">` on any authenticated societe/list.php page, tied to
-// the PHP session rather than that specific page.
-export interface SocieteFormContext {
-  token: string
-}
-export async function fetchSocieteFormContext(): Promise<SocieteFormContext> {
-  const res = await fetch('/societe/list.php?type=c', { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status} fetching form context.`)
-
-  const html = await res.text()
-  const tokenMatch =
-    html.match(/name=["']token["'][\s\S]*?value=["']([^"']+)["']/i) ??
-    html.match(/societeToken\s*=\s*['"]([^'"]+)['"]/i)
-
-  if (!tokenMatch) throw new Error('Could not find a CSRF token on the legacy page.')
-  return { token: tokenMatch[1] }
 }
 
 export interface ThirdPartyFormOptions {
@@ -232,4 +209,19 @@ export function useThirdPartyFormOptions() {
     isError: false,
     optionsUnavailable,
   }
+}
+
+export interface ClientTypeOption {
+  id: number
+  label: string
+}
+
+// The "Prospect / Customer" choices the live wizard offers per list (societe/fapi/meta.php?action=wizard_options&type=…, newecuenta 10 Dec
+// 2026): c = Prospect, Customer; p = Prospect, Prospect / Customer, Customer; f = Not prospect, Not customer.
+export function useClientTypes(type: 'c' | 'p' | 'f') {
+  return useQuery({
+    queryKey: ['societe', 'client-types', type],
+    queryFn: async ({ signal }) => (await fapiGet<{ client_types?: ClientTypeOption[] }>('/societe/fapi/meta.php', { action: 'wizard_options', type }, signal)).client_types ?? [],
+    staleTime: 60 * 60 * 1000,
+  })
 }

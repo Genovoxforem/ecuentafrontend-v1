@@ -4,7 +4,24 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Home } from 'lucide-react'
 import type { NavItem, NavSection } from '../../../features/navTypes'
 import { ROUTES } from '../../../routes'
+import { nav as membersNav } from '../../../features/members/members.nav'
 import { pickCurrentSection, reportsMenuHolds } from './sidebarCurrent'
+
+// The backend menu (core/fapi/menu.php, checked 4 Dec 2026) has only the top-level "members" entry with no children, so the Members section
+// arrives empty and no Members page was found for the trail. For the breadcrumb only, an empty section listed here takes its pages from the
+// app's own nav file; the sidebar is unchanged.
+// The backend's title is the raw lowercase "members"; when it only differs in case, the app's own "Members" is shown.
+const LOCAL_SECTION_WHEN_MENU_EMPTY: Record<string, NavSection> = {
+  [membersNav.key]: membersNav,
+}
+
+function withLocalItems(sections: NavSection[]): NavSection[] {
+  return sections.map((s) => {
+    const local = s.items.length === 0 ? LOCAL_SECTION_WHEN_MENU_EMPTY[s.key] : undefined
+    if (!local) return s
+    return { ...s, label: s.label.trim().toLowerCase() === local.label.toLowerCase() ? local.label : s.label, items: local.items }
+  })
+}
 
 // Walks a section's item tree depth-first and returns the chain of labels
 // from the section root down to whichever item's own path matches
@@ -56,8 +73,8 @@ const PATH_ALIASES: Record<string, string> = {
   // buildBreadcrumb never finds a direct match. Same fix as /dashboard above:
   // alias them to the real "Ledger" leaf they're both variants of, rather
   // than inventing a fake standalone menu entry for either.
-  [ROUTES.ledgerSubledger]: ROUTES.ledgerDashboard,
-  [ROUTES.ledgerCreate]: ROUTES.ledgerDashboard,
+  [ROUTES.ledgerSubledger]: ROUTES.ledgerByAccount,
+  [ROUTES.ledgerCreate]: ROUTES.ledgerByAccount,
   // Payroll V2's tab bar reaches screens the backend's Payroll menu has no
   // entry for; they sit under its Dashboard the same way.
   [ROUTES.payrollV2Templates]: ROUTES.payrollV2Dashboard,
@@ -68,6 +85,8 @@ const PATH_ALIASES: Record<string, string> = {
   // The product price pages hang under the "Bulk Price Update" menu entry.
   [ROUTES.productPriceUpdate]: ROUTES.productPriceList,
   [ROUTES.productBulkPrice]: ROUTES.productPriceList,
+  // The cards page is not in the Members nav; it hangs under Members Area.
+  [ROUTES.memberCards]: ROUTES.memberDashboard,
 }
 
 // The page's own name, added after an aliased trail so the last crumb (and the
@@ -82,6 +101,8 @@ const ALIAS_PAGE_TITLES: Record<string, string> = {
   [ROUTES.payrollV2Advances]: 'Advances/Loans',
   [ROUTES.productPriceUpdate]: 'Product Price Update',
   [ROUTES.productBulkPrice]: 'Bulk Price Change',
+  // the classic menu's name for the page
+  [ROUTES.memberCards]: 'Members business cards',
 }
 
 const DETAIL_ROUTES = Object.entries(ROUTES)
@@ -177,7 +198,7 @@ function tidy(trail: BreadcrumbTrail | null): BreadcrumbTrail | null {
 }
 
 export function buildBreadcrumb(sections: NavSection[], pathname: string): BreadcrumbTrail | null {
-  return tidy(buildTrail(sections, pathname))
+  return tidy(buildTrail(withLocalItems(sections), pathname))
 }
 
 function buildTrail(sections: NavSection[], pathname: string): BreadcrumbTrail | null {

@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useBankStatsDay, useBankStatsMonth, type BankAccountRow } from '../banking.queries'
 import { formatMoney } from '../../../utils/format'
+import { fontPx } from '../../../shared/fontScale'
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -79,7 +80,7 @@ export function BankGraphicsTab({ account }: { account: BankAccountRow }) {
               <XAxis dataKey="day" stroke="var(--color-text-faint)" fontSize={11.55} tickLine={false} axisLine={false} />
               <YAxis stroke="var(--color-text-faint)" fontSize={11.55} tickLine={false} axisLine={false} tickFormatter={(v) => formatMoney(v)} width={70} />
               <Tooltip content={<MoneyTooltip currencyCode={account.currencyCode} />} />
-              <Legend wrapperStyle={{ fontSize: 12.6 }} />
+              <Legend wrapperStyle={{ fontSize: fontPx('base') }} />
               <Bar dataKey="Credit" fill="var(--color-success-fg)" radius={[2, 2, 0, 0]} />
               <Bar dataKey="Debit" fill="var(--color-danger-fg)" radius={[2, 2, 0, 0]} />
             </BarChart>
@@ -123,7 +124,7 @@ export function BankGraphicsTab({ account }: { account: BankAccountRow }) {
               <XAxis dataKey="month" stroke="var(--color-text-faint)" fontSize={11.55} tickLine={false} axisLine={false} />
               <YAxis stroke="var(--color-text-faint)" fontSize={11.55} tickLine={false} axisLine={false} tickFormatter={(v) => formatMoney(v)} width={70} />
               <Tooltip content={<MoneyTooltip currencyCode={account.currencyCode} />} />
-              <Legend wrapperStyle={{ fontSize: 12.6 }} />
+              <Legend wrapperStyle={{ fontSize: fontPx('base') }} />
               <Bar dataKey="Credit" fill="var(--color-success-fg)" radius={[2, 2, 0, 0]} />
               <Bar dataKey="Debit" fill="var(--color-danger-fg)" radius={[2, 2, 0, 0]} />
             </BarChart>

@@ -1,5 +1,6 @@
+import { clearUserDirectory } from './userDirectory.data'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchSocieteFormContext } from '../customers/thirdPartyOptions.queries'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 import { num, periodLabel, pv2Get } from '../payrollV2/payrollV2.api'
 import {
   loadActivities,
@@ -13,36 +14,14 @@ import {
   loadUserNotify,
 } from './userProfileFapi'
 
-// The tabs of the user card. Their reads go through the key-authenticated userprofile/fapi (userProfileFapi.ts). Their writes (save a note, add
-// a bank account, add / delete a notification, upload / delete a file, create / update / close an activity, enable / disable the user) still
-// go to the older session endpoints userprofile/api/*.php with the session-wide Dolibarr CSRF token (fetchSocieteFormContext()): the fapi
-// writers only answer a plan ({executed: false, would_execute}) and change nothing.
-
-async function postJson<T>(url: string, body: Record<string, unknown>): Promise<T> {
-  return methodJson<T>('POST', url, body)
-}
-
-// PUT/DELETE variants for userprofile/api/activities.php, the one endpoint
-// in this file with update/delete actions (see this file's Activities
-// section below).
-async function putJson<T>(url: string, body: Record<string, unknown>): Promise<T> {
-  return methodJson<T>('PUT', url, body)
-}
-async function delJson<T>(url: string, body: Record<string, unknown>): Promise<T> {
-  return methodJson<T>('DELETE', url, body)
-}
-async function methodJson<T>(method: string, url: string, body: Record<string, unknown>): Promise<T> {
-  const { token } = await fetchSocieteFormContext()
-  const res = await fetch(url, {
-    method,
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token, ...body }),
-  })
-  const data = (await res.json()) as T & { ok?: boolean; error?: string }
-  if (data.ok === false) throw new Error(data.error ?? 'Legacy backend rejected the request.')
-  return data
-}
+// The tabs of the user card. Their reads and, since 4 Dec 2026, their writes go through the key-authenticated userprofile/fapi (reads:
+// userProfileFapi.ts). The backend made the writes real that day (they were a dry run): notes, documents, agenda, notify, bank (set_personal,
+// add_account ...), activities (create / schedule / close / update / delete) and user (enable / disable), each with the classic endpoint's statements
+// and rights, and a 422 / 404 / 403 with the reason before any write. The older session endpoints userprofile/api/*.php and their CSRF token are no
+// longer used. The writes were compared with the classic endpoint by the backend on its whtest clone; none was run on newecuenta.
+const UP = '/userprofile/fapi'
+const upWrite = <T,>(file: string, userId: string | undefined, body: Record<string, unknown>, action?: string) =>
+  fapiPost<T>(`${UP}/${file}`, body, { id: userId, ...(action ? { action } : {}) })
 
 // ── HR / Bank ──────────────────────────────────────────────────────────
 export interface UserBankAccount {
@@ -71,7 +50,7 @@ export function useUserBankProfile(userId: string | undefined) {
 export function useSaveUserPersonalContact(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (fields: { personal_email: string; personal_mobile: string }) => postJson(`/userprofile/api/bank.php?id=${userId}&action=set_personal`, fields),
+    mutationFn: (fields: { personal_email: string; personal_mobile: string }) => upWrite('bank.php', userId, fields, 'set_personal'),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId, 'bank'] }),
   })
 }
@@ -79,46 +58,54 @@ export function useAddUserBankAccount(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (fields: { label: string; bank: string; number: string; iban: string; bic: string }) =>
-      postJson(`/userprofile/api/bank.php?id=${userId}&action=add_account`, fields),
+      upWrite('bank.php', userId, fields, 'add_account'),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId, 'bank'] }),
   })
 }
 
-// Leave-type assignment — NOT userprofile/api/bank.php's own
-// action=set_leavetypes (that one accepts any payload and always reports
-// success without ever changing payroll.assigned_leaves — a dead/stub
-// duplicate). The mechanism is the classic user/salarydetails.php page's
-// own `id="editform"` (a single form that also carries this employee's
-// salary-grade/shift/bank fields), submitted with action=update and a
-// `leavetype[]` multi-select; every other field on that form is sent back
-// unchanged. FormData(form) (built from the freshly-fetched form's own
-// current field values) is used instead of hand-listing every field name,
-// so this stays correct even if that form grows more fields later — only
-// leavetype[] is actually replaced.
-async function fetchHtml(url: string): Promise<string> {
-  const res = await fetch(url, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  return res.text()
+// Leave-type assignment belongs to the classic Salary Details block of user/salarydetails.php (one form with bank, grade, shifts and leave
+// types). Since 4 Dec 2026 it is read from GET user/fapi/salarydetails.php?id=N (API #496), which says whether the page shows that block:
+// only when the legacy Payroll module is enabled and the user has payroll.shift_obj.write. On newecuenta the module was removed (23 Nov), so
+// the block is hidden with a reason and nobody can change leave types there, on the classic page or here. POST action=update answers 403 while
+// the block is hidden (and 501 if it is ever shown: the legacy save is not ported), so the save is offered only when `canEdit` is true.
+// bank.php's own action=set_leavetypes is a stub that changes nothing and is not used.
+export interface UserSalaryDetailsAccess {
+  canEdit: boolean
+  reason: string
+}
+export function useUserSalaryDetails(userId: string | undefined) {
+  return useQuery({
+    queryKey: ['users', 'detail', userId, 'salaryDetails'],
+    queryFn: async (): Promise<UserSalaryDetailsAccess> => {
+      const d = await fapiGet<{
+        permissions?: { can_edit_salary_details?: boolean }
+        sections?: { salary_details?: { visible?: boolean; reason?: string | null } }
+      }>('/user/fapi/salarydetails.php', { id: userId })
+      const block = d?.sections?.salary_details
+      return { canEdit: !!d?.permissions?.can_edit_salary_details && !!block?.visible, reason: block?.reason ?? '' }
+    },
+    enabled: !!userId,
+    retry: false,
+  })
 }
 
+// The body field for the leave types is the classic form's (`leavetype`); not verified against the fapi, whose save is not ported yet.
 export function useSaveUserLeaveTypes(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (leaveTypeIds: number[]) => {
       if (!userId) throw new Error('Missing user id.')
-      const html = await fetchHtml(`/user/salarydetails.php?id=${userId}`)
-      const doc = new DOMParser().parseFromString(html, 'text/html')
-      const form = doc.querySelector<HTMLFormElement>('#editform')
-      if (!form) throw new Error('Could not find the real salary details form.')
-      const formData = new FormData(form)
-      formData.delete('leavetype[]')
-      leaveTypeIds.forEach((id) => formData.append('leavetype[]', String(id)))
-      const res = await fetch(`/user/salarydetails.php?id=${userId}`, { method: 'POST', credentials: 'same-origin', body: formData })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      if (!res.url.includes('salarydetails.php')) throw new Error('The legacy backend rejected this update.')
+      await fapiPost('/user/fapi/salarydetails.php', { action: 'update', id: Number(userId), leavetype: leaveTypeIds })
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId, 'bank'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId] }),
   })
+}
+
+// The Payroll tab's shift assignment below still reads the classic page: the Payroll area belongs to another owner (not changed here).
+async function fetchHtml(url: string): Promise<string> {
+  const res = await fetch(url, { credentials: 'same-origin' })
+  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
+  return res.text()
 }
 
 // ── Shift & Weekly Rotation ────────────────────────────────────────────
@@ -251,15 +238,16 @@ export function usePayrunHistory() {
   })
 }
 
-// ── Enable / Disable (real userprofile/api/user.php?action=enable|disable,
+// ── Enable / Disable (userprofile/fapi/user.php?action=enable|disable,
 // confirmed by reading the same file's GET handler — its own `actions.
 // can_disable`/`can_enable` flags already gate the buttons this hook wires) ──
 export function useToggleUserStatus(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (action: 'enable' | 'disable') => postJson<{ ok: boolean; statut: number }>(`/userprofile/api/user.php?id=${userId}&action=${action}`, {}),
+    mutationFn: (action: 'enable' | 'disable') => upWrite<{ statut?: number }>('user.php', userId, { id: Number(userId) }, action),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users', 'profile', Number(userId)] })
+      clearUserDirectory()
       queryClient.invalidateQueries({ queryKey: ['users', 'summary'] })
     },
   })
@@ -276,7 +264,7 @@ export function useUserNotes(userId: string | undefined) {
 export function useSaveUserNotes(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (note: string) => postJson(`/userprofile/api/notes.php?id=${userId}`, { note }),
+    mutationFn: (note: string) => upWrite('notes.php', userId, { id: Number(userId), note }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId, 'notes'] }),
   })
 }
@@ -294,10 +282,8 @@ export function useUploadUserDocument(userId: string | undefined) {
     mutationFn: async (file: File) => {
       const form = new FormData()
       form.set('file', file)
-      const res = await fetch(`/userprofile/api/documents.php?id=${userId}`, { method: 'POST', credentials: 'same-origin', body: form })
-      const data: { ok: boolean; error?: string } = await res.json()
-      if (!data.ok) throw new Error(data.error ?? 'Upload failed')
-      return data
+      // 201 with the stored document row; a refused file (virus scan, extension) is an error now (the classic endpoint called it a success)
+      return fapiPost(`${UP}/documents.php`, form, { id: userId })
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId, 'documents'] }),
   })
@@ -305,7 +291,7 @@ export function useUploadUserDocument(userId: string | undefined) {
 export function useDeleteUserDocument(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (name: string) => postJson(`/userprofile/api/documents.php?id=${userId}&action=delete`, { name }),
+    mutationFn: (name: string) => upWrite('documents.php', userId, { name }, 'delete'),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId, 'documents'] }),
   })
 }
@@ -342,7 +328,7 @@ export function useUserAgenda(userId: string | undefined) {
 export function useCreateUserAgendaEvent(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (fields: { label: string; date: string; date_end?: string; note?: string }) => postJson(`/userprofile/api/agenda.php?id=${userId}`, fields),
+    mutationFn: (fields: { label: string; date: string; date_end?: string; note?: string }) => upWrite('agenda.php', userId, fields),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId, 'agenda'] }),
   })
 }
@@ -369,14 +355,14 @@ export function useUserNotifications(userId: string | undefined) {
 export function useAddUserNotification(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (actionId: number) => postJson(`/userprofile/api/notify.php?id=${userId}`, { action: 'add', action_id: actionId }),
+    mutationFn: (actionId: number) => upWrite('notify.php', userId, { action_id: actionId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId, 'notifications'] }),
   })
 }
 export function useDeleteUserNotification(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (id: number) => postJson(`/userprofile/api/notify.php?id=${userId}`, { action: 'delete', id }),
+    mutationFn: (id: number) => upWrite('notify.php', userId, { actid: id }, 'delete'),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users', 'detail', userId, 'notifications'] }),
   })
 }
@@ -384,15 +370,9 @@ export function useDeleteUserNotification(userId: string | undefined) {
 // ── Activities (Tasks/Meetings/Calls/Timeline — the reference page's
 // "Activities" tab, distinct from the plain llx_actioncomm-backed "Agenda"
 // tab above) ────────────────────────────────────────────────────────────
-// The Agenda tab's userprofile/api/agenda.php has no type/priority/
-// accounting-needs/company/assignee fields and no update or delete action
-// (every extra field is silently dropped, and an "update"-shaped POST just
-// creates a new row). The reference page's own "Activities" tab doesn't
-// call agenda.php at all — its front-end (userprofile/assets/js/components/
-// activities.js) calls a different, fully-featured endpoint:
-// userprofile/api/activities.php, with GET (by type or a single detail),
-// POST create, PUT update, DELETE, and POST schedule/close actions — a
-// complete CRUD API, not a stub.
+// The Agenda tab's agenda.php has no type/priority/accounting-needs/company/assignee fields and no update or delete action. The classic
+// "Activities" tab uses activities.php instead (now userprofile/fapi/activities.php): reads by type or detail, and create / update / delete /
+// schedule / close.
 export type ActivityProcessType = 'task' | 'meeting' | 'calls'
 export type ActivitySubtabKey = 'tasks' | 'meetings' | 'calls'
 
@@ -614,7 +594,7 @@ export interface ActivityFormFields {
 export function useCreateActivity(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (fields: ActivityFormFields) => postJson(`/userprofile/api/activities.php?id=${userId}`, { action: 'create', ...fields }),
+    mutationFn: (fields: ActivityFormFields) => upWrite('activities.php', userId, { ...fields }, 'create'),
     onSuccess: () => invalidateActivities(queryClient, userId),
   })
 }
@@ -623,7 +603,7 @@ export function useUpdateActivity(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ activityId, fields }: { activityId: number; fields: ActivityFormFields }) =>
-      putJson(`/userprofile/api/activities.php?id=${userId}`, { activity_id: activityId, ...fields }),
+      upWrite('activities.php', userId, { activity_id: activityId, ...fields }, 'update'),
     onSuccess: () => invalidateActivities(queryClient, userId),
   })
 }
@@ -631,7 +611,7 @@ export function useUpdateActivity(userId: string | undefined) {
 export function useDeleteActivity(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (activityId: number) => delJson(`/userprofile/api/activities.php?id=${userId}`, { activity_id: activityId }),
+    mutationFn: (activityId: number) => upWrite('activities.php', userId, { activity_id: activityId }, 'delete'),
     onSuccess: () => invalidateActivities(queryClient, userId),
   })
 }
@@ -654,7 +634,7 @@ export function useScheduleActivity(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ activityId, fields }: { activityId: number; fields: ActivityScheduleFields }) =>
-      postJson(`/userprofile/api/activities.php?id=${userId}`, { action: 'schedule', activity_id: activityId, ...fields }),
+      upWrite('activities.php', userId, { activity_id: activityId, ...fields }, 'schedule'),
     onSuccess: () => invalidateActivities(queryClient, userId),
   })
 }
@@ -663,7 +643,7 @@ export function useCloseActivity(userId: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ activityId, processtype, description }: { activityId: number; processtype: ActivityProcessType; description?: string }) =>
-      postJson(`/userprofile/api/activities.php?id=${userId}`, { action: 'close', activity_id: activityId, processtype, description }),
+      upWrite('activities.php', userId, { activity_id: activityId, processtype, description }, 'close'),
     onSuccess: () => invalidateActivities(queryClient, userId),
   })
 }

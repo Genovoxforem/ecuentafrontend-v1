@@ -1,30 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Boxes,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  FileText,
   Globe,
   ImageUp,
   LoaderCircle,
   PlusCircle,
   Settings2,
-  Share2,
   Tags,
   Truck,
   X,
 } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { StickyFormShell, WizardStepper } from '../../../shared/components/layout/StickyFormShell'
+import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
 import { ROUTES } from '../../../routes'
 import { useCreateCategory, useCreateProduct, useProductClassificationSearch } from '../../zra/createProduct.queries'
 import { useProductFormOptions } from '../productFormOptions.queries'
 import type { FormOption } from '../productConstants'
 import { useStatesByCountry } from '../../customers/thirdPartyOptions.queries'
+import { useVendorOptions } from '../../customers/customerOptions'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import { NATURE_OPTIONS, WEIGHT_UNITS, SIZE_UNITS, SURFACE_UNITS, VOLUME_UNITS } from '../productConstants'
 import { isBackendUnavailable } from '../../../shared/components/BackendUnavailable'
@@ -35,7 +31,7 @@ export function Field({ label, required, hint, children }: { label: string; requ
       <label className={`block text-sm mb-1 ${required ? 'text-danger' : 'text-text-muted'}`}>
         {label}
         {required && '*'}
-        {hint && <span className="ml-1 text-[10px] font-normal text-text-faint italic">({hint})</span>}
+        {hint && <span className="ml-1 text-xs font-normal text-text-faint italic">({hint})</span>}
       </label>
       {children}
     </div>
@@ -341,13 +337,9 @@ export function CategoryMultiSelect({ value, onChange, options }: { value: strin
   )
 }
 
-// "hint" mirrors Field's — fields the create endpoint does not save are marked
-// "not saved yet" right on their own label (and disabled) instead of a separate
-// full-width warning row. Tested live on newecuenta on 21 Nov 2026: a product
-// posted to /custom/zra/ajax_products.php with these fields filled saved only
-// the lot/serial setting; Public URL, RRP, Manufacture TPIN, Manufacturer item
-// code, Charge tax, In stock, the private note, Manufacturer, State/Province of
-// origin and the HS code all read back empty.
+// "hint" mirrors Field's. Since 9 Dec 2026 (BUG-53) custom/zra/fapi/ajax_products.php saves Public URL, RRP, Manufacture TPIN, Manufacturer item code, the
+// private note, Manufacturer, State/Province of origin and the HS code; "Charge tax" and "In stock" are posted by the classic form too but have no column
+// there (the server answers them under not_stored), so those two stay disabled and say so.
 function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
   return (
     <div className={`flex items-center gap-2 h-9 ${disabled ? 'opacity-60' : ''}`}>
@@ -356,7 +348,7 @@ function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean
       </button>
       <span className="text-sm text-text">
         {label}
-        {hint && <span className="ml-1 text-[10px] text-text-faint italic">({hint})</span>}
+        {hint && <span className="ml-1 text-xs text-text-faint italic">({hint})</span>}
       </span>
     </div>
   )
@@ -401,20 +393,11 @@ const INVENTORY_TABS = [
 ] as const
 type InventoryTab = (typeof INVENTORY_TABS)[number]['id']
 
-const PRODUCT_WIZARD_STEPS = [
-  { title: 'Product Information', subtitle: 'Basic details', icon: FileText },
-  { title: 'Pricing & Tax', subtitle: 'Price and tax settings', icon: Tags },
-  { title: 'Inventory', subtitle: 'Stock and warehouse', icon: Boxes },
-  { title: 'Other Details', subtitle: 'Additional information', icon: Share2 },
-  { title: 'Review & Save', subtitle: 'Confirm and save', icon: Check },
-] as const
-
 export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
   const navigate = useNavigate()
   const createProduct = useCreateProduct()
   const { data: options, isLoading: optionsLoading } = useProductFormOptions()
   const isService = prodType === 1
-  const [step, setStep] = useState(0)
 
   const [ref, setRef] = useState('')
   const [label, setLabel] = useState('')
@@ -422,14 +405,14 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
   const [statutBuy, setStatutBuy] = useState('1')
   const [classificationLabel, setClassificationLabel] = useState('')
   const [classificationCode, setClassificationCode] = useState('')
-  const [finished, setFinished] = useState(isService ? '3' : '2')
+  // the live New product form starts on Raw Material
+  const [finished, setFinished] = useState(isService ? '3' : '1')
   const [countryId, setCountryId] = useState('')
-  // Real, country-reactive list (llx_c_departements via the same /users/states/ endpoint the
-  // Customer form already uses) — no matching stateId param exists on this endpoint's
-  // CreateProductFullInput though (confirmed absent, same as the other Organize fields), so
-  // the selection itself still isn't sent. A real populated dropdown beats free text
-  // pretending to be structured data even when it can't be submitted yet.
+  // Real, country-reactive list (llx_c_departements through societe/fapi/meta.php?action=states, the one the Customer form uses). Its id is sent as state_id
+  // (BUG-53, 9 Dec 2026: custom/zra/fapi/ajax_products.php stores it in fk_state).
   const { data: stateOptions } = useStatesByCountry(countryId || undefined)
+  // Manufacturer / Vendor: one vendor company of the entity (the card's own list); the id is sent as manufacturer_id.
+  const { data: vendors, isLoading: vendorsLoading } = useVendorOptions()
   const [warehouseId, setWarehouseId] = useState('')
   const [stockAlertLimit, setStockAlertLimit] = useState('')
   const [desiredStock, setDesiredStock] = useState('')
@@ -487,8 +470,9 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
 
   async function handleSubmit() {
     setError('')
-    if (!ref.trim()) return setError('Ref. is required!')
+    // in the order the fields stand on the page
     if (!label.trim()) return setError('Label is required!')
+    if (!ref.trim()) return setError('Ref. is required!')
     if (!classificationCode) return setError('Product Classification is required!')
     if (!countryId) return setError('Country of origin is required!')
     if (!units) return setError('Unit is required!')
@@ -505,6 +489,14 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
         finished,
         itemClassification: classificationLabel,
         lotSerial: useLotSerial,
+        publicUrl: publicUrl.trim() || undefined,
+        rrp: rrp.trim() || undefined,
+        manufacturerTpin: tpin.trim() || undefined,
+        manufacturerItemCode: manufacturerItemCode.trim() || undefined,
+        notePrivate: notePrivate.trim() || undefined,
+        manufacturerId: manufacturer || undefined,
+        stateId: stateProvince || undefined,
+        customsCode: customsHsCode.trim() || undefined,
         countryId,
         warehouseId: warehouseId || undefined,
         stockAlertLimit: stockAlertLimit || undefined,
@@ -554,37 +546,8 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
   }
 
   const cancelPath = isService ? ROUTES.serviceList : ROUTES.productList
-  const isLastStep = step === PRODUCT_WIZARD_STEPS.length - 1
 
-  // Gates each step behind the fields it actually needs before letting the wizard move on —
-  // same spirit as OrderCreateForm's goNext(), surfacing a missing required field on the step
-  // that actually owns it rather than only at final submit (handleSubmit's own checks above
-  // stay as the last-resort safety net for the Save button on the Review step).
-  function goNext() {
-    setError('')
-    if (step === 0) {
-      if (!label.trim()) return setError('Product Label is required!')
-      if (!ref.trim()) return setError('Ref. (SKU) is required!')
-      if (!classificationCode) return setError('Product Classification is required!')
-    }
-    if (step === 1) {
-      if (!price) return setError('Base price is required!')
-    }
-    if (step === 2) {
-      if (!units) return setError('Unit is required!')
-      if (!packing) return setError('Packaging Unit is required!')
-    }
-    if (step === 3) {
-      if (!countryId) return setError('Country of origin is required!')
-    }
-    setStep((s) => Math.min(s + 1, PRODUCT_WIZARD_STEPS.length - 1))
-  }
 
-  const selectedCountryLabel = options?.countries.find((c) => c.value === countryId)?.label ?? ''
-  const selectedWarehouseLabel = options?.warehouses.find((w) => w.value === warehouseId)?.label ?? ''
-  const selectedUnitLabel = options?.units.find((u) => u.value === units)?.label ?? ''
-  const selectedPackingLabel = options?.packingUnits.find((p) => p.value === packing)?.label ?? ''
-  const selectedVatLabel = options?.vatCategories.find((v) => v.value === vatCategory)?.label ?? ''
 
   const stepContent: Record<number, React.ReactNode> = {
     0: (
@@ -620,12 +583,12 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
                 <>
                   <ImageUp size={22} className="text-text-faint" />
                   <span className="text-xs text-text-muted">Drag&amp;drop image here</span>
-                  <span className="text-[11px] text-text-faint">Max file size: 2M</span>
+                  <span className="text-sm text-text-faint">Max file size: 2M</span>
                 </>
               )}
               <input type="file" accept="image/*" className="hidden" onChange={(e) => handleImageSelect(e.target.files?.[0])} />
             </label>
-            <p className="text-[11px] text-text-faint mt-2">Preview only — no image upload endpoint exists yet, so nothing here is saved.</p>
+            <p className="text-sm text-text-faint mt-2">Preview only — no image upload endpoint exists yet, so nothing here is saved.</p>
           </Card>
         </div>
 
@@ -656,8 +619,8 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             />
           </Field>
           <Toggle checked={useLotSerial} onChange={setUseLotSerial} label="Use lot/serial number" />
-          <Field label="Public URL" hint="not saved yet">
-            <input value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} placeholder="https://…" />
+          <Field label="Public URL">
+            <input value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} className={inputCls} placeholder="https://…" />
           </Field>
         </SectionCard>
       </>
@@ -700,14 +663,14 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
         <Field label="Excise tax category code">
           <Select value={exciseCategory} onChange={setExciseCategory} options={options?.exciseCategories ?? []} placeholder="Select Tax Category" />
         </Field>
-        <Field label="Manufacture TPIN" hint="not saved yet">
-          <input value={tpin} onChange={(e) => setTpin(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
+        <Field label="Manufacture TPIN">
+          <input value={tpin} onChange={(e) => setTpin(e.target.value)} maxLength={10} className={inputCls} />
         </Field>
-        <Field label="Manufacturer item code" hint="not saved yet">
-          <input value={manufacturerItemCode} onChange={(e) => setManufacturerItemCode(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
+        <Field label="Manufacturer item code">
+          <input value={manufacturerItemCode} onChange={(e) => setManufacturerItemCode(e.target.value)} maxLength={225} className={inputCls} />
         </Field>
-        <Field label="RRP" hint="not saved yet">
-          <input value={rrp} onChange={(e) => setRrp(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
+        <Field label="RRP">
+          <input value={rrp} onChange={(e) => setRrp(e.target.value)} className={inputCls} />
         </Field>
         {/* Checkbox here (not Toggle) — matches the reference layout exactly, which uses a
             plain checkbox for this field but a switch for "In stock" below, not the same
@@ -715,10 +678,10 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
         <label className="flex items-center gap-2 h-9 cursor-not-allowed opacity-60">
           <input type="checkbox" checked={chargeTax} onChange={(e) => setChargeTax(e.target.checked)} disabled className="rounded border-input-border text-brand focus:ring-brand/30" />
           <span className="text-sm text-text">
-            Charge tax on this product<span className="ml-1 text-[10px] text-text-faint italic">(not saved yet)</span>
+            Charge tax on this product<span className="ml-1 text-xs text-text-faint italic">(no storage on the server)</span>
           </span>
         </label>
-        <Toggle checked={inStock} onChange={setInStock} label="In stock" hint="not saved yet" disabled />
+        <Toggle checked={inStock} onChange={setInStock} label="In stock" hint="no storage on the server" disabled />
       </SectionCard>
     ),
     2: (
@@ -805,13 +768,12 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             )}
             {invTab === 'advanced' && (
               <div className="sm:col-span-2 xl:col-span-3">
-                <Field label="Note" hint="private, not saved yet">
+                <Field label="Note" hint="private">
                   <textarea
                     value={notePrivate}
                     onChange={(e) => setNotePrivate(e.target.value)}
                     rows={3}
-                    disabled
-                    className={inputCls + ' h-auto py-2 disabled:opacity-60 disabled:cursor-not-allowed'}
+                    className={inputCls + ' h-auto py-2'}
                     placeholder="Not visible on invoices, quotations…"
                   />
                 </Field>
@@ -837,11 +799,11 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             placeholder="Select…"
           />
         </Field>
-        <Field label="Manufacturer / Vendor" hint="not saved yet">
-          <input value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
+        <Field label="Manufacturer / Vendor">
+          <SearchableSelect value={manufacturer} onChange={setManufacturer} options={(vendors ?? []).map((v) => ({ value: v.id, label: v.name }))} placeholder={vendorsLoading ? 'Loading…' : 'Select a vendor'} />
         </Field>
-        <Field label="State/Province of origin" hint="not saved yet">
-          <select value={stateProvince} onChange={(e) => setStateProvince(e.target.value)} disabled className={selectCls + ' disabled:opacity-60 disabled:cursor-not-allowed'}>
+        <Field label="State/Province of origin">
+          <select value={stateProvince} onChange={(e) => setStateProvince(e.target.value)} className={selectCls}>
             <option value="">{countryId ? 'Select…' : 'Select a country first'}</option>
             {stateOptions?.map((s) => (
               <option key={s.value} value={s.value}>
@@ -850,8 +812,8 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             ))}
           </select>
         </Field>
-        <Field label="Customs/Commodity/HS code" hint="not saved yet">
-          <input value={customsHsCode} onChange={(e) => setCustomsHsCode(e.target.value)} disabled className={inputCls + ' disabled:opacity-60 disabled:cursor-not-allowed'} />
+        <Field label="Customs/Commodity/HS code">
+          <input value={customsHsCode} onChange={(e) => setCustomsHsCode(e.target.value)} maxLength={32} className={inputCls} />
         </Field>
         <div className="sm:col-span-2 xl:col-span-4">
           <Field label="Tag/category">
@@ -886,139 +848,37 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
         </div>
       </SectionCard>
     ),
-    4: (
-      <Card className="!h-auto flex-1">
-        <h3 className="font-semibold text-text! mb-1">Review & Save</h3>
-        <p className="text-sm text-text-faint mb-4">Check the details below, then save</p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-4 mb-6">
-          <div>
-            <p className="text-xs text-text-faint">Label</p>
-            <p className="text-sm text-text!">{label || '—'}</p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">Ref. (SKU)</p>
-            <p className="text-sm text-text!">{ref || '—'}</p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">Product Classification</p>
-            <p className="text-sm text-text!">{classificationLabel || '—'}</p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">Nature of product</p>
-            <p className="text-sm text-text!">{natureOptions.find((o) => o.value === finished)?.label ?? '—'}</p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">Status</p>
-            <p className="text-sm text-text!">
-              {statut === '1' ? 'For sale' : 'Not for sale'} / {statutBuy === '1' ? 'For purchase' : 'Not for purchase'}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">Base price</p>
-            <p className="text-sm text-text!">
-              {price || '—'} {price && (priceBaseType === 'TTC' ? '(Inc. tax)' : '(Excl. tax)')}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">VAT category Code</p>
-            <p className="text-sm text-text!">{selectedVatLabel || '—'}</p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">Unit / Packaging Unit</p>
-            <p className="text-sm text-text!">
-              {selectedUnitLabel || '—'} / {selectedPackingLabel || '—'}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">Default warehouse</p>
-            <p className="text-sm text-text!">{selectedWarehouseLabel || '—'}</p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">Country of origin</p>
-            <p className="text-sm text-text!">{selectedCountryLabel || '—'}</p>
-          </div>
-          <div>
-            <p className="text-xs text-text-faint">Tags/categories</p>
-            <p className="text-sm text-text!">
-              {categories.length ? options?.categories.filter((c) => categories.includes(c.value)).map((c) => c.label).join(', ') || categories.length : '—'}
-            </p>
-          </div>
-        </div>
-      </Card>
-    ),
   }
 
   return (
     <>
       <StickyFormShell
-        headerClassName="pt-1.5 pb-2.5"
-        header={
-          <>
-            <InBanner>
-              <div className="flex items-center gap-2">
-                <Link to={cancelPath} className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-                  Cancel
-                </Link>
-                {isLastStep ? (
-                  <button
-                    type="button"
-                    onClick={handleSubmit}
-                    disabled={createProduct.isPending || optionsLoading}
-                    className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-                  >
-                    {createProduct.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
-                    {createProduct.isPending ? 'Saving…' : `Save ${isService ? 'Service' : 'Product'}`}
-                  </button>
-                ) : (
-                  <button type="button" onClick={goNext} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-                    Next <ChevronRight size={14} />
-                  </button>
-                )}
-              </div>
-            </InBanner>
-
-            <WizardStepper steps={PRODUCT_WIZARD_STEPS} step={step} onStep={setStep} canGoTo={(i) => i <= step} />
-          </>
-        }
-        footerLeft={
-          <Link to={cancelPath} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-            <X size={14} /> Cancel
-          </Link>
-        }
+        header={null}
         footerRight={
           <>
-            {step > 0 && (
-              <button
-                type="button"
-                onClick={() => setStep((s) => s - 1)}
-                className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover"
-              >
-                <ChevronLeft size={14} /> Previous
-              </button>
-            )}
-            {isLastStep ? (
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={createProduct.isPending || optionsLoading}
-                className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-              >
-                {createProduct.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
-                {createProduct.isPending ? 'Saving…' : `Save ${isService ? 'Service' : 'Product'}`}
-              </button>
-            ) : (
-              <button type="button" onClick={goNext} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-                Next <ChevronRight size={14} />
-              </button>
-            )}
+            <Link to={cancelPath} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
+              Discard
+            </Link>
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={createProduct.isPending || optionsLoading}
+              className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
+            >
+              {createProduct.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
+              {createProduct.isPending ? 'Saving…' : 'Save'}
+            </button>
           </>
         }
       >
         <div className="flex-1 flex flex-col gap-4 min-w-0 shrink-0">
           {success && <Card className="!h-auto shrink-0 !bg-success-bg border-success/40 text-success-fg text-sm font-medium">Created — redirecting to the list…</Card>}
           {error && <Card className="!h-auto shrink-0 !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{error}</Card>}
-          {stepContent[step]}
+          {/* one page, as on the live form: every section at once, one Save */}
+          {stepContent[0]}
+          {stepContent[1]}
+          {stepContent[2]}
+          {stepContent[3]}
         </div>
       </StickyFormShell>
     </>

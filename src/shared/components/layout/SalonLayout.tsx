@@ -43,7 +43,7 @@ export function SalonLayout() {
         <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2 pb-3 space-y-4">
           {groups.map((group) => (
             <div key={group.label}>
-              <p className="px-3 mb-1 text-[10px] font-semibold text-text-faint uppercase tracking-[0.18em]">{group.label}</p>
+              <p className="px-3 mb-1 text-xs font-semibold text-text-faint uppercase tracking-[0.18em]">{group.label}</p>
               <div className="space-y-0.5">
                 {group.items.map((i) => (
                   <NavLink

@@ -352,10 +352,10 @@ export function VendorInvoiceDetail() {
                     <Icon size={14} className="shrink-0" />
                     {label}
                     {key === 'notes' && data.notesBadge > 0 && (
-                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-[10px] font-semibold">{data.notesBadge}</span>
+                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-xs font-semibold">{data.notesBadge}</span>
                     )}
                     {key === 'documents' && data.documentsBadge > 0 && (
-                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-[10px] font-semibold">{data.documentsBadge}</span>
+                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-xs font-semibold">{data.documentsBadge}</span>
                     )}
                   </button>
                 ))}
@@ -407,7 +407,7 @@ function ExtraPanels({ data }: { data: VendorInvoiceDetailData }) {
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {data.extraPanels.shipmentFields.map((f) => (
               <div key={f.label} className="rounded-lg bg-surface-hover p-2.5">
-                <p className="text-[11px] text-text-faint">{f.label}</p>
+                <p className="text-sm text-text-faint">{f.label}</p>
                 <p className="text-sm font-semibold text-text!">{f.value || '—'}</p>
               </div>
             ))}

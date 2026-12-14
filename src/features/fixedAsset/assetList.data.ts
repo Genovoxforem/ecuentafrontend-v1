@@ -13,12 +13,15 @@ export function invalidateAssetData(queryClient: QueryClient, except?: readonly 
   })
 }
 
-// asset/api/assets.php?action=options: types (with their depreciation defaults), groups, categories, insurers, users, the currency,
+// asset/fapi/assets.php?action=options: types (with their depreciation defaults), groups, categories, insurers, users, the currency,
 // today's date and the next free asset reference.
 export function useAssetOptions() {
   return useQuery({
     queryKey: [...ASSET_KEY, 'options'],
-    queryFn: ({ signal }) => assetGet<AssetOptions>('assets.php', { action: 'options' }, signal),
+    // No abort signal on these three reads: in dev, React StrictMode mounts the page twice and the signal cancelled the first request (a red
+    // ERR_ABORTED row, then a second identical request). Without it one request is made and shared. A request that is no longer wanted now runs
+    // to its end (its answer is cached under its own key, so nothing wrong is shown).
+    queryFn: () => assetGet<AssetOptions>('assets.php', { action: 'options' }),
     staleTime: 1000 * 60,
   })
 }
@@ -34,12 +37,12 @@ export interface AssetListQuery {
   dir: 'asc' | 'desc'
 }
 
-// asset/api/assets.php?action=list: the filters, the sort and the page are the server's; its answer also carries the totals of the
+// asset/fapi/assets.php?action=list: the filters, the sort and the page are the server's; its answer also carries the totals of the
 // whole filtered set (count, cost, accumulated, NBV, count per lifecycle) that the four tiles show.
 export function useAssetList(p: AssetListQuery) {
   return useQuery({
     queryKey: [...ASSET_KEY, 'list', p],
-    queryFn: ({ signal }) => assetGet<AssetList>('assets.php', { action: 'list', ...p }, signal),
+    queryFn: () => assetGet<AssetList>('assets.php', { action: 'list', ...p }),
     placeholderData: keepPreviousData,
   })
 }
@@ -47,11 +50,11 @@ export function useAssetList(p: AssetListQuery) {
 // The CSV button exports up to 500 rows of the current filter (the classic page does the same).
 export const fetchAssetsForExport = (p: AssetListQuery) => assetGet<AssetList>('assets.php', { action: 'list', ...p, page: 1, limit: 500 })
 
-// asset/api/assets.php?action=supplier_lines&q=: the lines of validated supplier invoices that no asset uses yet.
+// asset/fapi/assets.php?action=supplier_lines&q=: the lines of validated supplier invoices that no asset uses yet.
 export function useSupplierLines(q: string, enabled = true) {
   return useQuery({
     queryKey: [...ASSET_KEY, 'supplier-lines', q],
-    queryFn: ({ signal }) => assetGet<{ items: SupplierLine[] }>('assets.php', { action: 'supplier_lines', q }, signal),
+    queryFn: () => assetGet<{ items: SupplierLine[] }>('assets.php', { action: 'supplier_lines', q }),
     enabled,
     placeholderData: keepPreviousData,
   })

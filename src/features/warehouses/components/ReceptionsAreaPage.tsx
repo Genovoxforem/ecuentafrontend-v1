@@ -1,129 +1,181 @@
+import { useState, type ComponentType } from 'react'
 import { Link } from 'react-router-dom'
-import { PackageCheck, AlertTriangle, Loader2 } from 'lucide-react'
+import { Ban, BarChart3, Check, Flag, Hourglass, PackageOpen, Pencil, Truck, Users, Warehouse } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { DateRangeFilter, NO_DATE_RANGE, rangeBounds, type DateRangeValue } from '../../../shared/components/table/DateRangeFilter'
+import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { ROUTES } from '../../../routes'
-import { useReceptionsArea, type ReceptionLinkRow, type PendingPurchaseOrderRow } from '../receptionsArea.queries'
+import { useReceptionDashboard } from '../receptionDashboard.data'
+import { shortDay } from '../inventoryList.data'
 
-function ReceptionRowsTable({ rows, emptyLabel }: { rows: ReceptionLinkRow[]; emptyLabel: string }) {
-  if (rows.length === 0) {
-    return <p className="px-4 py-3 text-sm text-text-faint italic">{emptyLabel}</p>
-  }
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const STATUS: Record<number, [string, string]> = {
+  [-1]: ['bg-red-500/15 text-red-600', 'Cancelled'],
+  0: ['bg-gray-500/15 text-text-muted', 'Draft'],
+  1: ['bg-amber-500/15 text-amber-600', 'Validated'],
+  2: ['bg-emerald-500/15 text-emerald-600', 'Closed'],
+}
+const TONE = { none: 'bg-brand/10 text-brand', warn: 'bg-amber-500/15 text-amber-600', ok: 'bg-emerald-500/15 text-emerald-600', bad: 'bg-red-500/15 text-red-600' }
+
+function Kpi({ label, value, icon: Icon, to, tone = 'none' }: { label: string; value: number; icon: ComponentType<{ size?: number }>; to: string; tone?: keyof typeof TONE }) {
   return (
-    <table className="w-full text-sm">
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} className="border-b border-border last:border-0">
-            {/* No in-app Reception Detail page exists yet (only the list
-                pages do) — plain text rather than a link to a route that
-                doesn't exist. */}
-            <td className="px-4 py-2.5 flex items-center gap-1.5 text-text!">
-              <PackageCheck size={13} className="text-brand shrink-0" /> {r.ref}
-            </td>
-            <td className="px-4 py-2.5">
-              {r.socid ? (
-                <Link to={ROUTES.customerDetail.replace(':id', String(r.socid))} className="text-brand hover:underline">
-                  {r.customerName || '—'}
-                </Link>
-              ) : (
-                <span className="text-text-muted">{r.customerName || '—'}</span>
-              )}
-            </td>
-            <td className="px-4 py-2.5">
-              {r.poId ? (
-                <Link to={ROUTES.purchaseOrderDetail.replace(':id', String(r.poId))} className="text-brand hover:underline">
-                  {r.poRef || '—'}
-                </Link>
-              ) : (
-                <span className="text-text-muted">{r.poRef || '—'}</span>
-              )}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <Link to={to} className="flex items-center gap-3 rounded-lg border border-border bg-surface px-3 py-3 hover:bg-surface-hover">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${TONE[tone]}`}>
+        <Icon size={16} />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-xs text-text-muted">{label}</span>
+        <span className="block text-lg font-semibold text-brand">{value.toLocaleString('en-US')}</span>
+      </span>
+    </Link>
   )
 }
 
-function PendingPurchaseOrdersTable({ rows }: { rows: PendingPurchaseOrderRow[] }) {
-  if (rows.length === 0) {
-    return <p className="px-4 py-3 text-sm text-text-faint italic">No purchase orders to process.</p>
-  }
+function Panel({ title, extra, children }: { title: string; extra?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <table className="w-full text-sm">
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id} className="border-b border-border last:border-0">
-            <td className="px-4 py-2.5">
-              <Link to={ROUTES.purchaseOrderDetail.replace(':id', String(r.id))} className="text-brand hover:underline">
-                {r.ref}
-              </Link>
-            </td>
-            <td className="px-4 py-2.5">
-              {r.socid ? (
-                <Link to={ROUTES.customerDetail.replace(':id', String(r.socid))} className="text-brand hover:underline">
-                  {r.customerName || '—'}
-                </Link>
-              ) : (
-                <span className="text-text-muted">{r.customerName || '—'}</span>
-              )}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <Card className="!p-0">
+      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <h3 className="text-sm font-semibold text-text!">{title}</h3>
+        {extra}
+      </div>
+      <div className="p-4">{children}</div>
+    </Card>
   )
 }
 
-// Real reference page: reception/index.php. See receptionsArea.queries.ts's
-// header comment for the exact real SQL each of the 3 sections below
-// reproduces — all genuine data from a single real page fetch (no JSON
-// endpoint exists under reception/, but nothing here is scraped from more
-// than this one page, and nothing is guessed).
+function Empty({ icon: Icon, text, children }: { icon: ComponentType<{ size?: number }>; text: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 py-4 text-sm text-text-muted" role="status">
+      <Icon size={22} />
+      <div>{text}</div>
+      {children}
+    </div>
+  )
+}
+
+// The live Receptions dashboard (reception/index.php): "Figures by reception creation date (all time)", the Reception
+// created range, eight count tiles that open the matching list, Recent receptions, Receptions per month (last 12
+// months) and Top suppliers. Every figure comes from reception/fapi/dashboard.php (receptionDashboard.data.ts).
 export function ReceptionsAreaPage() {
-  const { data, isLoading, isError, error } = useReceptionsArea()
+  const [range, setRange] = useState<DateRangeValue>(NO_DATE_RANGE)
+  const b = rangeBounds(range)
+  const { data, isLoading, error, refetch } = useReceptionDashboard(b ? iso(b.from) : '', b ? iso(b.to) : '')
+
+  if (isLoading) return <LegacyLoadingCard label="Loading receptions…" />
+  if (error || !data) return <LegacyErrorCard title="Couldn't load the receptions dashboard" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => void refetch()} />
+
+  const s = data.byStatus
+  const max = Math.max(1, ...data.byMonth.map((m) => m.receptions))
 
   return (
     <div className="space-y-4">
-      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-        <PackageCheck size={20} className="text-brand" /> Receptions area
-      </h2>
-
-      {isError && (
-        <Card className="!bg-danger-bg border-danger/40 flex items-start gap-3">
-          <AlertTriangle size={18} className="text-danger-fg shrink-0 mt-0.5" />
-          <p className="text-sm text-danger-fg">{error instanceof Error ? error.message : 'Failed to load receptions area data.'}</p>
-        </Card>
-      )}
-
-      {isLoading ? (
-        <Card className="!h-auto flex items-center justify-center py-10 text-text-faint text-sm gap-2">
-          <Loader2 size={16} className="animate-spin" /> Loading…
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card className="!p-0 overflow-hidden !h-auto">
-            <div className="px-4 py-2.5 border-b border-border text-sm font-semibold text-text!">Receptions To Validate</div>
-            <ReceptionRowsTable rows={data?.receptionsToValidate ?? []} emptyLabel="None" />
-          </Card>
-
-          <div className="space-y-4">
-            <Card className="!p-0 overflow-hidden !h-auto">
-              <div className="px-4 py-2.5 border-b border-border text-sm font-semibold text-text!">Latest 3 Receptions</div>
-              <ReceptionRowsTable rows={data?.latestReceptions ?? []} emptyLabel="No receptions yet." />
-            </Card>
-
-            <Card className="!p-0 overflow-hidden !h-auto">
-              <div className="px-4 py-2.5 border-b border-border text-sm font-semibold text-text! flex items-center gap-2">
-                Purchase Orders To Process
-                <span className="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1 rounded-full bg-brand/10 text-brand text-xs font-semibold">
-                  {data?.purchaseOrdersToProcess.length ?? 0}
-                </span>
-              </div>
-              <PendingPurchaseOrdersTable rows={data?.purchaseOrdersToProcess ?? []} />
-            </Card>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <p className="text-xs text-text-muted">Figures by reception creation date{b ? '' : ' (all time)'}.</p>
+        <div className="flex items-end gap-2">
+          <div className="flex flex-col gap-1 text-xs text-text-muted">
+            Reception created
+            <DateRangeFilter value={range} onChange={setRange} placeholder="Any date" hint="Count receptions created in a date range" />
           </div>
         </div>
-      )}
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+        <Kpi label="Total receptions" value={s.total} icon={Truck} to={ROUTES.receptionList} />
+        <Kpi label="Draft" value={s.draft} icon={Pencil} to={ROUTES.receptionDraft} />
+        <Kpi label="Awaiting lines" value={data.pendingDispatch} icon={Warehouse} to={ROUTES.receptionDraft} tone="warn" />
+        <Kpi label="Validated" value={s.validated} icon={Check} to={ROUTES.receptionValidated} />
+        <Kpi label="Awaiting processing" value={data.pendingProcessing} icon={Hourglass} to={ROUTES.receptionValidated} tone="warn" />
+        <Kpi label="Closed / processed" value={s.closed} icon={Flag} to={ROUTES.receptionProcessed} tone="ok" />
+        <Kpi label="Cancelled" value={s.cancelled} icon={Ban} to={ROUTES.receptionList} tone="bad" />
+        <Kpi label="Orders to receive" value={data.ordersToReceive} icon={PackageOpen} to={ROUTES.receptionCreate} tone="warn" />
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <Panel
+            title="Recent receptions"
+            extra={
+              <Link to={ROUTES.receptionList} className="text-xs text-brand hover:underline">
+                All receptions
+              </Link>
+            }
+          >
+            {data.recent.length === 0 ? (
+              <Empty icon={Truck} text="No receptions yet.">
+                <Link to={ROUTES.receptionCreate} className="mt-1 rounded-md bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-hover">
+                  Receive goods
+                </Link>
+              </Empty>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-text-muted">
+                    <th className="py-2">Reference</th>
+                    <th className="py-2">Supplier</th>
+                    <th className="py-2">Status</th>
+                    <th className="py-2 text-right">Created</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.recent.map((x) => {
+                    const st = STATUS[x.status] ?? STATUS[0]
+                    return (
+                      <tr key={x.id} className="border-b border-border last:border-0">
+                        <td className="py-2 font-semibold text-text!">{x.ref}</td>
+                        <td className="py-2">
+                          {x.socid ? (
+                            <Link to={ROUTES.customerDetail.replace(':id', String(x.socid))} className="text-brand hover:underline">
+                              {x.company}
+                            </Link>
+                          ) : null}
+                        </td>
+                        <td className="py-2">
+                          <span className={`rounded px-2 py-0.5 text-xs font-medium ${st[0]}`}>{st[1]}</span>
+                        </td>
+                        <td className="py-2 text-right text-xs text-text-muted">{shortDay(x.dateCreation)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+          </Panel>
+        </div>
+        <div className="space-y-4 lg:col-span-5">
+          <Panel title="Receptions per month (last 12 months)">
+            {data.byMonth.length === 0 ? (
+              <Empty icon={BarChart3} text="No activity in the last 12 months." />
+            ) : (
+              <div className="flex h-40 items-end gap-1" role="img" aria-label="Receptions per month">
+                {data.byMonth.map((m) => (
+                  <div key={m.month} className="flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${m.month}: ${m.receptions}`}>
+                    <span className="w-full rounded-t bg-brand" style={{ height: `${Math.round((100 * m.receptions) / max)}%` }} />
+                    <em className="text-[10px] not-italic text-text-muted">{m.month.slice(5)}</em>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+          <Panel title="Top suppliers">
+            {data.topSuppliers.length === 0 ? (
+              <Empty icon={Users} text="No validated receptions yet." />
+            ) : (
+              <table className="w-full text-sm">
+                <tbody>
+                  {data.topSuppliers.map((x) => (
+                    <tr key={x.socid} className="border-b border-border last:border-0">
+                      <td className="py-2">
+                        <Link to={ROUTES.customerDetail.replace(':id', String(x.socid))} className="text-brand hover:underline">
+                          {x.company}
+                        </Link>
+                      </td>
+                      <td className="py-2 text-right">{x.receptions.toLocaleString('en-US')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Panel>
+        </div>
+      </div>
     </div>
   )
 }

@@ -22,15 +22,18 @@ export function useSettingConstants(assumed: Record<string, boolean>, valueNames
   const names = [...Object.keys(assumed), ...valueNames]
   const query = useQuery({
     queryKey: ['settings', 'constants', ...names],
-    queryFn: async () => (await fapiGet<ConstantsAnswer>('/core/fapi/constants.php', { names: names.join(',') })).values,
+    queryFn: async () => fapiGet<ConstantsAnswer>('/core/fapi/constants.php', { names: names.join(',') }),
     staleTime: 1000 * 30,
     retry: false,
   })
+  const values = query.data?.values
   return {
     ready: !query.isLoading,
     fromServer: query.isSuccess,
+    // the entity the values belong to (the constants are per entity)
+    entity: query.data?.entity ?? null,
     // The stored text of a constant, or null when it is not set / could not be read.
-    value: (name: string): string | null => (query.data && name in query.data ? (query.data[name] ?? null) : null),
-    on: (name: string): boolean => (query.data && name in query.data ? constantIsOn(query.data[name]) : (assumed[name] ?? false)),
+    value: (name: string): string | null => (values && name in values ? (values[name] ?? null) : null),
+    on: (name: string): boolean => (values && name in values ? constantIsOn(values[name]) : (assumed[name] ?? false)),
   }
 }

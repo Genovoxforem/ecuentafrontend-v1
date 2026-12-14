@@ -19,6 +19,8 @@ export interface TaskRow {
   projectRef?: string
   projectTitle?: string
   projectStatusCode?: number | null
+  thirdPartyName?: string
+  timeSpentSeconds?: number | null
 }
 
 interface WebEnvelope<T> {
@@ -40,26 +42,33 @@ interface FapiTask {
   planned_workload?: number | null
   date_start?: number | string | null
   date_end?: number | string | null
+  // The live Tasks page reads these two from the same tasks answer; no live row has been seen (0 tasks on newecuenta).
+  customer?: { name?: string } | null
+  time_spent_seconds?: number | null
 }
 const taskDate = (v: number | string | null | undefined): string | null => (typeof v === 'number' ? new Date(v * 1000).toISOString().slice(0, 10) : v || null)
 
+function mapFapiTask(t: FapiTask): TaskRow {
+  return {
+    id: t.id,
+    ref: t.ref ?? null,
+    label: t.label,
+    projectId: t.project?.id ?? 0,
+    parentTaskId: t.parent_task_id ?? 0,
+    dateStart: taskDate(t.date_start),
+    dateEnd: taskDate(t.date_end),
+    plannedWorkload: t.planned_workload ?? null,
+    progress: t.progress ?? null,
+    projectRef: t.project?.ref,
+    projectTitle: t.project?.title,
+    thirdPartyName: t.customer?.name,
+    timeSpentSeconds: t.time_spent_seconds ?? null,
+  }
+}
+
 async function fetchTasksFapi(projectId?: number): Promise<{ items: TaskRow[]; total: number }> {
   const rows = await fetchAllPages<FapiTask>((page) => fapiGet<{ items?: FapiTask[]; pagination?: { pages?: number } }>('/projet/fapi/tasks.php', { project: projectId, limit: 100, page }))
-  const items = rows.map(
-    (t): TaskRow => ({
-      id: t.id,
-      ref: t.ref ?? null,
-      label: t.label,
-      projectId: t.project?.id ?? 0,
-      parentTaskId: t.parent_task_id ?? 0,
-      dateStart: taskDate(t.date_start),
-      dateEnd: taskDate(t.date_end),
-      plannedWorkload: t.planned_workload ?? null,
-      progress: t.progress ?? null,
-      projectRef: t.project?.ref,
-      projectTitle: t.project?.title,
-    }),
-  )
+  const items = rows.map(mapFapiTask)
   return { items, total: items.length }
 }
 
@@ -68,6 +77,36 @@ export function useTasksList(projectId?: number) {
     queryKey: ['projects', 'tasks', 'list', projectId ?? 'all'],
     queryFn: () => fetchTasksFapi(projectId),
     staleTime: 1000 * 30,
+  })
+}
+
+export interface TasksPageParams {
+  page: number
+  limit: number
+  search: string
+  project: string
+  sort: string
+  direction: 'asc' | 'desc'
+}
+
+// The live Tasks page: one page of tasks at a time, searched, filtered by project and sorted by the server (projet/fapi/tasks.php).
+export function useTasksPage(params: TasksPageParams) {
+  return useQuery({
+    queryKey: ['projects', 'tasks', 'page', params],
+    queryFn: async () => {
+      const d = await fapiGet<{ items?: FapiTask[]; pagination?: { total?: number; pages?: number; page?: number } }>('/projet/fapi/tasks.php', {
+        page: params.page,
+        limit: params.limit,
+        search: params.search || undefined,
+        project: params.project || undefined,
+        sort: params.sort || undefined,
+        direction: params.sort ? params.direction : undefined,
+      })
+      const items = (d.items ?? []).map(mapFapiTask)
+      return { items, total: d.pagination?.total ?? items.length, pages: d.pagination?.pages ?? 1, page: d.pagination?.page ?? params.page }
+    },
+    staleTime: 1000 * 30,
+    placeholderData: (prev) => prev,
   })
 }
 

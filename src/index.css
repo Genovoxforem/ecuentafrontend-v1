@@ -2,6 +2,8 @@
   @import './theme/tokens.css';
 
   @custom-variant dark (&:where(.dark, .dark *):not(:where(.pos-light, .pos-light *)));
+  /* Tall enough for a dashboard header to stay put and only its content to scroll (DashboardFrame). */
+  @custom-variant tall (@media (min-height: 700px));
 
   @theme {
     /* Emulates a browser zoom-out of ~24% total (0.8 x 0.9 x 1.05, applied in
@@ -2393,4 +2395,68 @@ html[data-theme='light'] .blue-theme-banner .banner-note {
   flex-shrink: 0;
   margin-top: auto;
   margin-bottom: -1.5rem;
+}
+
+/* Shared Tooltip (src/shared/components/Tooltip.tsx): fade + small rise in, arrow pointing at the anchor. */
+.app-tooltip {
+  transition: opacity 140ms ease-out, transform 140ms ease-out;
+  transform: translateY(var(--tip-shift, 3px)) scale(0.97);
+  opacity: 0;
+}
+.app-tooltip[data-side='bottom'] {
+  --tip-shift: -3px;
+}
+.app-tooltip--in {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.app-tooltip-arrow {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  background: inherit;
+  transform: rotate(45deg);
+}
+.app-tooltip[data-side='top'] .app-tooltip-arrow {
+  bottom: -4px;
+  border-right: 1px solid rgb(229 231 235);
+  border-bottom: 1px solid rgb(229 231 235);
+}
+.app-tooltip[data-side='bottom'] .app-tooltip-arrow {
+  top: -4px;
+  border-left: 1px solid rgb(229 231 235);
+  border-top: 1px solid rgb(229 231 235);
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-tooltip {
+    transition: none;
+  }
+}
+
+/* Table headers, one source for every theme: the --color-table-header-* tokens of src/theme/tokens.css (light, dark, blue-metal). This block is last on
+   purpose: it replaces the older per-theme header colours above, which gave a pale grey bar in light mode and a flat navy bar in dark mode. */
+html:is([data-theme='light'], [data-theme='dark'], [data-theme='blue-metal']) table thead,
+html:is([data-theme='light'], [data-theme='dark'], [data-theme='blue-metal']) #route-page-content table thead {
+  background: linear-gradient(105deg, var(--color-table-header-from), var(--color-table-header-to)) !important;
+  color: var(--color-table-header-text) !important;
+}
+html:is([data-theme='light'], [data-theme='dark'], [data-theme='blue-metal']) table thead tr,
+html:is([data-theme='light'], [data-theme='dark'], [data-theme='blue-metal']) table thead th,
+html:is([data-theme='light'], [data-theme='dark'], [data-theme='blue-metal']) #route-page-content table thead th {
+  background-color: transparent !important;
+  color: var(--color-table-header-text) !important;
+  border-color: var(--color-table-header-border) !important;
+}
+html:is([data-theme='light'], [data-theme='dark'], [data-theme='blue-metal']) table thead th:hover {
+  background-color: rgb(255 255 255 / 12%) !important;
+}
+
+/* The live server (newecuenta, mainstyle.css, checked 11 Dec 2026 with the same login as the app) capitalises every table cell:
+   "table td, table tr td, table tr td a { text-transform: capitalize !important }" - emails too ("Pw-Test@Example.Invalid"). Copied for the
+   cells only (the list headers stay uppercase, as on live); in the base layer so a cell that sets its own case still can. See BUG-171. */
+@layer base {
+  table td {
+    text-transform: capitalize;
+  }
 }

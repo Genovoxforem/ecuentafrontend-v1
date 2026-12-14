@@ -1,70 +1,36 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { FileEdit, Plus, ShoppingCart, CalendarPlus, DollarSign, FileText, Search, X as XIcon } from 'lucide-react'
+import { FileEdit, Plus, ShoppingCart, CalendarPlus, DollarSign, FileText, X as XIcon } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Card, ICON_STYLES, TwoValueStatCard, fmtZMW } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
+import { StatusTabs, matchesStatus, type StatusTab } from '../../../shared/components/StatusTabs'
 import { DateRangeButton, useDateRange } from '../../../shared/components/DateRangeFilter'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
 import { formatMoney } from '../../../utils/format'
 import type { PurchaseOrderRow, PurchaseOrdersSummary } from '../purchaseOrders.queries'
 
-type SortKey = 'ref' | 'refOrderVendor' | 'requestAuthor' | 'thirdParty' | 'city' | 'zipCode' | 'orderDate' | 'plannedDelivery' | 'amountExclTax' | 'status' | 'billed'
-
-const COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Ref', key: 'ref' },
-  { label: 'Ref. Order Vendor', key: 'refOrderVendor' },
-  { label: 'Request Author', key: 'requestAuthor' },
-  { label: 'Third-Party', key: 'thirdParty' },
-  { label: 'City', key: 'city' },
-  { label: 'Zip Code', key: 'zipCode' },
-  { label: 'Order Date', key: 'orderDate' },
-  { label: 'Planned Date Of Delivery', key: 'plannedDelivery' },
-  { label: 'Amount (Excl. Tax)', key: 'amountExclTax' },
-  { label: 'Status', key: 'status' },
-  { label: 'Billed', key: 'billed' },
+// The status tabs of fourn/commande/list.php (acws-list segs, param statut): the order's status codes; "To receive" is 3 and 4, "Canceled" 6 and 7.
+const STATUS_TABS: StatusTab[] = [
+  { key: '', label: 'All' },
+  { key: '0', label: 'Draft', codes: [0] },
+  { key: '1', label: 'Validated', codes: [1] },
+  { key: '2', label: 'Approved', codes: [2] },
+  { key: '3', label: 'Ordered', codes: [3] },
+  { key: '3,4', label: 'To receive', codes: [3, 4] },
+  { key: '5', label: 'Received', codes: [5] },
+  { key: '6,7', label: 'Canceled', codes: [6, 7] },
 ]
-const COLUMN_LABELS = COLUMNS.map((c) => c.label)
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
+
+const EXPORT_HEADERS = ['Ref', 'Ref. Order Vendor', 'Request Author', 'Third-Party', 'City', 'Zip Code', 'Order Date', 'Planned Date Of Delivery', 'Amount (Excl. Tax)', 'Status', 'Billed']
 
 function matchesSearch(order: PurchaseOrderRow, query: string) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [order.ref, order.refOrderVendor, order.requestAuthor, order.thirdParty, order.city, order.zipCode, order.status].some((field) => field.toLowerCase().includes(q))
-}
-
-function sortValue(row: PurchaseOrderRow, key: SortKey): string | number {
-  switch (key) {
-    case 'ref':
-      return row.ref
-    case 'refOrderVendor':
-      return row.refOrderVendor
-    case 'requestAuthor':
-      return row.requestAuthor
-    case 'thirdParty':
-      return row.thirdParty
-    case 'city':
-      return row.city
-    case 'zipCode':
-      return row.zipCode
-    case 'orderDate':
-      return row.orderDate
-    case 'plannedDelivery':
-      return row.plannedDelivery
-    case 'amountExclTax':
-      return row.amountExclTax
-    case 'status':
-      return row.status
-    case 'billed':
-      return row.billed ? 1 : 0
-  }
+  return [order.ref, order.refOrderVendor, order.requestAuthor, order.thirdParty, order.city, order.zipCode, order.status, String(order.amountExclTax), formatMoney(order.amountExclTax)].some((field) => field.toLowerCase().includes(q))
 }
 
 export function PurchaseOrdersList({ summary }: { summary: PurchaseOrdersSummary }) {
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
-  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
   const [searchParams, setSearchParams] = useSearchParams()
   // Vendor-scoping filter — reads PurchaseOrderRow.socid (the list row's supplier.id).
   // Lets a vendor's own Related Items tab ("View all" on Supplier orders)
@@ -75,43 +41,51 @@ export function PurchaseOrdersList({ summary }: { summary: PurchaseOrdersSummary
   const customerScoped = useMemo(() => (customerId ? summary.orders.filter((o) => o.socid === customerId) : summary.orders), [summary.orders, customerId])
   const customerName = customerId ? customerScoped[0]?.thirdParty : null
   const dateRange = useDateRange()
-  const filteredOrders = useMemo(
-    () => customerScoped.filter((o) => matchesSearch(o, search) && dateRange.inRange(o.orderDate)),
-    [customerScoped, search, dateRange],
+  // the tabs and the date range filter here; the search and the paging are the table's
+  const filteredOrders = useMemo(() => customerScoped.filter((o) => matchesStatus(STATUS_TABS, status, o.statusCode) && dateRange.inRange(o.orderDate)), [customerScoped, status, dateRange])
+
+  const columns = useMemo<DataColumn<PurchaseOrderRow>[]>(
+    () => [
+      {
+        key: 'ref',
+        header: 'Ref',
+        sort: true,
+        fit: true,
+        cell: (o) =>
+          o.id ? (
+            <Link to={ROUTES.purchaseOrderDetail.replace(':id', String(o.id))} className="text-brand hover:underline">
+              {o.ref}
+            </Link>
+          ) : (
+            o.ref
+          ),
+      },
+      { key: 'refOrderVendor', header: 'Ref. Order Vendor', sort: true },
+      { key: 'requestAuthor', header: 'Request Author', sort: true },
+      {
+        key: 'thirdParty',
+        header: 'Third-Party',
+        sort: true,
+        fit: true,
+        cell: (o) =>
+          o.socid ? (
+            <Link to={`${ROUTES.customerDetail.replace(':id', String(o.socid))}?tab=vendor`} className="hover:underline">
+              {o.thirdParty}
+            </Link>
+          ) : (
+            o.thirdParty
+          ),
+      },
+      { key: 'city', header: 'City', sort: true, fit: true },
+      { key: 'zipCode', header: 'Zip Code', sort: true, fit: true },
+      { key: 'orderDate', header: 'Order Date', sort: true, fit: true },
+      { key: 'plannedDelivery', header: 'Planned Date Of Delivery', sort: true, fit: true },
+      { key: 'amountExclTax', header: 'Amount (Excl. Tax)', sort: true, num: true, cell: (o) => `${formatMoney(o.amountExclTax)} ZMW` },
+      { key: 'status', header: 'Status', sort: true, fit: true },
+      { key: 'billed', header: 'Billed', sort: true, fit: true, value: (o) => (o.billed ? 1 : 0), cell: (o) => (o.billed ? 'Yes' : 'No') },
+    ],
+    [],
   )
-  const { sorted: sortedOrders, sort, toggleSort } = useSortableRows<PurchaseOrderRow, SortKey>(filteredOrders, sortValue)
-  const pageOrders = sortedOrders.slice((page - 1) * perPage, page * perPage)
-
-  useEffect(() => {
-    setPage(1)
-  }, [dateRange.key, dateRange.customFrom, dateRange.customTo])
-
-  function handleSearchChange(value: string) {
-    setSearch(value)
-    setPage(1)
-  }
-
-  function handlePerPageChange(value: number) {
-    setPerPage(value)
-    setPage(1)
-  }
-
-  function getExportData() {
-    const rows = sortedOrders.map((o) => [
-      o.ref,
-      o.refOrderVendor,
-      o.requestAuthor,
-      o.thirdParty,
-      o.city,
-      o.zipCode,
-      o.orderDate,
-      o.plannedDelivery,
-      `${formatMoney(o.amountExclTax)} ZMW`,
-      o.status,
-      o.billed ? 'Yes' : 'No',
-    ])
-    return { headers: COLUMN_LABELS, rows }
-  }
 
   return (
     // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx / StickyFormShell.tsx.
@@ -121,7 +95,7 @@ export function PurchaseOrdersList({ summary }: { summary: PurchaseOrdersSummary
           <FileEdit size={20} className="text-brand" /> List Of Purchase Orders
         </h2>
         <Link to={ROUTES.purchaseOrderCreate} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-          <Plus size={14} /> New Order
+          <Plus size={14} /> New order
         </Link>
       </div>
 
@@ -178,95 +152,27 @@ export function PurchaseOrdersList({ summary }: { summary: PurchaseOrdersSummary
           <TwoValueStatCard label="Order Status" primary={summary.approvedCount} primaryLabel="Approved" secondary={summary.pendingCount} secondaryLabel="Pending" icon={FileText} color="indigo" />
         </div>
 
-        <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-          <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
-            <select
-              value={perPage}
-              onChange={(e) => handlePerPageChange(Number(e.target.value))}
-              className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <div className="relative w-48">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
-              />
-            </div>
-            <TableExportButtons title="List Of Purchase Orders" getExportData={getExportData} />
-            <DateRangeButton state={dateRange} />
-          </div>
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10">
-              <TheadRow>
-                {COLUMNS.map((col) => (
-                  <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort}>
-                    {col.label}
-                  </Th>
-                ))}
-              </TheadRow>
-            </thead>
-            <tbody>
-              {summary.orders.length === 0 ? (
-                <tr>
-                  <td className="px-4 py-4 text-text-faint italic" colSpan={COLUMN_LABELS.length}>
-                    No Data Available In Table
-                  </td>
-                </tr>
-              ) : filteredOrders.length === 0 ? (
-                <tr>
-                  <td className="px-4 py-4 text-text-faint italic" colSpan={COLUMN_LABELS.length}>
-                    No orders match "{search}".
-                  </td>
-                </tr>
-              ) : (
-                pageOrders.map((o) => (
-                  <tr key={o.ref} className="border-b border-border">
-                    <td className="px-4 py-3 text-brand">
-                      {o.id ? (
-                        <Link to={ROUTES.purchaseOrderDetail.replace(':id', String(o.id))} className="hover:underline">
-                          {o.ref}
-                        </Link>
-                      ) : (
-                        o.ref
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-text-muted">{o.refOrderVendor}</td>
-                    <td className="px-4 py-3 text-text-muted">{o.requestAuthor}</td>
-                    <td className="px-4 py-3 text-text!">
-                      {o.socid ? (
-                        <Link to={`${ROUTES.customerDetail.replace(':id', String(o.socid))}?tab=vendor`} className="hover:underline">
-                          {o.thirdParty}
-                        </Link>
-                      ) : (
-                        o.thirdParty
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-text-muted">{o.city}</td>
-                    <td className="px-4 py-3 text-text-muted">{o.zipCode}</td>
-                    <td className="px-4 py-3 text-text-muted whitespace-nowrap">{o.orderDate}</td>
-                    <td className="px-4 py-3 text-text-muted whitespace-nowrap">{o.plannedDelivery}</td>
-                    <td className="px-4 py-3 text-text! text-right tabular-nums">{formatMoney(o.amountExclTax)} ZMW</td>
-                    <td className="px-4 py-3 text-text-muted">{o.status}</td>
-                    <td className="px-4 py-3 text-text-muted">{o.billed ? 'Yes' : 'No'}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-          </div>
-        </Card>
+        <DataTable
+          mode="client"
+          columns={columns}
+          rows={filteredOrders}
+          getRowId={(o) => String(o.id || o.ref)}
+          searchPlaceholder="Search ref, vendor ref, supplier, amount…"
+          searchMatch={(o, text) => matchesSearch(o, text)}
+          resetKey={`${status}|${dateRange.key}|${dateRange.customFrom}|${dateRange.customTo}`}
+          emptyTitle="No purchase orders"
+          emptyText="Adjust the filters or create a new purchase order."
+          leading={<StatusTabs tabs={STATUS_TABS} value={status} onChange={setStatus} />}
+          filters={<DateRangeButton state={dateRange} />}
+          canClear={status !== ''}
+          onClear={() => setStatus('')}
+          exportTitle="List Of Purchase Orders"
+          exportData={(list) => ({
+            headers: EXPORT_HEADERS,
+            rows: list.map((o) => [o.ref, o.refOrderVendor, o.requestAuthor, o.thirdParty, o.city, o.zipCode, o.orderDate, o.plannedDelivery, `${formatMoney(o.amountExclTax)} ZMW`, o.status, o.billed ? 'Yes' : 'No']),
+          })}
+        />
       </div>
-      <ListPagination page={page} perPage={perPage} total={filteredOrders.length} onPageChange={setPage} edgeToEdge />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { createProductCategory, searchZraClassification } from '../../api/products'
-import { looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 import type { FormOption } from '../products/productConstants'
 import { collapse, FORM_OPTIONS_KEY, fetchProductFormOptions } from '../products/productFormOptions.queries'
 
@@ -12,7 +12,7 @@ export type { FormOption } from '../products/productConstants'
 // uses (custom/zra/zra-import.php and the endpoints its own scripts call):
 //   - form options and their default selections: products/productFormOptions.queries.ts
 //     (GET /product/fapi/form_options.php);
-//   - ASYCUDA prefill:   POST /quicklinks_ajax.php  type=get_importproduct;
+//   - ASYCUDA prefill:   GET core/fapi/quicklinks.php?type=get_importproduct&taskCd= (read only, key authenticated; replaces the classic quicklinks_ajax.php);
 //   - classification search: GET /product/fapi/zra_classification.php?q= (JSON; the
 //     older custom/zra/productclassification.php answers when that is not deployed);
 //   - new tag/category:  POST /product/fapi/categories.php?action=create (JSON, returns
@@ -56,21 +56,8 @@ export function useProductPrefill(taskCode: string | null) {
   return useQuery({
     queryKey: ['zra', 'asycuda-imports', 'prefill', taskCode],
     queryFn: async (): Promise<ProductPrefill> => {
-      const res = await fetch('/quicklinks_ajax.php', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ type: 'get_importproduct', taskCd: taskCode ?? '' }),
-      })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const text = await res.text()
-      if (looksLikeLegacyLoginPageText(text)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-      let data: RawPrefill
-      try {
-        data = JSON.parse(text)
-      } catch {
-        throw new Error('The backend returned an unreadable reply for this ASYCUDA line.')
-      }
+      // A task code with no import line answers 404 "Import product not found" (the classic page answered 200 {error}); fapiGet raises it as an Error with that message.
+      const data = await fapiGet<RawPrefill>('/core/fapi/quicklinks.php', { type: 'get_importproduct', taskCd: taskCode ?? '' })
       if (data.error) throw new Error(data.error)
       const r = data.response ?? {}
       return {
@@ -173,6 +160,16 @@ export interface CreateProductFullInput {
   // "Use lot/serial number": status_batch 0 = No, 1 = Yes (lot/serial required). Checked live on newecuenta on 21 Nov 2026: a product created with
   // status_batch=1 through ajax_products.php reads back tobatch 1 (the throwaway product was deleted afterwards).
   lotSerial?: boolean
+  // BUG-53 (9 Dec 2026): saved by custom/zra/fapi/ajax_products.php under the classic card's input names. VAT 16 (B) needs TPIN, item code and RRP (422 otherwise).
+  publicUrl?: string
+  rrp?: string
+  manufacturerTpin?: string
+  manufacturerItemCode?: string
+  notePrivate?: string
+  // the vendor company id (one only) and the state / province id of origin
+  manufacturerId?: string
+  stateId?: string
+  customsCode?: string
   countryId: string
   warehouseId?: string
   stockAlertLimit?: string
@@ -207,27 +204,6 @@ export interface CreateProductFullInput {
   categories?: string[]
   isWebsite?: boolean
   taskCode?: string
-}
-
-// The reply is [{ status: 200 }] on success; anything else is the backend's
-// "Connection Error In Product Creation" case. Notices printed by PHP before the
-// JSON are skipped.
-function readCreateReply(text: string): { status: number; detail: string } {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    const tail = text.match(/\[\s*\{[\s\S]*\}\s*\]\s*$/)
-    try {
-      parsed = tail ? JSON.parse(tail[0]) : undefined
-    } catch {
-      parsed = undefined
-    }
-  }
-  const first = (Array.isArray(parsed) ? parsed[0] : parsed) as Record<string, unknown> | undefined
-  if (!first) throw new Error('The backend returned an unreadable reply for the new product.')
-  const detail = [first.message, first.msg, first.error].find((v): v is string => typeof v === 'string' && v.trim() !== '') ?? ''
-  return { status: Number(first.status), detail }
 }
 
 export function useCreateProduct() {
@@ -280,22 +256,23 @@ export function useCreateProduct() {
       for (const c of input.categories ?? []) set('categories[]', c)
       if (input.isWebsite) set('is_website', '1') // a checkbox: only posted when ticked
       set('status_batch', input.lotSerial ? '1' : '0')
+      // only sent when given (the server leaves a field out of the ZRA payload then); the classic card's own input names
+      if (input.publicUrl) set('url', input.publicUrl)
+      if (input.rrp) set('rrp', input.rrp)
+      if (input.manufacturerTpin) set('manufactuterTpin', input.manufacturerTpin)
+      if (input.manufacturerItemCode) set('manufacturerItemCd', input.manufacturerItemCode)
+      if (input.notePrivate) set('note_private', input.notePrivate)
+      if (input.manufacturerId) set('manufacturer_id', input.manufacturerId)
+      if (input.stateId) set('state_id', input.stateId)
+      if (input.customsCode) set('customcode', input.customsCode)
       set('type', 'addproducts')
 
-      const res = await fetch('/custom/zra/ajax_products.php', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-      })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const text = (await res.text()).trim()
-      if (looksLikeLegacyLoginPageText(text)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-      const reply = readCreateReply(text)
-      if (reply.status !== 200) {
-        throw new Error(`Connection Error In Product Creation! Please ask the administrator.${reply.detail ? `\n${reply.detail}` : ''}`)
-      }
-      return { status: reply.status }
+      // custom/zra/fapi/ajax_products.php type=addproducts (API #514, 4 Dec 2026): the classic field names, key-authenticated. 201 {id, product,
+      // zra, import_row}; 422 (required fields), 409 (duplicate ref, or the ZRA module on without TPIN / branch) and 503 (ZRA not reachable)
+      // come before anything is written, with the reason as the error text. The backend compared the writes with the classic file in a
+      // contract harness; never run on newecuenta (it registers the item at ZRA).
+      await fapiPost('/custom/zra/fapi/ajax_products.php', body)
+      return { status: 200 }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] })

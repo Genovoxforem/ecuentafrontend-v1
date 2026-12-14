@@ -53,12 +53,19 @@ const MAINMENU_TO_INTERNAL_KEY: Record<string, string> = {
   supplement: 'supplement',
   budget: 'budget',
   members: 'members',
+  // the classic Special expenses entry (compta/charges/index.php) is filed under this mainmenu code
+  specialexpence: 'specialExpenses',
 }
 
 // Pre-lowercased version for case-insensitive lookup.
 const MAINMENU_TO_INTERNAL_KEY_LOWER: Record<string, string> = {}
 for (const [k, v] of Object.entries(MAINMENU_TO_INTERNAL_KEY)) {
   MAINMENU_TO_INTERNAL_KEY_LOWER[k.toLowerCase()] = v
+}
+
+/** The app section a backend mainmenu code belongs to (undefined when the app has none). */
+export function sectionKeyOfMainmenu(mainmenu: string | undefined): string | undefined {
+  return mainmenu ? MAINMENU_TO_INTERNAL_KEY_LOWER[mainmenu.toLowerCase()] : undefined
 }
 
 // Opt-in exception to the "always trust the live backend tree" rule below:

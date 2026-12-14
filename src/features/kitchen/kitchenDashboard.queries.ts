@@ -1,41 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fapiGet } from '../../api/fapiEnvelope'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 
-// Via kitchen/dashboard_ajax.php — a different page from
-// kitchen/ordermanagement.php (which KitchenOrdersList.tsx covers):
-//   - get_stats: only total_orders/pending/completed are ever computed —
-//     the response also carries received/preparing/ready_to_serve/served/
-//     cancelled keys, but the classic page's own JS never reads them either
-//     (dashboard.php's renderStats() only ever touches those 3 fields), so
-//     they're left out here rather than surfaced as permanently-zero,
-//     misleading stat cards.
-//   - get_tokens: per-order cards for the selected date, optionally
-//     filtered to ordercomplete=0 ("pending") or =1 ("completed") — there's
-//     no per-KOT-status breakdown despite the "all" tab existing.
-//   - get_invoice_details: order + line items (with kotstatus) for the
-//     "View" click.
-//   - delete_order: self-guards server-side to draft invoices only
-//     (fk_statut = 0) — rejects anything else with a message.
-async function postForm<T>(body: Record<string, string>): Promise<T> {
-  const res = await fetch('/kitchen/dashboard_ajax.php', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams(body) })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  return res.json()
-}
+// The Kitchen dashboard (classic kitchen/dashboard.php) on key-authenticated kitchen/fapi/dashboard.php, which since 4 Dec 2026 also answers
+// the classic page's other calls, replacing the session-only kitchen/dashboard_ajax.php:
+//   (no action)                 the stats cards
+//   action=get_tokens           the order cards of the day (status all | pending | completed)
+//   action=get_invoice_details  one order and its kitchen lines (the "View" click)
+//   POST action=delete_order    deletes a draft POS order (409 when it is not a draft)
+// The backend compared the tab counts, token lists and details with the classic SQL / page on newecuenta (0 differences) and the delete on
+// its whtest clone. No delete was sent from here.
+const KITCHEN = '/kitchen/fapi/dashboard.php'
 
 export interface KitchenDashboardStats {
   totalOrders: number
   active: number
   completed: number
-  statusCounts: { all: number; pending: number; completed: number }
+  statusCounts: { all: number; pending: number; completed: number; unclosed: number }
 }
 
 // kitchen/fapi/dashboard.php?date=: its "pending" means any line unserved, while the classic cards count orders not
 // yet completed (ordercomplete=0), so active / pending here is total minus completed to keep the card's meaning.
 async function fetchStatsFapi(date: string): Promise<KitchenDashboardStats> {
-  const d = await fapiGet<{ stats: { total_orders?: number; completed?: number } }>('/kitchen/fapi/dashboard.php', { date })
+  const d = await fapiGet<{ stats: { total_orders?: number; completed?: number }; status_counts?: { unclosed?: number } }>(KITCHEN, { date })
   const total = Number(d.stats?.total_orders) || 0
   const completed = Number(d.stats?.completed) || 0
-  return { totalOrders: total, active: total - completed, completed, statusCounts: { all: total, pending: total - completed, completed } }
+  return { totalOrders: total, active: total - completed, completed, statusCounts: { all: total, pending: total - completed, completed, unclosed: Number(d.status_counts?.unclosed) || 0 } }
 }
 
 export function useKitchenDashboardStats(date: string) {
@@ -46,7 +35,9 @@ export function useKitchenDashboardStats(date: string) {
   })
 }
 
-export type KitchenDashboardStatusFilter = 'all' | 'pending' | 'completed'
+// 'unclosed' = the classic "Unclosed Tables" tab (get_tokens status=unclosed, count in status_counts.unclosed; 12 Dec 2026). Its rows are read as
+// the other tabs' rows: NOT VERIFIED, newecuenta had no unclosed table that day.
+export type KitchenDashboardStatusFilter = 'all' | 'pending' | 'completed' | 'unclosed'
 
 export interface KitchenDashboardToken {
   id: number
@@ -65,29 +56,27 @@ export function useKitchenDashboardTokens(status: KitchenDashboardStatusFilter, 
   return useQuery({
     queryKey: ['kitchenDashboard', 'tokens', status, date],
     queryFn: async (): Promise<KitchenDashboardToken[]> => {
-      const data = await postForm<
-        | Array<{
-            id: number
-            ref: string
-            tokenno: string
-            table: string
-            total_items: number
-            amount: string
-            time_elapsed: string
-            customer: string
-            ordercomplete: number
-            fk_statut: number
-          }>
-        | { error: string }
-      >({ action: 'get_tokens', status, date })
-      if (!Array.isArray(data)) throw new Error(data.error || 'Could not load orders.')
-      return data.map((t) => ({
+      const d = await fapiGet<{
+        items?: Array<{
+          id: number
+          ref: string
+          tokenno: string
+          table: string
+          total_items: number
+          amount: number | string
+          time_elapsed: string
+          customer: string
+          ordercomplete: number
+          fk_statut: number
+        }>
+      }>(KITCHEN, { action: 'get_tokens', status, date })
+      return (d.items ?? []).map((t) => ({
         id: t.id,
         ref: t.ref,
         tokenNo: t.tokenno || t.ref,
         table: t.table && t.table !== 'N/A' ? t.table : '',
         totalItems: t.total_items,
-        amount: t.amount,
+        amount: Number(t.amount).toFixed(2),
         timeElapsed: t.time_elapsed,
         customer: t.customer || '',
         completed: t.ordercomplete === 1,
@@ -124,10 +113,10 @@ export function useKitchenOrderDetails(orderId: number | null) {
     queryKey: ['kitchenDashboard', 'orderDetails', orderId],
     queryFn: async (): Promise<{ order: KitchenDashboardOrder | null; items: KitchenDashboardOrderItem[] }> => {
       // Live: numbers arrive as strings, and each line's id is `id` (not `rowid`).
-      const data = await postForm<{
+      const data = await fapiGet<{
         order: KitchenDashboardOrder | null
         items: Array<{ id?: number | string; rowid?: number | string; description: string; product_ref: string; product_label: string; qty: number; total_ht: number; total_ttc: number; kotstatus: string }>
-      }>({ action: 'get_invoice_details', order_id: String(orderId) })
+      }>(KITCHEN, { action: 'get_invoice_details', order_id: orderId ?? undefined })
       return {
         order: data.order,
         items: (data.items ?? []).map((i) => ({
@@ -150,9 +139,7 @@ export function useDeleteDraftOrder() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (orderId: number) => {
-      const data = await postForm<{ success: boolean; message: string }>({ action: 'delete_order', order_id: String(orderId) })
-      if (!data.success) throw new Error(data.message || 'Could not delete this order.')
-      return data
+      return fapiPost<{ order_id: number; ref: string; deleted: boolean }>(KITCHEN, { order_id: orderId }, { action: 'delete_order' })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['kitchenDashboard'] })

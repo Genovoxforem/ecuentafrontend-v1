@@ -5,6 +5,7 @@
  */
 
 import { fapi } from './axios'
+import { keptRead } from './keptRead'
 
 export interface InvoiceRow {
   id: number
@@ -340,11 +341,15 @@ export interface InvoiceFormSettings {
   currency: string
 }
 
-export async function fetchInvoiceFormSettings(): Promise<InvoiceFormSettings> {
+// The same answer is needed by the invoice forms, the payment dialogs, the invoice list and the reports, so it is read once and kept for 10 minutes
+// (api/keptRead.ts); the sign-out empties it.
+const formSettings = keptRead(10 * 60_000, async (): Promise<InvoiceFormSettings> => {
   const res = await fapi.get<FapiSuccess<InvoiceFormSettings>>('/compta/facture/fapi/form_settings.php')
   if (typeof res.data !== 'object' || res.data === null) throw new Error('Invoice form settings are not available on this backend.')
   return res.data.data
-}
+})
+
+export const fetchInvoiceFormSettings = formSettings.get
 
 export interface CreateInvoiceInput {
   socid: number

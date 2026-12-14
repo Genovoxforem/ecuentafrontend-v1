@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import usePosStore from "../../pos/stores/posStore";
-import { TAX_RATE, buildPaymentLines, computeCartTotals, submitPayment, saveDraftInvoice } from "../services/paymentService";
+import { TAX_RATE, buildPaymentLines, computeCartTotals, submitPayment } from "../services/paymentService";
 import { saveLegacyDraftInvoice } from "../services/draftManageApi";
 import { openLencoWidget } from "../services/lencoService";
 import { usePaymentBase } from "./usePaymentBase";
@@ -65,7 +65,7 @@ export function usePayment() {
         setError("");
         try {
             requireCustomer();
-            // A cart already saved as a Draft has a validated invoice sitting
+            // A cart already saved as a Draft has a draft invoice sitting
             // behind it (see saveDraft below) — settle that same invoice
             // instead of creating a second one for the same sale.
             const settleInvoiceId = existingInvoiceId || draftInvoiceId;
@@ -102,16 +102,10 @@ export function usePayment() {
     // been touched since — that path already validates correctly at pay time
     // (api/pos/payment only validates `if ($invoice->statut == STATUS_DRAFT)`).
     //
-    // Three-tier fallback, tried in order of "closest to a real draft":
-    //  1. takepos/fapi/draft.php (API #474, key-authenticated, 3 Dec 2026) —
-    //     the same statut=0 draft as the classic TakePOS saveDraft, and it
-    //     works from the deployed (cross-origin) site too.
-    //  2. api/pos/draft/index.php — also a true draft, for whenever this app
-    //     is running cross-origin against a backend that happens to have
-    //     this file deployed (isn't deployed everywhere — see saveDraftInvoice).
-    //  3. api/pos/payment's deferred_payment flag — last resort, only ever
-    //     produces a validated-but-unpaid invoice (stock decremented, final
-    //     ref), never a true draft, but universally deployed.
+    // Saved only through takepos/fapi/draft.php (API #474, key-authenticated, 3 Dec 2026): the same statut=0 draft as the classic TakePOS
+    // saveDraft (the backend compared all facture / facturedet columns on its clone). The old fallbacks are gone (5 Dec 2026): the session
+    // api/pos/draft/index.php, and api/pos/payment with deferred_payment, which turned a refused draft (for example a 422) into a VALIDATED
+    // invoice (stock moved, final ref) — something the classic Save Draft never does. A refused draft now shows the fapi's reason.
     const saveDraft = async () => {
         if (cart.length === 0 || pendingInvoice || draftInvoiceId) return;
         // Reference snapshot: posStore's cart mutations always replace the
@@ -123,61 +117,16 @@ export function usePayment() {
         setError("");
         try {
             requireCustomer();
-            let res;
-            let usedFallback = false;
-            let staleSession = false;
-            try {
-                res = await saveLegacyDraftInvoice({
-                    cart,
-                    customerId: socid,
-                    terminal: terminalNumber,
-                    place: tablePlace,
-                });
-            } catch (legacyErr) {
-                staleSession = !!legacyErr.staleSession;
-                try {
-                    res = await saveDraftInvoice({
-                        socid,
-                        lines: buildPaymentLines(cart),
-                        terminal: terminalNumber,
-                        place: tablePlace,
-                    });
-                    if (!res.success) throw new Error(res.error || "Failed to save draft");
-                } catch (primaryErr) {
-                    // Neither true-draft path worked (not same-origin, this
-                    // backend doesn't have api/pos/draft/index.php either,
-                    // e.g. demo/demo1.ecuenta.online — confirmed 404 there,
-                    // while api/pos/payment/index.php is confirmed present
-                    // everywhere). Fall back to that universally-deployed
-                    // endpoint's deferred_payment flag, which creates and
-                    // validates the invoice but skips recording a payment —
-                    // functionally a held sale, just validated (stock
-                    // decremented, real ref) rather than a true statut=0 draft.
-                    usedFallback = true;
-                    res = await submitPayment({
-                        socid,
-                        lines: buildPaymentLines(cart),
-                        payment_method_code: selectedMethod,
-                        payment_amount: total,
-                        terminal: terminalNumber,
-                        place: tablePlace,
-                        deferred_payment: true,
-                    });
-                    if (!res.success) {
-                        throw new Error(res.error || primaryErr.message || "Failed to save draft", { cause: primaryErr });
-                    }
-                }
-            }
+            const res = await saveLegacyDraftInvoice({
+                cart,
+                customerId: socid,
+                terminal: terminalNumber,
+                place: tablePlace,
+            });
 
             if (usePosStore.getState().cart === cartSnapshot) {
                 setDraftInvoice({ id: res.invoice_id, ref: res.invoice_ref });
-                showToast(
-                    usedFallback
-                        ? staleSession
-                            ? `Draft saved — ${res.invoice_ref} (held as a validated invoice — your session expired, log out and back in to get real drafts again)`
-                            : `Draft saved — ${res.invoice_ref} (held as a validated invoice on this server)`
-                        : `Draft saved successfully — ${res.invoice_ref}`
-                );
+                showToast(`Draft saved successfully — ${res.invoice_ref}`);
             } else {
                 showToast(`Draft saved successfully — ${res.invoice_ref} (cart changed meanwhile, re-save to link it)`);
             }

@@ -389,7 +389,7 @@ export function ExpenseCardPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-border text-left text-[11px] font-semibold uppercase tracking-wide text-text-faint">
+                      <tr className="border-b border-border text-left text-sm font-semibold uppercase tracking-wide text-text-faint">
                         <th className="px-4 py-2.5">Expense Type</th>
                         <th className="px-3 py-2.5">Product</th>
                         <th className="px-3 py-2.5">Project</th>

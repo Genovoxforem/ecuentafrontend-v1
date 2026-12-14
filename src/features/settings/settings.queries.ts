@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
-import { api } from '../../api/axios'
+import { api, getStoredToken } from '../../api/axios'
 import { fapiGet } from '../../api/fapiEnvelope'
+import { getSignedInUser } from '../auth/AuthContext'
 import { isCrossOriginDeployment, resolveBackendUrl } from '../../api/backends'
 
 interface GeneralSettings {
@@ -36,12 +37,8 @@ async function generalFromCompany(): Promise<GeneralSettings> {
     '/core/fapi/company.php',
   )
   let entity = 1
-  try {
-    const me = JSON.parse(localStorage.getItem('ecuenta_me') ?? 'null') as { user?: { entity?: string | number }; entity?: string | number } | null
-    entity = Number(me?.user?.entity ?? me?.entity ?? 1) || 1
-  } catch {
-    /* no kept user: entity 1 */
-  }
+  // the signed-in user's entity (kept in memory by AuthContext, BUG-110); entity 1 when none is known yet
+  entity = Number(getSignedInUser()?.entity ?? 1) || 1
   return {
     app_name: d.name ?? '',
     tpin: d.tpin ?? '',
@@ -134,23 +131,28 @@ export interface EntityOption {
   label: string
 }
 
-interface EntitiesResponse {
-  entities: EntityOption[]
+// One file for both cases (S-2, 9 Dec 2026): GET admin/fapi/entities.php lists the entities the way the classic Switch Entity does.
+// Signed in: with the key, items {value, label, active, name, visible}. Signed out (the entity picker of the sign-in screen): the same file with ?public=1
+// answers without a key, items {id, label}. The signed-out call is a plain fetch with no custom headers: on the deployed origin the preflight allows only
+// Content-Type and Authorization, so the app's own X-API-Key header made every call after sign-in fail with a CORS error (checked 26 Nov 2026).
+interface FapiEntities {
+  items?: Array<{ id?: number | string; value?: string; label?: string; name?: string }>
 }
 
-// GET /api/entities/ — public, no auth required. Its own PHP source is
-// explicitly commented "Used by React login page to show entity names
-// instead of IDs", so this is the intended source for any entity picker.
-// Asked with a plain fetch and no custom headers: on the deployed origin the preflight of this file allows only Content-Type and Authorization, so the app's own
-// X-API-Key header made every call after sign-in fail with a CORS error (checked on a real cross-origin run, 26 Nov 2026).
 export function useEntities() {
+  const signedIn = Boolean(getStoredToken())
   return useQuery({
-    queryKey: ['settings', 'entities'],
-    queryFn: async () => {
-      const res = await fetch(resolveBackendUrl('/api/entities/'), { credentials: 'omit' })
+    queryKey: ['settings', 'entities', signedIn ? 'fapi' : 'public'],
+    queryFn: async (): Promise<EntityOption[]> => {
+      if (signedIn) {
+        // No abort signal: in dev, React StrictMode mounts the page twice and the signal cancelled the first request (a red ERR_ABORTED row next to the good one).
+        const data = await fapiGet<FapiEntities>('/admin/fapi/entities.php')
+        return (data.items ?? []).map((e) => ({ id: Number(e.id ?? e.value), label: String(e.label ?? e.name ?? '') }))
+      }
+      const res = await fetch(resolveBackendUrl('/admin/fapi/entities.php?public=1'), { credentials: 'omit' })
       if (!res.ok) throw new Error(`Entities request failed (${res.status}).`)
-      const data = (await res.json()) as EntitiesResponse
-      return data.entities
+      const body = (await res.json()) as { data?: FapiEntities }
+      return (body.data?.items ?? []).map((e) => ({ id: Number(e.id ?? e.value), label: String(e.label ?? e.name ?? '') }))
     },
     staleTime: 1000 * 60 * 10,
   })

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Columns3, FileDown, FileUp, ListChecks, Loader2, Save, Search, X } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ListPagination } from '../../../shared/components/ListPagination'
@@ -37,7 +37,9 @@ export function ProductPriceUpdatePage() {
   const { data: categories } = useCategories(0)
   const { data: products, isLoading, isError, error, refetch } = useQuery({ queryKey: ['products', 'priceUpdate'], queryFn: () => listAllProducts({}), staleTime: 1000 * 30 })
   const [picked, setPicked] = useState<number[]>([])
-  const [search, setSearch] = useState('')
+  // ?search=<ref>: arrived from a price change's "Reprice".
+  const [params] = useSearchParams()
+  const [search, setSearch] = useState(() => params.get('search') ?? '')
   const [mode, setMode] = useState<Mode>('absolute')
   const [typed, setTyped] = useState<Record<number, string>>({})
   const [ticked, setTicked] = useState<Set<number>>(new Set())

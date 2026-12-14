@@ -166,6 +166,7 @@ export function KitchenDashboardPage() {
     { key: 'all', label: 'All', count: stats?.statusCounts.all ?? 0 },
     { key: 'pending', label: 'Pending Orders', count: stats?.statusCounts.pending ?? 0 },
     { key: 'completed', label: 'Completed Orders', count: stats?.statusCounts.completed ?? 0 },
+    { key: 'unclosed', label: 'Unclosed Tables', count: stats?.statusCounts.unclosed ?? 0 },
   ]
 
   return (

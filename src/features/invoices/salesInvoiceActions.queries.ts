@@ -1,3 +1,4 @@
+import { fetchInvoiceFormSettings } from '../../api/invoices'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 import { useBankAccountDictionary, usePaymentModeDictionary } from '../../api/lookups'
@@ -201,7 +202,7 @@ export function useRecordSalesPayment(facid: string | undefined) {
   return useMutation({
     mutationFn: async (input: RecordPaymentInput) => {
       // The form holds the payment mode by its code; the API wants its id (form_settings.php lists both).
-      const settings = await fapiGet<{ mode_options: Array<{ id: number; code: string }> }>(`${FAPI}/form_settings.php`)
+      const settings = await fetchInvoiceFormSettings()
       const mode = settings.mode_options.find((m) => m.code === input.paiementcode)
       if (!mode) throw new Error('Choose a payment type.')
       return fapiPost<unknown>(`${FAPI}/payments.php`, {

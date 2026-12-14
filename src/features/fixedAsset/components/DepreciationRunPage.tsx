@@ -2,20 +2,22 @@ import { useEffect, useState, type ComponentType } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { ListPagination } from '../../../shared/components/ListPagination'
+import { StickyListLayout, STICKY_THEAD } from '../../../shared/components/layout/StickyListLayout'
 import { inputClasses } from '../../../shared/components/forms/FormField'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useAssetOptions } from '../assetList.data'
 import { useDepreciationPreview, usePostDepreciation } from '../depreciationRun.data'
 import { METHOD_LABEL, int, money, previousMonth, type DepreciationResult } from '../assetModels'
-import { AssetKpi, Badge, Banner, Cur, EmptyState, KpiRow, NoticeStrip, PageHeading, Segmented, AssetSubNav, ClassicViewLink } from './AssetUi'
-import { assetViewPath, ledgerPiecePath, PRIMARY_BTN, GHOST_BTN, TD, TDR, TH, THR, failureText, useNotice } from '../assetUiHelpers'
+import { AssetKpi, Badge, Banner, Cur, EmptyState, KpiRow, NoticeStrip, PageHeading, PerPageSelect, Segmented, AssetSubNav } from './AssetUi'
+import { assetViewPath, ledgerPiecePath, PRIMARY_BTN, GHOST_BTN, TD, TDR, TH, THR, failureText, useNotice, usePagedRows } from '../assetUiHelpers'
 
 type Filter = '' | 'due' | 'blocked' | 'up_to_date'
 const FILTERS: Array<[Filter, string]> = [['', 'All'], ['due', 'Due'], ['blocked', 'Blocked'], ['up_to_date', 'Up to date']]
 
 // Depreciation run (classic asset/depreciation.php): preview the unposted months of every in-service asset up to a period, tick the assets to
-// post and post them (asset/api/depreciation.php, action preview / post). One ledger piece per asset per month in journal AS; an asset that
+// post and post them (asset/fapi/depreciation.php, action preview / post). One ledger piece per asset per month in journal AS; an asset that
 // fails is rolled back and shown in the result.
 export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: number; className?: string }> }) {
   const [params, setParams] = useSearchParams()
@@ -28,6 +30,9 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
   const [filter, setFilter] = useState<Filter>('')
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [result, setResult] = useState<DepreciationResult | null>(null)
+  // run.js: a "Search ref or asset…" box (ref + label) with Clear, 15 rows a page (15 / 25 / 50 / 100).
+  const [search, setSearch] = useState('')
+  const [perPage, setPerPage] = useState(15)
   const currency = options.data?.currency
   const data = preview.data
 
@@ -37,7 +42,9 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
   }, [data])
 
   const rows = data?.rows ?? []
-  const shown = rows.filter((r) => !filter || r.status === filter)
+  const needle = search.trim().toLowerCase()
+  const shown = rows.filter((r) => (!filter || r.status === filter) && (!needle || r.ref.toLowerCase().includes(needle) || (r.label || '').toLowerCase().includes(needle)))
+  const paged = usePagedRows(shown, perPage)
   const selectedAmount = rows.filter((r) => selected.has(r.id)).reduce((s, r) => s + r.amount, 0)
   const locked = !!data?.lock
 
@@ -75,12 +82,18 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
   }
 
   return (
-    <div className="space-y-4">
-      <PageHeading icon={icon} title="Depreciation run" action={<ClassicViewLink view="list" />}>
-        Preview and post the monthly depreciation of every asset in service.
-      </PageHeading>
-      <AssetSubNav group="main" active="depreciation" />
-      <NoticeStrip notice={notice} />
+    // The same frame as the Fixed assets list: the rows scroll inside the card and the pager sits in the page footer.
+    <StickyListLayout
+      header={
+        <>
+          <PageHeading icon={icon} title="Depreciation run">
+            Preview and post the monthly depreciation of every asset in service.
+          </PageHeading>
+          <AssetSubNav group="main" active="depreciation" />
+          <NoticeStrip notice={notice} />
+        </>
+      }
+    >
 
       <Card className="!h-auto flex-row flex-wrap items-end justify-between gap-3">
         <label className="flex max-w-[220px] flex-col gap-1 text-sm text-text">
@@ -119,9 +132,45 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
             </KpiRow>
           )}
 
-          <Card className="!h-auto !p-0">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
-              {result ? <b className="text-text!">Result</b> : <Segmented label="Status" options={FILTERS} value={filter} onChange={setFilter} />}
+          <Card className="!h-auto !p-0 flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border p-3">
+              {result ? (
+                <b className="text-text!">Result</b>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Segmented
+                    label="Status"
+                    options={FILTERS}
+                    value={filter}
+                    onChange={(f) => {
+                      setFilter(f)
+                      paged.setPage(1)
+                    }}
+                  />
+                  <input
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value)
+                      paged.setPage(1)
+                    }}
+                    placeholder="Search ref or asset…"
+                    aria-label="Search ref or asset"
+                    className={`${inputClasses} !w-56`}
+                  />
+                  {search && (
+                    <button type="button" className={GHOST_BTN} onClick={() => setSearch('')}>
+                      Clear
+                    </button>
+                  )}
+                  <PerPageSelect
+                    value={perPage}
+                    onChange={(n) => {
+                      setPerPage(n)
+                      paged.setPage(1)
+                    }}
+                  />
+                </div>
+              )}
               {result ? (
                 <button type="button" className={GHOST_BTN} onClick={backToPreview}>
                   ← Back to preview
@@ -136,7 +185,7 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
             </div>
 
             {result ? (
-              <div className="overflow-x-auto">
+              <div className="flex-1 min-h-0 overflow-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border bg-surface">
@@ -176,9 +225,9 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
             ) : shown.length === 0 ? (
               <EmptyState title={rows.length ? 'Nothing in this filter' : 'No asset in service'} />
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
+              <div className="flex-1 min-h-0 overflow-auto">
+                <table data-no-autopage className="w-full text-sm">
+                  <thead className={STICKY_THEAD}>
                     <tr className="border-b border-border bg-surface">
                       {data.can_post && (
                         <th className="w-8 px-4 py-2.5">
@@ -200,7 +249,7 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
                     </tr>
                   </thead>
                   <tbody>
-                    {shown.map((r) => (
+                    {paged.slice.map((r) => (
                       <tr key={r.id} className="border-b border-border last:border-0">
                         {data.can_post && (
                           <td className="px-4 py-2.5 align-top">
@@ -242,8 +291,9 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
               </div>
             )}
           </Card>
+          {!result && <ListPagination page={paged.page} perPage={perPage} total={paged.total} onPageChange={paged.setPage} />}
         </>
       )}
-    </div>
+    </StickyListLayout>
   )
 }

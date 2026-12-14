@@ -35,7 +35,7 @@ const KINDS: { key: InvoiceKind; label: string; info: string }[] = [
   { key: 'standard', label: 'Standard invoice', info: 'An ordinary invoice for goods or services.' },
   { key: 'lpo', label: 'Lpo', info: 'An invoice raised against a customer’s local purchase order — needs the Ref No and LPO No.' },
   { key: 'export', label: 'Export', info: 'An invoice for goods sold for export.' },
-  { key: 'template', label: 'Template invoice', info: 'A recurring invoice: the invoice below is saved as a template that the backend turns into a real invoice on a schedule.' },
+  { key: 'template', label: 'Recurring invoice', info: 'A recurring invoice: the invoice below is saved as a template that the backend turns into a real invoice on a schedule.' },
   { key: 'credit', label: 'Credit note', info: 'Corrects an invoice you already issued — choose the invoice to correct.' },
 ]
 
@@ -333,7 +333,7 @@ export function InvoiceCreateForm({ fixedCustomerId, backTo, initialLines }: { f
 
   return (
     <StickyFormShell
-      wizard={kind !== 'credit' ? [{ title: 'Invoice Details', subtitle: 'Customer, type & terms' }, { title: 'Items & Totals', subtitle: 'Add products/services' }] : undefined}
+      // compta/facture/card.php?action=create is one page on the live server (newecuenta 10 Dec 2026), not steps.
       header={
         <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
           <FileText size={20} className="text-brand" /> New invoice

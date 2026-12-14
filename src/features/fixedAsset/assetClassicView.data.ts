@@ -1,44 +1,96 @@
 import { useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
-import { fetchLegacyText, legacyMissingContentError } from '../../shared/legacyHtmlFetch'
-import { parseReportTable, type ReportTable } from '../../shared/legacyReportTableParser'
+import type { ReportTable } from '../../shared/legacyReportTableParser'
 import { ROUTES } from '../../routes'
 import { ASSET_KEY } from './assetList.data'
 
-// The "Classic view" button of the new asset pages opens the previous asset module's own pages (read on newecuenta, 12 Nov 2026). Each prints
-// every row into one <table id="example"> (a DataTable), so the table is read from the page itself: its asset_old/fapi twins answer empty
-// lists for types, groups, companies and assets while these pages show them, and the page is what the user compares against.
-//   asset_old/list.php          Ref. | Label | Asset type | Asset category | Status | Environment | Purchase Value | Sales Value
-//   asset_old/type.php          Ref. | Label | Accounting code (asset) | (depreciation asset account) | (depreciation expense account) | edit
-//   asset_old/listcategory.php  Ref. | Label | Depreciation percentage | type | Modify
-//   custom/crm/assetgroup.php   Group Name | Group Code | Action
-//   custom/crm/assetinccompany.php  Company Name | Address | Contact No | Accounting Code | Action
+// The five "previous version" pages (Asset Area, Assets Types, Assets Category, Asset Group, Insurance Company). They used to read the previous asset
+// module's own HTML pages (asset_old/list.php, type.php, listcategory.php). Those pages and their asset_old/fapi twins answer 404 on newecuenta now
+// (checked 7 Dec 2026; the live Fixed Asset menu points to /asset/*), so every view reads the key-authenticated asset/fapi lists instead. No classic
+// page, no session cookie and no HTML parsing is left in this file.
+//   asset/fapi/list.php              Ref. | Label | Asset type | Asset category | Status | Amount (excl. tax)
+//   asset/fapi/types.php             ID | Label | Accounting code (asset) | (depreciation asset account) | (depreciation expense account)
+//   asset/fapi/categories.php        ID | Label | Depreciation percentage | Type
+//   asset/fapi/groups.php            Group Name | Group Code
+//   asset/fapi/insurance_companies.php  Company Name | Address | Contact No | Accounting Code
 export type ClassicAssetView = 'list' | 'types' | 'categories' | 'groups' | 'insurers'
 
-export const CLASSIC_VIEWS: Record<ClassicAssetView, { path: string; route: string; title: string; newPage: string }> = {
-  list: { path: '/asset_old/list.php', route: ROUTES.fixedAssetClassicList, title: 'Asset Area', newPage: ROUTES.fixedAssetList },
-  types: { path: '/asset_old/type.php', route: ROUTES.fixedAssetClassicTypes, title: 'Assets Types', newPage: ROUTES.fixedAssetTypes },
-  categories: { path: '/asset_old/listcategory.php', route: ROUTES.fixedAssetClassicCategory, title: 'Assets Category', newPage: ROUTES.fixedAssetCategory },
-  groups: { path: '/custom/crm/assetgroup.php', route: ROUTES.fixedAssetClassicGroup, title: 'Asset Group', newPage: ROUTES.fixedAssetGroup },
-  insurers: { path: '/custom/crm/assetinccompany.php', route: ROUTES.fixedAssetClassicInsurance, title: 'Insurance Company', newPage: ROUTES.fixedAssetInsuranceCompany },
+export const CLASSIC_VIEWS: Record<ClassicAssetView, { route: string; title: string; newPage: string }> = {
+  list: { route: ROUTES.fixedAssetClassicList, title: 'Asset Area', newPage: ROUTES.fixedAssetList },
+  types: { route: ROUTES.fixedAssetClassicTypes, title: 'Assets Types', newPage: ROUTES.fixedAssetTypes },
+  categories: { route: ROUTES.fixedAssetClassicCategory, title: 'Assets Category', newPage: ROUTES.fixedAssetCategory },
+  groups: { route: ROUTES.fixedAssetClassicGroup, title: 'Asset Group', newPage: ROUTES.fixedAssetGroup },
+  insurers: { route: ROUTES.fixedAssetClassicInsurance, title: 'Insurance Company', newPage: ROUTES.fixedAssetInsuranceCompany },
 }
 
-// The edit pencil / action column of those tables is a link to a classic form, so it is left out (the new pages edit these records).
-export const CLASSIC_HIDDEN_COLUMNS = ['', 'Action', 'Modify']
+// No edit column: these are read views; adding and editing happen on the new pages, which work on the same records.
+export const CLASSIC_HIDDEN_COLUMNS: string[] = []
 
-export function readClassicTable(html: string): ReportTable {
-  const table = parseReportTable(html, 'table#example')
-  if (table.headers.length === 0) throw legacyMissingContentError(html, 'The classic asset page did not show its table.')
-  return table
+interface FapiAsset {
+  id: number
+  ref: string
+  label: string
+  amount_ht: number | null
+  type: { id: number; label: string } | null
+  category: string | number | null
+  status: number | string | null
 }
-
-// Asset Group and Insurance Company come from the key-authenticated asset/fapi lists (checked live 28 Nov 2026: the same rows and columns as
-// custom/crm/assetgroup.php and assetinccompany.php, e.g. "PW Head office" / PW-HO, "PW Insure Ltd" / Claims desk / 1072), so the deployed site
-// reads them without the classic session. Asset Area, Types and Category stay on the classic pages (asset_old/fapi has no answer for them).
+interface FapiType { id: number; label: string; accountancy?: { asset?: string; depreciation_asset?: string; depreciation_expense?: string } }
+interface FapiCategory { id: number; label: string; depreciation_method: string | number | null; type: number | string | null }
 interface FapiGroup { name: string; reference: string | null }
 interface FapiInsurer { company: string; address: string | null; contact: string | null; accounting_code: string | null }
+interface Paged<T> { items?: T[]; pagination?: { page: number; pages: number } }
 
-const FAPI_VIEWS: Partial<Record<ClassicAssetView, () => Promise<ReportTable>>> = {
+const PAGE = 100
+
+// Verified on newecuenta, 7 Dec 2026, against the app's own asset/fapi/assets.php list: status 1 = in service (the old page's "Active"), 2 = disposed ("Closed").
+// Any other number is shown as it comes, not named.
+const STATUS: Record<string, string> = { '1': 'Active', '2': 'Closed' }
+// Verified the same day on the one category: type 0 is the old page's "Decrease (-)". Other values are shown as they come.
+const CATEGORY_TYPE: Record<string, string> = { '0': 'Decrease (-)' }
+
+const money = (n: number | null | undefined) => (n == null ? '' : Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+
+async function allAssets(): Promise<FapiAsset[]> {
+  const out: FapiAsset[] = []
+  for (let page = 1; page <= 50; page++) {
+    const d = await fapiGet<Paged<FapiAsset>>('/asset/fapi/list.php', { page, limit: PAGE })
+    out.push(...(d.items ?? []))
+    if (!d.pagination || page >= d.pagination.pages) break
+  }
+  return out
+}
+
+const VIEWS: Record<ClassicAssetView, () => Promise<ReportTable>> = {
+  list: async () => {
+    const [assets, cats] = await Promise.all([allAssets(), fapiGet<{ items?: FapiCategory[] }>('/asset/fapi/categories.php')])
+    const catLabel = new Map((cats.items ?? []).map((c) => [String(c.id), c.label]))
+    return {
+      headers: ['Ref.', 'Label', 'Asset type', 'Asset category', 'Status', 'Amount (excl. tax)'],
+      rows: assets.map((a) => [
+        a.ref,
+        a.label,
+        a.type?.label ?? '-',
+        a.category ? (catLabel.get(String(a.category)) ?? String(a.category)) : '-',
+        a.status == null ? '' : (STATUS[String(a.status)] ?? `Status ${a.status}`),
+        money(a.amount_ht),
+      ]),
+    }
+  },
+  types: async () => {
+    const d = await fapiGet<{ items?: FapiType[] }>('/asset/fapi/types.php')
+    return {
+      headers: ['ID', 'Label', 'Accounting code (asset)', 'Accounting code (depreciation asset account)', 'Accounting code (depreciation expense account)'],
+      rows: (d.items ?? []).map((t) => [String(t.id), t.label, t.accountancy?.asset ?? '', t.accountancy?.depreciation_asset ?? '', t.accountancy?.depreciation_expense ?? '']),
+    }
+  },
+  categories: async () => {
+    const d = await fapiGet<{ items?: FapiCategory[] }>('/asset/fapi/categories.php')
+    return {
+      headers: ['ID', 'Label', 'Depreciation percentage', 'Type'],
+      rows: (d.items ?? []).map((c) => [String(c.id), c.label, c.depreciation_method == null ? '' : String(c.depreciation_method), c.type == null ? '' : (CATEGORY_TYPE[String(c.type)] ?? String(c.type))]),
+    }
+  },
   groups: async () => {
     const d = await fapiGet<{ items?: FapiGroup[] }>('/asset/fapi/groups.php')
     return { headers: ['Group Name', 'Group Code'], rows: (d.items ?? []).map((g) => [g.name, g.reference ?? '']) }
@@ -52,10 +104,7 @@ const FAPI_VIEWS: Partial<Record<ClassicAssetView, () => Promise<ReportTable>>> 
 export function useClassicAssetView(view: ClassicAssetView) {
   return useQuery({
     queryKey: [...ASSET_KEY, 'classic', view],
-    queryFn: async (): Promise<ReportTable> => {
-      const fromFapi = FAPI_VIEWS[view]
-      return fromFapi ? fromFapi() : readClassicTable(await fetchLegacyText(CLASSIC_VIEWS[view].path))
-    },
+    queryFn: (): Promise<ReportTable> => VIEWS[view](),
     staleTime: 1000 * 30,
     retry: false,
   })

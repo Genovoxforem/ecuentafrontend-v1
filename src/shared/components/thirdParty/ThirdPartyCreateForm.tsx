@@ -47,7 +47,7 @@ import { SOCIAL_LINK_FIELDS, SocialLinksStep } from '../forms/SocialLinksStep'
 import { type IconType, type FieldSpec, StepFields } from '../forms/StepFormFields'
 import { createThirdParty, deleteThirdPartyLogo, updateThirdParty, uploadThirdPartyLogo } from '../../../api/customers'
 import type { CustomerProfile, ThirdPartyExtra } from '../../../features/customers/customerDetail.queries'
-import { useThirdPartyFormOptions, useStatesByCountry } from '../../../features/customers/thirdPartyOptions.queries'
+import { useClientTypes, useThirdPartyFormOptions, useStatesByCountry } from '../../../features/customers/thirdPartyOptions.queries'
 import { ROUTES } from '../../../routes'
 import { isZambia, serverError, validateTpin } from './thirdPartyFormValidation'
 import { CompanyLogoField } from './CompanyLogoField'
@@ -77,10 +77,9 @@ type Variant = 'customer' | 'vendor' | 'prospect'
 // Icon shown next to each subsection heading — grouping is presentational
 // only, fields still submit the same as one flat set.
 const SECTION_ICONS: Record<string, IconType> = {
-  Identity: Contact,
-  'Contact Info': Phone,
-  Classification: Tags,
-  'Location & Currency': MapPin,
+  'Name and role': Contact,
+  'Tax registration and codes': Hash,
+  'Contact and address': MapPin,
   'Status & Assignment': Briefcase,
   'Address Details': MapPin,
   'Business & Tax': Landmark,
@@ -100,11 +99,14 @@ function buildStep1(variant: Variant, formOptions: ReturnType<typeof useThirdPar
   const customerGroupOptions = formOptions?.customerGroups?.map(g => g.label) ?? []
   const thirdPartyTypeOptions = formOptions?.thirdPartyTypes?.map(t => t.label) ?? []
   
+  // Basic details as the live wizard lays it out (societe/list.php#create, newecuenta 10 Dec 2026): "Name and role" (Name, Company name,
+  // Prospect / Customer, Vendor, Customer group, Third-party type), "Tax registration and codes" (TPIN, ID Prof 2, Customer code, Supplier
+  // code) and "Contact and address" (Phone, Email, Country, Currency, Address). The live form leaves the two codes empty ("Automatic when
+  // empty"); this one fills in the next code the backend will give, as before, since an empty code on create has not been tested here.
   const fields: FieldSpec[] = [
-    // Matches the reference Dolibarr wizard's compound Title/First/Last name
-    // row (see NameField below) — the combined value still submits as the
-    // single `name` the live backend's create endpoint requires.
-    { key: 'name', label: 'First Name', type: 'name', required: true, section: 'Identity' },
+    // the compound Title / First name / Last name row (see NameField below); it still submits the single `name` the create endpoint requires
+    { key: 'name', label: 'Name', type: 'name', required: true, section: 'Name and role' },
+    { key: 'aliasName', label: 'Company name', type: 'text', icon: Tag, section: 'Name and role' },
     {
       key: 'prospectCustomer',
       label: 'Prospect / Customer',
@@ -112,33 +114,28 @@ function buildStep1(variant: Variant, formOptions: ReturnType<typeof useThirdPar
       options: ['Customer', 'Prospect', 'Not prospect, Not customer'],
       defaultValue: prospectCustomerDefault,
       icon: UserCheck,
-      section: 'Identity',
+      section: 'Name and role',
     },
+    { key: 'vendor', label: 'Vendor', type: 'select', options: ['No', 'Yes'], defaultValue: isVendor ? 'Yes' : 'No', icon: Truck, section: 'Name and role' },
+    { key: 'customerGroup', label: 'Customer group', type: 'select', options: customerGroupOptions, icon: Users, placeholder: 'Select a group', section: 'Name and role' },
+    { key: 'thirdPartyType', label: 'Third-party type', type: 'select', options: thirdPartyTypeOptions, icon: Layers, placeholder: 'Select type', section: 'Name and role' },
     {
       key: 'tpin',
-      label: 'Tpin',
+      label: 'TPIN',
       type: 'text',
       required: true,
       icon: IdCard,
-      section: 'Identity',
+      placeholder: '10 digits',
+      section: 'Tax registration and codes',
       digitsOnly: true,
       maxLength: 10,
       validate: (v) => validateTpin(v),
     },
-    // Labeled "ID Prof 2" on the real legacy wizard — this is Dolibarr's
-    // idprof2 field (confirmed by this form's own create payload, which
-    // already sends it as idprof2), not a distinct "tracking" concept.
-    { key: 'trackingId', label: 'ID Prof 2', type: 'text', icon: Hash, section: 'Identity' },
-    { key: 'aliasName', label: 'Company Name', type: 'text', icon: Tag, section: 'Identity' },
-    { key: 'customerGroup', label: 'Customer Group', type: 'select', options: customerGroupOptions, icon: Users, placeholder: 'Select a group', section: 'Identity' },
-    { key: 'phone', label: 'Phone', type: 'text', icon: Phone, section: 'Contact Info' },
-    { key: 'customerCode', label: 'Customer code', type: 'text', defaultValue: formOptions?.nextCustomerCode ?? '', icon: Hash, section: 'Contact Info' },
-    { key: 'email', label: 'Email', type: 'text', icon: Mail, section: 'Contact Info' },
-    { key: 'vendor', label: 'Vendor', type: 'select', options: ['No', 'Yes'], defaultValue: isVendor ? 'Yes' : 'No', icon: Truck, section: 'Classification' },
-    // Labeled "Supplier code" on the real legacy wizard — Dolibarr's own
-    // French-derived terminology for a vendor ("fournisseur"); same
-    // supplier_code payload field either way.
-    { key: 'vendorCode', label: 'Supplier code', type: 'text', defaultValue: formOptions?.nextVendorCode ?? '', icon: Hash, section: 'Classification' },
+    // Dolibarr's idprof2 (the create payload sends it as idprof2)
+    { key: 'trackingId', label: 'ID Prof 2', type: 'text', icon: Hash, section: 'Tax registration and codes' },
+    { key: 'customerCode', label: 'Customer code', type: 'text', defaultValue: formOptions?.nextCustomerCode ?? '', icon: Hash, placeholder: 'Automatic when empty', section: 'Tax registration and codes' },
+    // "Supplier code": Dolibarr's word for a vendor code (supplier_code in the payload)
+    { key: 'vendorCode', label: 'Supplier code', type: 'text', defaultValue: formOptions?.nextVendorCode ?? '', icon: Hash, placeholder: 'Automatic when empty', section: 'Tax registration and codes' },
   ]
   if (isVendor) {
     // The real backend rejects a non-empty branch_code that isn't exactly 3
@@ -150,15 +147,16 @@ function buildStep1(variant: Variant, formOptions: ReturnType<typeof useThirdPar
       label: 'Branch Code',
       type: 'text',
       icon: Building2,
-      section: 'Classification',
+      section: 'Tax registration and codes',
       validate: (v) => (v === '' || v.length === 3 ? null : 'Must be exactly 3 characters'),
     })
   }
   fields.push(
-    { key: 'country', label: 'Country', type: 'select', options: countryOptions, defaultValue: countryOptions[0] ?? '', icon: Globe, section: 'Location & Currency' },
-    { key: 'address', label: 'Address', type: 'text', icon: MapPin, section: 'Location & Currency' },
-    { key: 'currency', label: 'Currency', type: 'select', options: currencyOptions, defaultValue: defaultCurrencyLabel, icon: Coins, section: 'Location & Currency' },
-    { key: 'thirdPartyType', label: 'Third-party type', type: 'select', options: thirdPartyTypeOptions, icon: Layers, section: 'Location & Currency' },
+    { key: 'phone', label: 'Phone', type: 'text', icon: Phone, section: 'Contact and address' },
+    { key: 'email', label: 'Email', type: 'text', icon: Mail, section: 'Contact and address' },
+    { key: 'country', label: 'Country', type: 'select', options: countryOptions, defaultValue: countryOptions[0] ?? '', icon: Globe, section: 'Contact and address' },
+    { key: 'currency', label: 'Currency', type: 'select', options: currencyOptions, defaultValue: defaultCurrencyLabel, icon: Coins, section: 'Contact and address' },
+    { key: 'address', label: 'Address', type: 'text', icon: MapPin, section: 'Contact and address' },
   )
   return fields
 }
@@ -226,7 +224,7 @@ function buildStep2(formOptions: ReturnType<typeof useThirdPartyFormOptions>['da
 // The server's wizard has three steps since 30 Nov 2026 (Basic details, Professional details, Social Media; societe/assets/js/components/societe-wizard.js). Basic details holds the name,
 // Prospect / Customer, Tpin, ID Prof 2, company name, group, phone, code, email, vendor, country, address, currency and type; Professional details the rest; Social Media the links.
 const STEP_SECTIONS: string[][] = [
-  ['Identity', 'Contact Info', 'Classification', 'Location & Currency'],
+  ['Name and role', 'Tax registration and codes', 'Contact and address'],
   ['Address Details', 'Status & Assignment', 'Business & Tax', 'Categories & Links', 'Tags & Documents'],
   [],
 ]
@@ -235,6 +233,42 @@ const STEP_SECTIONS: string[][] = [
 // row — the two name parts are joined into `values.name` on every keystroke
 // so the rest of the form (validation, submission) keeps reading a single
 // combined name field, same as before this was split out.
+// The live client values and their wording (societe/fapi/meta.php client_types, newecuenta 10 Dec 2026).
+const NOT_CUSTOMER = 'Not prospect, Not customer'
+const CLIENT_LABELS: Record<number, string> = { 0: NOT_CUSTOMER, 1: 'Customer', 2: 'Prospect', 3: 'Prospect / Customer' }
+// Fields the live wizard marks sc-customer-only: hidden while "Not prospect, Not customer" is picked.
+const CUSTOMER_ONLY = ['customerGroup', 'customerCode', 'custProspTags']
+
+// societe/fapi create.php / update.php take `client` (0 none, 1 customer, 2 prospect, 3 prospect + customer) and `fournisseur` (0/1), which
+// win over `type` (get.php `writable`, checked 11 Dec 2026), so every "Prospect / Customer" + Vendor choice of the wizard is saved as picked.
+function clientValue(label: string): number | undefined {
+  const found = Object.entries(CLIENT_LABELS).find(([, l]) => l === label)
+  return found ? Number(found[0]) : undefined
+}
+
+// "Prospect / Customer" as the live wizard draws it: one radio tile per offered choice. A current value that is not offered stays as it is
+// with no tile picked, as the live page keeps it in a hidden input.
+function ClientTiles({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="flex flex-col gap-0.5" role="radiogroup" aria-label={label}>
+      <span className="text-xs font-medium text-text-muted">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((o) => (
+          <label
+            key={o}
+            className={`cursor-pointer rounded-lg border px-3 py-1.5 text-sm transition-colors ${
+              value === o ? 'border-brand bg-brand font-medium text-white' : 'border-input-border bg-input-bg text-text hover:bg-surface-hover'
+            }`}
+          >
+            <input type="radio" name="prospectCustomer" value={o} checked={value === o} onChange={() => onChange(o)} className="sr-only" />
+            {o}
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function NameField({
   values,
   setValues,
@@ -253,7 +287,7 @@ function NameField({
   return (
     <label className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-text-muted">
-        First Name
+        Name
         {required && <span className="text-danger ml-0.5">*</span>}
       </span>
       <div className="flex items-stretch w-full rounded-lg border border-input-border bg-input-bg overflow-hidden transition-shadow focus-within:outline-none focus-within:ring-2 focus-within:ring-brand/30 focus-within:border-brand">
@@ -275,14 +309,14 @@ function NameField({
           type="text"
           value={values.firstName}
           onChange={(e) => updateNamePart('firstName')(e.target.value)}
-          placeholder="First Name"
+          placeholder="First name"
           className="min-w-0 flex-1 border-r border-input-border bg-transparent px-2 py-1.5 text-sm text-text placeholder:text-text-faint focus:outline-none"
         />
         <input
           type="text"
           value={values.lastName}
           onChange={(e) => updateNamePart('lastName')(e.target.value)}
-          placeholder="Last Name"
+          placeholder="Last name"
           className="min-w-0 flex-1 bg-transparent px-2 py-1.5 text-sm text-text placeholder:text-text-faint focus:outline-none"
         />
       </div>
@@ -307,6 +341,8 @@ interface CreateThirdPartyResponse {
 export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { variant: Variant; cancelPath: string; profile?: CustomerProfile; extra?: ThirdPartyExtra }) {
   // Fetch form options
   const { data: formOptions, isLoading: formOptionsLoading } = useThirdPartyFormOptions()
+  const { data: clientTypes } = useClientTypes(variant === 'prospect' ? 'p' : variant === 'vendor' ? 'f' : 'c')
+  const clientTypeLabels = clientTypes?.map((t) => t.label) ?? []
 
   const [step, setStep] = useState(0)
   // Company logo (societe/fapi/logo.php): a chosen file is sent after the third party is saved; `removeLogo` deletes the saved one (edit only).
@@ -415,7 +451,7 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
       firstName: profile.name,
       lastName: profile.lastname,
       name: `${profile.name} ${profile.lastname}`.trim(),
-      prospectCustomer: profile.client === 2 ? 'Prospect' : profile.isCustomer ? 'Customer' : 'Not prospect, Not customer',
+      prospectCustomer: CLIENT_LABELS[profile.client] ?? (profile.isCustomer ? 'Customer' : NOT_CUSTOMER),
       vendor: profile.isVendor ? 'Yes' : 'No',
       tpin: profile.tpin,
       trackingId: profile.trackingId,
@@ -481,6 +517,7 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
   // The classic create wizard has no Employer Name / Employee Number (read 17 Nov 2026), so a new third party does not show them; editing one still does.
   const CREATE_HIDDEN = ['employerName', 'employeeNumber']
   const allFields = [...buildStep1(variant, formOptions), ...buildStep2(formOptions, stateOptions)].filter((f) => profile || !CREATE_HIDDEN.includes(f.key))
+    .filter((f) => values.prospectCustomer !== NOT_CUSTOMER || !CUSTOMER_ONLY.includes(f.key))
   const assigned = new Set(STEP_SECTIONS.flat())
   const stepFields = (i: number) => allFields.filter((fl) => (fl.section ? STEP_SECTIONS[i].includes(fl.section) : i === 0 && !assigned.has(fl.section ?? '')))
   const steps = [
@@ -495,10 +532,11 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
 
   const setField = (key: string) => (value: string) => setValues((prev) => ({ ...prev, [key]: value }))
 
-  // POST societe/fapi/create.php (key-authenticated, no CSRF token): customer = client 1, prospect = client 2, vendor = fournisseur 1.
+  // POST societe/fapi/create.php (key-authenticated, no CSRF token): the two choices go as client (0-3) and fournisseur (0/1).
   const createMutation = useMutation({
     mutationFn: async (): Promise<CreateThirdPartyResponse> => {
       const isVendorNow = values.vendor === 'Yes'
+      const customerOnly = values.prospectCustomer !== NOT_CUSTOMER
       const selectedNrcValue = formOptions?.nrcTypes?.find((n) => n.label === values.nrc)?.value
 
       // societe/fapi/create.php takes the main fields and, since 16 Oct 2026, the 29 extended ones the wizard collects
@@ -514,7 +552,8 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
         const num = (v: string | undefined) => (v ? Number(v) : undefined)
         const created = await createThirdParty({
           name: values.firstName.trim() || values.name.trim(),
-          type: isVendorNow ? 'vendor' : values.prospectCustomer === 'Prospect' ? 'prospect' : 'customer',
+          client: clientValue(values.prospectCustomer),
+          fournisseur: isVendorNow ? 1 : 0,
           name_alias: values.aliasName || undefined,
           email: values.email || undefined,
           phone: values.phone || undefined,
@@ -531,7 +570,7 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
           status: values.status === 'Closed' ? 0 : 1,
           lastname: values.lastName.trim() || undefined,
           name_title: values.nameTitle || undefined,
-          group_id: num(selectedCustomerGroupId),
+          group_id: customerOnly ? num(selectedCustomerGroupId) : undefined,
           typent_id: num(selectedThirdPartyTypeId),
           effectif_id: num(selectedWorkforceId),
           forme_juridique_code: num(selectedBusinessEntityId),
@@ -549,7 +588,7 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
           usermode: values.thirdPartyMode === 'privileged' ? 0 : 1,
           assujtva_value: values.salesTaxUsed === 'No' ? 0 : 1,
           commercial: selectedSalesRepId ? [Number(selectedSalesRepId)] : undefined,
-          custcats: selectedCustCategoryId ? [Number(selectedCustCategoryId)] : undefined,
+          custcats: customerOnly && selectedCustCategoryId ? [Number(selectedCustCategoryId)] : undefined,
           suppcats: selectedVendorCategoryId ? [Number(selectedVendorCategoryId)] : undefined,
           ...social,
         })
@@ -621,10 +660,12 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
       for (const [formKey, apiKey] of text) if (changed(formKey)) body[apiKey] = (values[formKey] ?? '').trim()
       if (changed('firstName')) body.name = values.firstName.trim()
       if (changed('status')) body.status = values.status === 'Closed' ? 0 : 1
-      if (changed('prospectCustomer') || changed('vendor')) {
-        body.type = values.vendor === 'Yes' ? 'vendor' : values.prospectCustomer === 'Prospect' ? 'prospect' : values.prospectCustomer === 'Not prospect, Not customer' ? 'all' : 'customer'
+      const client = clientValue(values.prospectCustomer)
+      if (changed('prospectCustomer') && client !== undefined) body.client = client
+      if (changed('vendor')) {
+        body.fournisseur = values.vendor === 'Yes' ? 1 : 0
         // A new vendor needs a supplier code; 'auto' asks the backend to number it.
-        if (body.type === 'vendor' && !values.vendorCode.trim() && !changed('vendorCode')) body.code_fournisseur = 'auto'
+        if (body.fournisseur === 1 && !values.vendorCode.trim() && !changed('vendorCode')) body.code_fournisseur = 'auto'
       }
       if (changed('thirdPartyMode')) body.usermode = values.thirdPartyMode === 'privileged' ? 0 : 1
       if (changed('salesTaxUsed')) body.assujtva_value = values.salesTaxUsed === 'No' ? 0 : 1
@@ -755,22 +796,7 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
           <WizardStepper steps={steps} step={step} onStep={setStep} />
         </>
       }
-      footerLeft={
-        <>
-          <Link to={cancelPath} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-text hover:bg-surface-hover transition-colors">
-            <X size={14} /> Cancel
-          </Link>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={handleSubmit}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60 transition-colors"
-          >
-            {submitting ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
-            {submitting ? (profile ? 'Saving…' : 'Creating…') : profile ? 'Save' : 'Add Third Party'}
-          </button>
-        </>
-      }
+      // the live wizard's buttons, right-aligned in this order: Next, Cancel, Add Third Party
       footerRight={
         <>
           {step > 0 && (
@@ -791,6 +817,18 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
               Next <ChevronRight size={14} />
             </button>
           )}
+          <Link to={cancelPath} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-text hover:bg-surface-hover transition-colors">
+            <X size={14} /> Cancel
+          </Link>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={handleSubmit}
+            className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60 transition-colors"
+          >
+            {submitting ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
+            {submitting ? (profile ? 'Saving…' : 'Creating…') : profile ? 'Save' : 'Add Third Party'}
+          </button>
         </>
       }
     >
@@ -813,7 +851,13 @@ export function ThirdPartyCreateForm({ variant, cancelPath, profile, extra }: { 
             setValues={setValues}
             sectionIcons={SECTION_ICONS}
             columns={4}
-            renderField={(field) => (field.type === 'name' ? <NameField key={field.key} values={values} setValues={setValues} required={field.required} /> : undefined)}
+            renderField={(field) =>
+              field.type === 'name' ? (
+                <NameField key={field.key} values={values} setValues={setValues} required={field.required} />
+              ) : field.key === 'prospectCustomer' ? (
+                <ClientTiles key={field.key} label={field.label} options={clientTypeLabels} value={values.prospectCustomer} onChange={setField('prospectCustomer')} />
+              ) : undefined
+            }
           />
           {step === 0 && (
             <CompanyLogoField

@@ -4,9 +4,7 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 import { useLeaveCard } from '../leave.queries'
 
-// Real via holiday/card.php?id=N (see leaveCardParser.ts). Read-only: the
-// card's Cancel / Approve / Refuse actions are state-changing legacy form
-// actions and are not carried over.
+// holiday/fapi/card.php?id=N (see leaveCard.data.ts). Read-only: the card's Cancel / Approve / Refuse actions are not built here.
 export function LeaveDetail() {
   const { id } = useParams()
   const navigate = useNavigate()

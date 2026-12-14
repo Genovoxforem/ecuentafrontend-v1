@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
   fetchThirdParties,
   fetchThirdPartySummary,
@@ -62,13 +62,19 @@ export function fetchVendorSummary(queryClient: QueryClient) {
   return queryClient.fetchQuery({ queryKey: ['vendors', 'summary', 'raw'], queryFn: () => fetchThirdPartySummary('vendor'), staleTime: 1000 * 60 })
 }
 
-export function useVendorsSummary() {
+export function useVendorsSummary(countryFilter?: 'default' | 'other') {
   const queryClient = useQueryClient()
   return useQuery({
-    queryKey: ['vendors', 'summary'],
+    queryKey: ['vendors', 'summary', countryFilter ?? ''],
     queryFn: async (): Promise<VendorsSummary> => {
       const [listData, summary] = await Promise.all([
-        fetchThirdParties({ type: 'vendor', limit: 100, sort: 'name', direction: 'asc' }),
+        fetchThirdParties({
+          type: 'vendor',
+          limit: 100,
+          sort: 'name',
+          direction: 'asc',
+          ...(countryFilter ? { countryfilter: countryFilter } : {}),
+        }),
         fetchVendorSummary(queryClient),
       ])
       const vendors: ThirdPartyRow[] = listData.items.map(toThirdPartyRow)
@@ -83,5 +89,6 @@ export function useVendorsSummary() {
       }
     },
     staleTime: 1000 * 60,
+    placeholderData: keepPreviousData,
   })
 }

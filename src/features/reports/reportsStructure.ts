@@ -52,6 +52,7 @@ export interface ReportEntry {
     | 'entitywise-daily'
     // compta/paiement/fapi/list.php (the payments with a negative amount) + credit_notes.php (refunds.data.ts)
     | 'credit-note-list'
+    // compta/resultat/fapi/refundhistory.php (refunds.data.ts)
     | 'refund-history'
     // accountancy/fapi/balance.php (trialBalance.data.ts)
     | 'trial-balance'
@@ -63,6 +64,8 @@ export interface ReportEntry {
   // The report is the same data as a page this app already has (same API): the entry opens that page.
   appRoute?: string
   note?: string
+  // Not listed in the live Reports Center (custom/reports/reportsindex.php, read 14 Dec 2026): kept reachable by its address, left out of the list (BUG-231).
+  hidden?: boolean
 }
 
 export interface ReportCategory {
@@ -72,12 +75,16 @@ export interface ReportCategory {
   icon: LucideIcon
   colorClass: string
   reports: ReportEntry[]
+  // a group the live Reports Center no longer has (BUG-231)
+  hidden?: boolean
 }
 
-export const REPORT_CATEGORIES: ReportCategory[] = [
+// Every group and report, the ones the live Reports Center no longer lists included (their addresses still open).
+export const ALL_REPORT_CATEGORIES: ReportCategory[] = [
   {
     key: 'overall-statitics',
-    label: 'Overall Statitics',
+    hidden: true,
+    label: 'Overall Statistics',
     description: 'Summary of overall business performance',
     icon: BarChart3,
     colorClass: 'bg-blue-50 text-blue-500 dark:bg-blue-500/10 dark:text-blue-400',
@@ -96,66 +103,80 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
   },
   {
     key: 'receivables',
-    label: 'Receivables',
+    label: 'Sales',
     description: 'Customer and receivable reports',
     icon: Users,
     colorClass: 'bg-green-50 text-green-500 dark:bg-green-500/10 dark:text-green-400',
     reports: [
       { slug: 'sales-invoices', label: 'Sales Invoices', phpPath: 'compta/facture/listreport.php', real: 'sales-invoices' },
+      // live only (14 Dec 2026), no key-authenticated JSON API (BUG-230): shown as not available
+      { slug: 'sales-turnover', label: 'Sales Turnover', phpPath: 'custom/reports/sales_turnover.php' },
       { slug: 'sales-order-details', label: 'Sales Order Details', phpPath: 'commande/listreport.php?type=salesorder', real: 'sales-orders' },
       // Every Receivables entry below is read from its classic page (see receivablesClassic.data.ts, read on newecuenta 10-11 Nov 2026), except Sales Invoices and Till
       // Report (listreport_ajax.php, classicInvoices.data.ts) and Sales Payment (a document builder: no list to read).
       { slug: 'customer-reports', label: 'Customer Reports', phpPath: 'compta/resultat/customer_report.php?type=c', real: 'customer-report-classic' },
       // The classic link answers 404 on newecuenta and on 172.16.5.10 (that page does not exist there); compta/facture/fapi/due_payments.php was built for this list ("customers owed, with ageing").
-      { slug: 'unpaid-customer-list', label: 'Unpaid Customer List', phpPath: 'custom/customersowed/view/customers_owed_report.php', real: 'classic:unpaid-customers' },
+      { slug: 'unpaid-customer-list', label: 'Unpaid Customer List', phpPath: 'custom/customersowed/view/customers_owed_report.php', real: 'classic:unpaid-customers', hidden: true },
       // Aging: compta/resultat/fapi/aging_summary.php and aging_details.php reproduce the classic queries (the figures differ from aging.php, AN-187: the classic summary counts every invoice type); the Payables aging keeps vendor_aging.php.
-      { slug: 'aging-summary', label: 'Aging Summary', phpPath: 'compta/resultat/aging_summary.php', real: 'aging-summary-classic' },
-      { slug: 'aging-details', label: 'Aging Details', phpPath: 'compta/resultat/aging_details.php', real: 'aging-details-classic' },
-      { slug: 'credit-note-aging-report', label: 'Credit Note Aging Report', phpPath: 'compta/resultat/creditnote_agingreport.php', real: 'credit-note-aging' },
-      { slug: 'proposal-list', label: 'Proposal List', phpPath: 'comm/propal/proposalreport.php', real: 'proposal-list' },
+      { slug: 'aging-summary', label: 'Aging Summary', phpPath: 'compta/resultat/aging_summary.php', real: 'aging-summary-classic', hidden: true },
+      { slug: 'aging-details', label: 'Aging Details', phpPath: 'compta/resultat/aging_details.php', real: 'aging-details-classic', hidden: true },
+      { slug: 'credit-note-aging-report', label: 'Credit Note Aging Report', phpPath: 'compta/resultat/creditnote_agingreport.php', real: 'credit-note-aging', hidden: true },
+      { slug: 'proposal-list', label: 'Proposal List', phpPath: 'comm/propal/proposalreport.php', real: 'proposal-list', hidden: true },
+      // live only (14 Dec 2026), no key-authenticated JSON API (BUG-230): shown as not available
+      { slug: 'customer-aging', label: 'Customer Aging', phpPath: 'custom/reports/aging.php?side=sales' },
+      { slug: 'sales-payment', label: 'Sales Payment', phpPath: 'compta/paiement/rapport.php?leftmenu=customers_bills_payment_report', real: 'classic:sales-payment' },
       { slug: 'combine-commission-report', label: 'Combine Commission Report', phpPath: 'compta/resultat/commissionreport.php', real: 'commission' },
       { slug: 'combine-commission-detailed-report', label: 'Combine Commission Detailed Report', phpPath: 'compta/resultat/commission_det_report.php', real: 'commission-detail' },
       { slug: 'till-report', label: 'Till Report', phpPath: 'compta/facture/tillreport.php', real: 'till' },
-      { slug: 'due-customers', label: 'Due Customers', phpPath: 'compta/facture/customerduelist.php', real: 'due-customers' },
-      { slug: 'sales-payment', label: 'Sales Payment', phpPath: 'compta/paiement/rapport.php?leftmenu=customers_bills_payment_report', real: 'classic:sales-payment' },
+      { slug: 'due-customers', label: 'Due Customers', phpPath: 'compta/facture/customerduelist.php', real: 'due-customers', hidden: true },
     ],
   },
   {
     key: 'payables',
-    label: 'Payables',
+    label: 'Purchases',
     description: 'Vendor and payable reports',
     icon: Wallet,
     colorClass: 'bg-amber-50 text-amber-500 dark:bg-amber-500/10 dark:text-amber-400',
     reports: [
       { slug: 'purchase-invoices', label: 'Purchase Invoices', phpPath: 'compta/resultat/purchase_report.php', real: 'purchase-invoices' },
+      // live only (14 Dec 2026), no key-authenticated JSON API (BUG-230): shown as not available
+      { slug: 'purchase-turnover', label: 'Purchase Turnover', phpPath: 'custom/reports/purchase_turnover.php' },
       // The Payables pages with no JSON API are read from the classic page (payablesClassic.data.ts, read on newecuenta 11 Nov 2026; the instance has no vendor, so no row has been seen).
       { slug: 'purchase-order-list', label: 'Purchase Order List', phpPath: 'fourn/commande/listreport.php', real: 'purchase-orders' },
       // The Vendor Report (vendor_report.php?type=f) is the classic third-party list of the period, filtered by period, tag and sales representative: it has its own page, like the Customer Reports.
       { slug: 'vendor-report', label: 'Vendor Report', phpPath: 'compta/resultat/vendor_report.php?type=f', real: 'vendor-report-classic' },
-      { slug: 'vendor-balances', label: 'Vendor Balances', phpPath: 'compta/resultat/vendor_balance.php', real: 'vendor-balance' },
-      // vendor_aging.php (#388), the payables mirror of the customer aging (names crossed the same way); no vendor invoices on newecuenta, rows not seen
-      { slug: 'payables-aging-summary', label: 'Aging Summary', phpPath: 'compta/resultat/vendoraging_summary.php', real: 'vendor-aging-invoices' },
-      { slug: 'payables-aging-details', label: 'Aging Details', phpPath: 'compta/resultat/vendoraging_details.php', real: 'vendor-aging-vendors' },
-      { slug: 'vendor-credits-details', label: 'Vendor Credits Details', phpPath: 'compta/resultat/vendor_creditnote.php', real: 'vendor-credit-notes' },
-      { slug: 'payables-credit-note-aging-report', label: 'Credit Note Aging Report', phpPath: 'compta/resultat/vendorcreditagereport.php', real: 'vendor-credit-note-aging' },
       { slug: 'payments-made', label: 'Payments Made', phpPath: 'fourn/facture/paiement.php', appRoute: ROUTES.vendorPaymentsList },
-      { slug: 'payables-refund-history', label: 'Refund History', phpPath: 'compta/resultat/vendorrefund_history.php', real: 'vendor-refund-history' },
+      // live only (14 Dec 2026), no key-authenticated JSON API (BUG-230): shown as not available
+      { slug: 'vendor-aging', label: 'Vendor Aging', phpPath: 'custom/reports/aging.php?side=purchases' },
       // rapport.php (Reporting / Payments reports): the Purchases page of that name, on fourn/facture/fapi/payments_report.php
       { slug: 'purchase-payment', label: 'Purchase Payment', phpPath: 'fourn/facture/rapport.php?leftmenu=suppliers_bills_payment_report', appRoute: ROUTES.vendorPaymentsReport },
+      // live only (14 Dec 2026), no key-authenticated JSON API (BUG-230): shown as not available
+      { slug: 'purchase-expenses', label: 'Purchase Expenses', phpPath: 'fourn/facture/expensepurchasereport.php' },
+      // live only (14 Dec 2026), no key-authenticated JSON API (BUG-230): shown as not available
+      { slug: 'zra-automatic-purchases', label: 'ZRA Automatic Purchases', phpPath: 'fourn/facture/zrapurchasereport.php' },
+      // live only (14 Dec 2026), no key-authenticated JSON API (BUG-230): shown as not available
+      { slug: 'asycuda-purchases', label: 'ASYCUDA Purchases', phpPath: 'fourn/facture/asycudareport.php' },
+      { slug: 'vendor-balances', label: 'Vendor Balances', phpPath: 'compta/resultat/vendor_balance.php', real: 'vendor-balance', hidden: true },
+      // vendor_aging.php (#388), the payables mirror of the customer aging (names crossed the same way); no vendor invoices on newecuenta, rows not seen
+      { slug: 'payables-aging-summary', label: 'Aging Summary', phpPath: 'compta/resultat/vendoraging_summary.php', real: 'vendor-aging-invoices', hidden: true },
+      { slug: 'payables-aging-details', label: 'Aging Details', phpPath: 'compta/resultat/vendoraging_details.php', real: 'vendor-aging-vendors', hidden: true },
+      { slug: 'vendor-credits-details', label: 'Vendor Credits Details', phpPath: 'compta/resultat/vendor_creditnote.php', real: 'vendor-credit-notes', hidden: true },
+      { slug: 'payables-credit-note-aging-report', label: 'Credit Note Aging Report', phpPath: 'compta/resultat/vendorcreditagereport.php', real: 'vendor-credit-note-aging', hidden: true },
+      { slug: 'payables-refund-history', label: 'Refund History', phpPath: 'compta/resultat/vendorrefund_history.php', real: 'vendor-refund-history', hidden: true },
     ],
   },
   {
     key: 'product-service',
-    label: 'Product/service',
+    label: 'Product/Service',
     description: 'Product and service performance reports',
     icon: Package,
     colorClass: 'bg-purple-50 text-purple-500 dark:bg-purple-500/10 dark:text-purple-400',
     reports: [
-      { slug: 'product-list', label: 'Product List', phpPath: 'product/listreport.php?type=0', real: 'classic:product-list' },
+      { slug: 'product-list', label: 'Product List', phpPath: 'product/listreport.php?type=0', real: 'classic:product-list', hidden: true },
       { slug: 'profit-per-product', label: 'Profit Per Product', phpPath: 'compta/resultat/profitper_product.php', real: 'profit-per-product' },
       { slug: 'best-selling-products', label: 'Best Selling Products', phpPath: 'compta/resultat/best_product.php', real: 'classic:best-products' },
       { slug: 'products-services-by-popularity', label: 'Products/Services by popularity', phpPath: 'custom/rawproduct/popularityreport.php', real: 'classic:popularity' },
-      { slug: 'service-list', label: 'Service list', phpPath: 'product/listreportservices.php?type=1', real: 'classic:service-list' },
+      { slug: 'service-list', label: 'Service list', phpPath: 'product/listreportservices.php?type=1', real: 'classic:service-list', hidden: true },
       { slug: 'profit-per-service', label: 'Profit per Service', phpPath: 'compta/resultat/profitper_service.php', real: 'profit-per-service' },
       { slug: 'best-selling-services', label: 'Best selling services', phpPath: 'compta/resultat/best_service.php', real: 'classic:best-services' },
     ],
@@ -176,8 +197,10 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
     colorClass: 'bg-blue-50 text-blue-500 dark:bg-blue-500/10 dark:text-blue-400',
     reports: [
       { slug: 'payments-received', label: 'Payments Received', phpPath: 'compta/paiement/list.php', appRoute: ROUTES.paymentsList },
+      // live only (14 Dec 2026), no key-authenticated JSON API (BUG-230): shown as not available
+      { slug: 'sales-payments-report', label: 'Sales Payments Report', phpPath: 'compta/facture/paymentreport.php' },
       { slug: 'credit-note-list', label: 'Credit Note List', phpPath: 'compta/resultat/creditnote_details.php', real: 'credit-note-list' },
-      { slug: 'received-refund-history', label: 'Refund History', phpPath: 'compta/resultat/refundhistory.php', real: 'refund-history' },
+      { slug: 'received-refund-history', label: 'Refund History', phpPath: 'compta/resultat/refundhistory.php', real: 'refund-history', hidden: true },
     ],
   },
   {
@@ -199,7 +222,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
   },
   {
     key: 'turnover-sale-purchase-invoices',
-    label: 'Turnover -Sale/Purchase Invoices',
+    label: 'Turnover - Sale/Purchase Invoices',
     description: 'Turnover and sales/purchase reports',
     icon: TrendingUp,
     colorClass: 'bg-amber-50 text-amber-500 dark:bg-amber-500/10 dark:text-amber-400',
@@ -208,7 +231,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
       { slug: 'till-sales-report', label: 'Till Sales Report', phpPath: 'takeposnew/till_sales_report.php', real: 'till-sales' },
       { slug: 'till-sessions-report', label: 'Till Sessions Report', phpPath: 'takeposnew/till_sessions_report.php', real: 'till-sessions' },
       // compta/stats/fapi/turnover.php, the General Ledger "Turnover invoiced" page; the entry names the basis the classic link carries (modecompta)
-      { slug: 'turnover-invoices', label: 'Turnover Invoices', phpPath: 'compta/stats/index.php?modecompta=CREANCES-DETTES', appRoute: `${ROUTES.ledgerReportTurnover}?basis=CREANCES-DETTES` },
+      { slug: 'turnover-invoices', label: 'Sales Turnover', phpPath: 'custom/reports/sales_turnover.php?view=month&modecompta=CREANCES-DETTES', appRoute: `${ROUTES.ledgerReportTurnover}?basis=CREANCES-DETTES` },
       { slug: 'invoiced-by-third-parties', label: 'Invoiced By Third Parties', phpPath: 'compta/stats/turnovertprepo.php?modecompta=CREANCES-DETTES', real: 'classic:turnover-third-parties' },
       { slug: 'invoiced-by-internal-user', label: 'Invoiced By Internal User', phpPath: 'compta/stats/cabyuser.php?modecompta=CREANCES-DETTES', real: 'classic:turnover-users' },
       { slug: 'by-product-and-service', label: 'By product and service', phpPath: 'compta/stats/cabyprodserv.php?modecompta=CREANCES-DETTES', real: 'classic:turnover-products' },
@@ -231,7 +254,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
       { slug: 'vertical-balance-sheet', label: 'Vertical Balance Sheet', phpPath: 'compta/resultat/balancesheet_vertical.php', real: 'classic:balance-vertical' },
       { slug: 'trial-balance', label: 'Trial Balance', phpPath: 'compta/resultat/trial_balance_v2.php', real: 'trial-balance' },
       { slug: 'income-statement', label: 'Income Statement', phpPath: 'compta/resultat/statementreport.php', real: 'classic:income-statement' },
-      { slug: 'trading-account', label: 'Trading Account', phpPath: 'compta/resultat/trading_profitloss.php', real: 'classic:trading-account' },
+      { slug: 'trading-account', label: 'Trading Account', phpPath: 'compta/resultat/trading_profitloss.php', real: 'classic:trading-account', hidden: true },
       { slug: 'income-expenditure-statement', label: 'Income & expenditure statement', phpPath: 'compta/resultat/incomeexpense.php', real: 'classic:income-expenditure' },
     ],
   },
@@ -252,7 +275,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
     colorClass: 'bg-purple-50 text-purple-500 dark:bg-purple-500/10 dark:text-purple-400',
     reports: [
       { slug: 'stock-movement', label: 'Stock Movement', phpPath: 'product/inventorysummary.php', real: 'classic:stock-movement' },
-      { slug: 'warehouse-summary', label: 'Warehouse Summary', phpPath: 'product/stock/warehousesummaryreport.php', real: 'classic:warehouse-summary' },
+      { slug: 'warehouse-summary', label: 'Warehouse Summary', phpPath: 'product/stock/warehousesummaryreport.php', real: 'classic:warehouse-summary', hidden: true },
       { slug: 'stock-at-date', label: 'Stock at date', phpPath: 'product/stock/stockatdate.php', real: 'classic:stock-at-date' },
       { slug: 'stocks-by-lot-serial', label: 'Stocks by lot/serial', phpPath: 'custom/reports/batchwisestock.php', real: 'classic:batchwise-stock' },
       { slug: 'non-movement-stock', label: 'Non Movement Stock', phpPath: 'product/productnonmovement.php', real: 'classic:non-movement-stock' },
@@ -281,6 +304,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
   },
   {
     key: 'bank-and-asset-management',
+    hidden: true,
     label: 'Bank And Asset Management',
     description: 'Bank transaction and loan reports',
     icon: Landmark,
@@ -289,8 +313,7 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
       // compta/bank/fapi/entries.php (bankReports.data.ts) and loan/fapi/list.php (loansReport.data.ts)
       { slug: 'account-transactions', label: 'Account Transactions', phpPath: 'compta/resultat/bankentries_list.php', real: 'bank-entries' },
       { slug: 'bank-summary', label: 'Bank Summary', phpPath: 'compta/bank/bankentries_list_rep.php', real: 'bank-summary' },
-      // The classic page lists the withdrawal receipts (Ref | Date | Amount | Status); no endpoint lists the orders (summary.php only has latest_orders) - master report
-      // compta/prelevement/bons.php (the list of direct debit orders) is the same data as the Direct Debit Orders page, which reads compta/prelevement/fapi/orders.php
+      // compta/prelevement/bons.php is the list of withdrawal receipts, which the Direct Debit Orders page reads from compta/prelevement/fapi/bons.php
       { slug: 'direct-debit-order-report', label: 'Direct debit order report', phpPath: 'compta/prelevement/bons.php', appRoute: ROUTES.bankingDirectDebitOrders },
       { slug: 'loans-reports', label: 'Loans Reports', phpPath: 'loan/listreport.php', real: 'loans-report' },
     ],
@@ -303,11 +326,11 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
     colorClass: 'bg-amber-50 text-amber-500 dark:bg-amber-500/10 dark:text-amber-400',
     reports: [
       // the "Vat accounts" dictionary: accountancy/fapi/vat_accounts.php, printed with the columns of the classic report page (jsonReports.data.ts)
-      { slug: 'tax-accounts', label: 'Tax Accounts', phpPath: 'admin/dictreport.php?id=10&from=accountancy', real: 'classic:tax-accounts' },
+      { slug: 'tax-accounts', label: 'Tax Accounts', phpPath: 'admin/dictreport.php?id=10&from=accountancy', real: 'classic:tax-accounts', hidden: true },
       // The tax reports are the Ledger > Special Expenses pages (compta/tva/fapi and compta/sociales/fapi): the entry opens that page
-      { slug: 'special-payments-area', label: 'Area for all special payments', phpPath: 'compta/charges/specialreport.php', appRoute: ROUTES.ledgerSpecialPaymentsArea },
-      { slug: 'social-fiscal-taxes-list', label: 'List - Social/fiscal taxes', phpPath: 'compta/sociales/list.php', appRoute: ROUTES.ledgerSocialFiscalTaxesList },
-      { slug: 'social-fiscal-taxes-payments', label: 'Payments-Social/fiscal taxes', phpPath: 'compta/sociales/payments.php?mode=sconly', appRoute: ROUTES.ledgerSocialFiscalTaxPayments },
+      { slug: 'special-payments-area', label: 'Area for all special payments', phpPath: 'compta/charges/specialreport.php', appRoute: ROUTES.ledgerSpecialPaymentsArea, hidden: true },
+      { slug: 'social-fiscal-taxes-list', label: 'List - Social/fiscal taxes', phpPath: 'compta/sociales/list.php', appRoute: ROUTES.ledgerSocialFiscalTaxesList, hidden: true },
+      { slug: 'social-fiscal-taxes-payments', label: 'Payments-Social/fiscal taxes', phpPath: 'compta/sociales/payments.php?mode=sconly', appRoute: ROUTES.ledgerSocialFiscalTaxPayments, hidden: true },
       { slug: 'sales-tax', label: 'Sales tax', phpPath: 'compta/tva/listreport.php', appRoute: ROUTES.ledgerSalesTaxList },
       { slug: 'tax-report-by-month', label: 'Tax Report By Month', phpPath: 'compta/tva/index.php', appRoute: ROUTES.ledgerVatReportByMonth },
       { slug: 'report-by-customer-sales-tax', label: 'Report by customer-Sales tax', phpPath: 'compta/tva/clients.php', appRoute: ROUTES.ledgerVatReportByCustomer },
@@ -316,20 +339,26 @@ export const REPORT_CATEGORIES: ReportCategory[] = [
   },
   {
     key: 'activity-log',
-    label: 'User Log Report',
+    label: 'Activity Log',
     description: 'User activity log',
     icon: FileClock,
     colorClass: 'bg-red-50 text-red-500 dark:bg-red-500/10 dark:text-red-400',
     // activity_log.php (#391, admin only) replaces log_report.php; transaction_report.php is a byte-identical copy of it (10 Nov 2026 API doc)
     reports: [
       { slug: 'activity-log', label: 'Activity Log', phpPath: 'custom/reports/log_report.php', real: 'activity-log' },
-      { slug: 'online-transaction-log', label: 'Online Transaction Log', phpPath: 'custom/reports/transaction_report.php', real: 'activity-log' },
+      { slug: 'online-transaction-log', label: 'Online Transaction Log', phpPath: 'custom/reports/transaction_report.php', real: 'activity-log', hidden: true },
     ],
   },
 ]
 
+// The live Reports Center (custom/reports/reportsindex.php on newecuenta, read 14 Dec 2026): its 13 groups in its order, without the hidden entries.
+const LIVE_ORDER = ['receivables', 'payables', 'turnover-sale-purchase-invoices', 'payments-received', 'expenses', 'product-service', 'inventory', 'recurring-invoices', 'accountant', 'business-overview', 'taxes', 'multicompany-reports', 'activity-log']
+export const REPORT_CATEGORIES: ReportCategory[] = LIVE_ORDER.map((key) => ALL_REPORT_CATEGORIES.find((c) => c.key === key)!)
+  .filter((c) => !c.hidden)
+  .map((c) => ({ ...c, reports: c.reports.filter((r) => !r.hidden) }))
+
 export function findReport(categoryKey: string, reportSlug: string): { category: ReportCategory; report: ReportEntry } | undefined {
-  const category = REPORT_CATEGORIES.find((c) => c.key === categoryKey)
+  const category = ALL_REPORT_CATEGORIES.find((c) => c.key === categoryKey)
   const report = category?.reports.find((r) => r.slug === reportSlug)
   return category && report ? { category, report } : undefined
 }

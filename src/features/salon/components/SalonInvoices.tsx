@@ -236,7 +236,7 @@ export function SalonInvoices() {
                       </td>
                       <td className={TDR}>
                         <b>{money(r.total)}</b>
-                        <div className="text-[11px] text-text-muted">VAT {money(r.vat)}</div>
+                        <div className="text-sm text-text-muted">VAT {money(r.vat)}</div>
                       </td>
                       <td className={`${TDR} ${r.balance > 0.001 && r.status !== 'abandoned' ? 'font-bold text-danger-fg' : ''}`}>{money(r.balance)}</td>
                       <td className={TD}>

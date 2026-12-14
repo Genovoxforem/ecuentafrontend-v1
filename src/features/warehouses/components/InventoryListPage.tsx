@@ -1,181 +1,192 @@
 import { useMemo, useState } from 'react'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Link } from 'react-router-dom'
-import { Plus, Search } from 'lucide-react'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
+import { RefreshCw, Search } from 'lucide-react'
+import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
+import { DateRangeFilter, NO_DATE_RANGE, rangeBounds, type DateRangeValue } from '../../../shared/components/table/DateRangeFilter'
 import { ROUTES } from '../../../routes'
-import { useInventoryList, type InventoryListRow } from '../warehouseExtras.queries'
-import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
+import { shortDay, useInventories, useInventoryWarehouses, type InventoryRow } from '../inventoryList.data'
 
-type SortKey = 'ref' | 'label' | 'warehouse' | 'product' | 'valueDate' | 'status'
-
-const COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Ref.', key: 'ref' },
-  { label: 'Label', key: 'label' },
-  { label: 'Warehouse', key: 'warehouse' },
-  { label: 'Product', key: 'product' },
-  { label: 'Value Date', key: 'valueDate' },
-  { label: 'Status', key: 'status' },
+const CONTROL = 'rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
+const PER_PAGE = [10, 25, 50, 100]
+// The live list's status choices (the filter is drawn before the answer arrives, so they are fixed here as the page has them).
+const STATUS_OPTIONS = [
+  { value: '0', label: 'Draft' },
+  { value: '1', label: 'Validated (started)' },
+  { value: '2', label: 'Closed (recorded)' },
+  { value: '9', label: 'Cancelled' },
 ]
-const COLUMN_LABELS = COLUMNS.map((c) => c.label)
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
-
-function matchesSearch(inv: InventoryListRow, query: string) {
-  const q = query.trim().toLowerCase()
-  if (!q) return true
-  return [inv.ref, inv.label, inv.warehouseLabel, inv.productLabel, inv.valueDate, inv.statusLabel].some((field) => field.toLowerCase().includes(q))
+const STATUS_TONE: Record<number, string> = {
+  0: 'bg-gray-500/15 text-text-muted',
+  1: 'bg-amber-500/15 text-amber-600',
+  2: 'bg-emerald-500/15 text-emerald-600',
+  9: 'bg-red-500/15 text-red-600',
 }
 
-function sortValue(inv: InventoryListRow, key: SortKey): string | number {
-  switch (key) {
-    case 'ref':
-      return inv.ref
-    case 'label':
-      return inv.label
-    case 'warehouse':
-      return inv.warehouseLabel
-    case 'product':
-      return inv.productLabel
-    case 'valueDate':
-      return inv.valueDate
-    case 'status':
-      return inv.statusLabel
-  }
+interface Draft {
+  search: string
+  status: string
+  warehouse: string
+  range: DateRangeValue
 }
+const EMPTY: Draft = { search: '', status: '', warehouse: '', range: NO_DATE_RANGE }
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-// Inventories now come from the real product/inventory/list.php page (see
-// warehouseExtras.queries.ts) instead of a session-only local stub.
+// The live Inventories list (product/inventory/list.php): the status counts line, the filters Search / Status /
+// Warehouse / Value date with Apply, Reset and Refresh, and the columns Ref, Label, Warehouse, Product, Value date,
+// Created, Lines, Status. Rows, counts and filtering come from product/inventory/fapi/list.php (inventoryList.data.ts).
 export function InventoryListPage() {
-  const { inventories, isLoading, isError, error, refetch } = useInventoryList()
+  const [query, setQuery] = useState<DataTableQuery>({ page: 1, per: 25, q: '', sort: 't.date_creation', dir: 'desc' })
+  const [draft, setDraft] = useState<Draft>(EMPTY)
+  const [applied, setApplied] = useState<Draft>(EMPTY)
+  const bounds = rangeBounds(applied.range)
+  const { data, isLoading, isFetching, error, refetch } = useInventories({
+    page: query.page,
+    limit: query.per,
+    sortfield: query.sort || 't.date_creation',
+    sortorder: query.dir === 'asc' ? 'ASC' : 'DESC',
+    search_all: applied.search.trim(),
+    status: applied.status,
+    warehouse: applied.warehouse,
+    date_inventory_start: bounds ? iso(bounds.from) : '',
+    date_inventory_end: bounds ? iso(bounds.to) : '',
+  })
+  const { data: warehouses = [] } = useInventoryWarehouses()
 
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
-  const [search, setSearch] = useState('')
+  const columns = useMemo<DataColumn<InventoryRow>[]>(
+    () => [
+      {
+        key: 'ref',
+        header: 'Ref',
+        sort: 't.ref',
+        cell: (r) => (
+          <Link to={ROUTES.inventoryDetail.replace(':id', String(r.id))} className="font-semibold text-brand hover:underline">
+            {r.ref}
+          </Link>
+        ),
+      },
+      { key: 'title', header: 'Label', sort: 't.title', cell: (r) => r.title },
+      {
+        key: 'warehouse',
+        header: 'Warehouse',
+        sort: 't.fk_warehouse',
+        cell: (r) =>
+          r.warehouse ? (
+            <Link to={ROUTES.warehouseDetail.replace(':id', String(r.warehouse.id))} className="text-brand hover:underline">
+              {r.warehouse.ref}
+              {r.warehouse.label ? ` · ${r.warehouse.label}` : ''}
+            </Link>
+          ) : null,
+      },
+      {
+        key: 'product',
+        header: 'Product',
+        sort: 't.fk_product',
+        cell: (r) =>
+          r.product ? (
+            <>
+              <Link to={ROUTES.productDetail.replace(':id', String(r.product.id))} className="text-brand hover:underline">
+                {r.product.ref}
+              </Link>
+              {r.product.label ? ` - ${r.product.label}` : ''}
+            </>
+          ) : null,
+      },
+      { key: 'dateInventory', header: 'Value date', sort: 't.date_inventory', cell: (r) => shortDay(r.dateInventory) },
+      { key: 'dateCreation', header: 'Created', sort: 't.date_creation', cell: (r) => shortDay(r.dateCreation) },
+      { key: 'lineCount', header: 'Lines', num: true, cell: (r) => r.lineCount.toLocaleString('en-US') },
+      {
+        key: 'status',
+        header: 'Status',
+        sort: 't.status',
+        fit: true,
+        cell: (r) => <span className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_TONE[r.status] ?? STATUS_TONE[0]}`}>{r.statusLabel}</span>,
+      },
+    ],
+    [],
+  )
 
-  const filteredInventories = useMemo(() => inventories.filter((inv) => matchesSearch(inv, search)), [inventories, search])
-  const { sorted: sortedInventories, sort, toggleSort } = useSortableRows<InventoryListRow, SortKey>(filteredInventories, sortValue)
-  const pageInventories = sortedInventories.slice((page - 1) * perPage, page * perPage)
-
-  function handleSearchChange(value: string) {
-    setSearch(value)
-    setPage(1)
+  const apply = (next: Draft) => {
+    setApplied(next)
+    setQuery((q) => ({ ...q, page: 1 }))
   }
-
-  function handlePerPageChange(value: number) {
-    setPerPage(value)
-    setPage(1)
-  }
-
-  function getExportData() {
-    const rows = sortedInventories.map((inv) => [
-      inv.ref,
-      inv.label || '—',
-      inv.warehouseLabel || '—',
-      inv.productLabel || '—',
-      inv.valueDate || '—',
-      inv.statusLabel,
-    ])
-    return { headers: COLUMN_LABELS, rows }
-  }
+  const s = data?.byStatus
 
   return (
-    // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx / StickyFormShell.tsx.
-    <div className="-m-6 flex-1 flex flex-col min-h-0">
-      <InBanner>
-        <Link to={ROUTES.inventoryCreate} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-          <Plus size={14} /> New
-        </Link>
-      </InBanner>
-
-      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
-        {isLoading ? (
-          <LegacyLoadingCard label="Loading inventories…" />
-        ) : isError ? (
-          <LegacyErrorCard title="Couldn't load inventories" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
-        ) : (
-          <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-            <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
-              <select
-                value={perPage}
-                onChange={(e) => handlePerPageChange(Number(e.target.value))}
-                className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
-              >
-                {PAGE_SIZE_OPTIONS.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-              <div className="relative w-48">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  placeholder="Search"
-                  className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
-                />
-              </div>
-              <TableExportButtons title="List Of Inventories" getExportData={getExportData} />
-            </div>
-            <div className="flex-1 min-h-0 overflow-auto">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 z-10">
-                  <TheadRow>
-                    {COLUMNS.map((col) => (
-                      <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort}>
-                        {col.label}
-                      </Th>
-                    ))}
-                  </TheadRow>
-                </thead>
-                <tbody>
-                  {inventories.length === 0 ? (
-                    <tr>
-                      <td colSpan={COLUMN_LABELS.length} className="px-4 py-4 text-text-faint italic">
-                        No Data Available In Table
-                      </td>
-                    </tr>
-                  ) : filteredInventories.length === 0 ? (
-                    <tr>
-                      <td colSpan={COLUMN_LABELS.length} className="px-4 py-4 text-text-faint italic">
-                        No inventories match "{search}".
-                      </td>
-                    </tr>
-                  ) : (
-                    pageInventories.map((inv) => (
-                      <tr key={inv.id} className="border-b border-border last:border-0">
-                        <td className="px-4 py-3">
-                          <Link to={ROUTES.inventoryDetail.replace(':id', String(inv.id))} className="text-brand hover:underline">
-                            {inv.ref}
-                          </Link>
-                        </td>
-                        <td className="px-4 py-3 text-text!">{inv.label || '—'}</td>
-                        <td className="px-4 py-3 text-text-muted">
-                          {inv.warehouseId ? (
-                            <Link to={ROUTES.warehouseDetail.replace(':id', String(inv.warehouseId))} className="text-brand hover:underline">
-                              {inv.warehouseLabel || '—'}
-                            </Link>
-                          ) : (
-                            inv.warehouseLabel || '—'
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-text-muted">{inv.productLabel || '—'}</td>
-                        <td className="px-4 py-3 text-text-muted">{inv.valueDate || '—'}</td>
-                        <td className="px-4 py-3 text-text-muted">{inv.statusLabel}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )}
-      </div>
-      <ListPagination page={page} perPage={perPage} total={filteredInventories.length} onPageChange={setPage} edgeToEdge />
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <p className="text-xs text-text-muted">Stock counts, adjustments and validation.</p>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault()
+          apply(draft)
+        }}
+      >
+        <label className="flex w-64 flex-col gap-1 text-xs text-text-muted">
+          Search
+          <input value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} placeholder="Reference, label…" className={CONTROL} />
+        </label>
+        <label className="flex w-48 flex-col gap-1 text-xs text-text-muted">
+          Status
+          <select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })} className={CONTROL}>
+            <option value="">All</option>
+            {STATUS_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex w-56 flex-col gap-1 text-xs text-text-muted">
+          Warehouse
+          <select value={draft.warehouse} onChange={(e) => setDraft({ ...draft, warehouse: e.target.value })} className={CONTROL}>
+            <option value="">All</option>
+            {warehouses.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.ref}
+                {w.label ? ` · ${w.label}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex flex-col gap-1 text-xs text-text-muted">
+          Value date
+          <DateRangeFilter value={draft.range} onChange={(range) => setDraft({ ...draft, range })} placeholder="Any date" hint="Filter on the inventory value date" />
+        </div>
+        <div className="flex gap-2">
+          <button type="submit" className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
+            <Search size={14} /> Apply
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(EMPTY)
+              apply(EMPTY)
+            }}
+            className="rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-hover"
+          >
+            Reset
+          </button>
+          <button type="button" aria-label="Refresh" title="Refresh" onClick={() => void refetch()} className="rounded-md border border-border px-2.5 py-1.5 text-text hover:bg-surface-hover">
+            <RefreshCw size={14} />
+          </button>
+        </div>
+      </form>
+      <DataTable
+        mode="server"
+        columns={columns}
+        rows={isLoading ? undefined : data?.rows}
+        loading={isLoading}
+        fetching={isFetching}
+        error={error}
+        onRetry={() => void refetch()}
+        query={query}
+        onQueryChange={setQuery}
+        pageInfo={data ? { page: data.page, pages: data.pages, filtered: data.total } : undefined}
+        perPageOptions={PER_PAGE}
+        leading={s ? <span className="text-sm text-text-muted">{`Draft ${s.draft} · In progress ${s.validated} · Recorded ${s.recorded} · Cancelled ${s.cancelled}`}</span> : undefined}
+        emptyTitle="No inventories found."
+      />
     </div>
   )
 }

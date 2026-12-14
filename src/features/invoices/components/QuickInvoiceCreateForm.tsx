@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { StickyFormShell, WizardStep } from '../../../shared/components/layout/StickyFormShell'
+import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Field, inputClasses } from '../../../shared/components/forms/FormField'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
@@ -102,7 +102,7 @@ function LineUom({ line, onPick }: { line: InvoiceLineState; onPick: (patch: Par
           </option>
         ))}
       </select>
-      <p className="mt-0.5 text-[11px] text-text-faint">{current ? `1 ${current.packing_label || current.uom_label} = ${current.factor} ${baseLabel}` : `1 ${baseLabel} = 1 Base`}</p>
+      <p className="mt-0.5 text-sm text-text-faint">{current ? `1 ${current.packing_label || current.uom_label} = ${current.factor} ${baseLabel}` : `1 ${baseLabel} = 1 Base`}</p>
     </div>
   )
 }
@@ -214,13 +214,14 @@ export function QuickInvoiceCreateForm() {
   // Shipping charges are an amount INCLUDING tax (the create call takes shipping_amount_ttc); the rate only splits it into excl. tax and VAT.
   const [shippingVat, setShippingVat] = useState('16')
   const [paymentAmount, setPaymentAmount] = useState(0)
+  const [discountValue, setDiscountValue] = useState(0)
+  const [discountType, setDiscountType] = useState<'percent' | 'amount'>('percent')
   const [useAdvance, setUseAdvance] = useState(false)
   const [notePublic, setNotePublic] = useState('')
   const [notePrivate, setNotePrivate] = useState('')
   const [formError, setFormError] = useState('')
   const [actionNotice, setActionNotice] = useState('')
   const [showShipment, setShowShipment] = useState(false)
-  const [showNotes, setShowNotes] = useState(false)
 
   // LPO-specific fields
   const [refNo, setRefNo] = useState('')
@@ -330,10 +331,14 @@ export function QuickInvoiceCreateForm() {
     totalVat += shipVat
     const totalHt = subTotalHt + (shippingCharges - shipVat)
     const totalTtc = totalHt + totalVat
-    const balance = totalTtc - paymentAmount
+    // The invoice-level discount as the live page works it out (quick_invoice_manager_v2.js): an amount is taken off the total with
+    // tax, and every total is scaled by the same share.
+    const percent = discountValue > 0 && totalTtc > 0 ? Math.min(100, discountType === 'amount' ? (discountValue / totalTtc) * 100 : discountValue) : 0
+    const factor = (100 - percent) / 100
+    const balance = totalTtc * factor - paymentAmount
 
-    return { subTotalHt, totalVat, totalHt, totalTtc, totalQty, balance, itemCount, discountTotal }
-  }, [lines, shippingCharges, shippingVat, paymentAmount])
+    return { subTotalHt: subTotalHt * factor, totalVat: totalVat * factor, totalHt: totalHt * factor, totalTtc: totalTtc * factor, totalQty, balance, itemCount, discountTotal }
+  }, [lines, shippingCharges, shippingVat, paymentAmount, discountValue, discountType])
 
   // ── Validation ────────────────────────────────────────────────────────
   function validate(): string | null {
@@ -367,6 +372,8 @@ export function QuickInvoiceCreateForm() {
       currencyRate,
       shippingCharges,
       shippingVatRate: Number(shippingVat),
+      globalDiscountValue: discountValue,
+      globalDiscountType: discountType,
       paymentAmount,
       useAdvance,
       refNo: invoiceType === '6' ? refNo : undefined,
@@ -425,6 +432,8 @@ export function QuickInvoiceCreateForm() {
     setShippingCharges(0)
     setShippingVat('16')
     setPaymentAmount(0)
+    setDiscountValue(0)
+    setDiscountType('percent')
     setUseAdvance(false)
     setNotePublic('')
     setNotePrivate('')
@@ -496,11 +505,6 @@ export function QuickInvoiceCreateForm() {
   return (
     <StickyFormShell
       scrollsInternally={false}
-      wizard={[
-        { title: 'Customer & Details', subtitle: 'Customer, date, type & currency' },
-        { title: 'Item Table', subtitle: 'Add products or services' },
-        { title: 'Payment & Summary', subtitle: 'Warehouse, payment & totals' },
-      ]}
       header={
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
@@ -571,8 +575,10 @@ export function QuickInvoiceCreateForm() {
         </div>
       }
     >
-      {/* ── Step 1: Customer + Invoice Header ──────────────────────────── */}
-      <WizardStep n={0}>
+      {/* The live page (compta/facture/invoice.php?action=create, newecuenta 10 Dec 2026) is one page: Customer & Invoice Details, Item
+          Table and Additional Information on the left; Invoice Summary, Totals and Notes on the right. */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 flex-1 shrink-0">
+        <div className="flex flex-col gap-4 min-w-0">
         <Card className="!h-auto shrink-0">
           <h3 className="flex items-center gap-2 font-semibold text-text! mb-4">
             <Building2 size={16} className="text-brand" /> Customer & Invoice Details
@@ -646,10 +652,7 @@ export function QuickInvoiceCreateForm() {
             </div>
           )}
         </Card>
-      </WizardStep>
 
-      {/* ── Step 2: Item Table ─────────────────────────────────────────── */}
-      <WizardStep n={1}>
         <Card className="!h-auto shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h3 className="flex items-center gap-2 font-semibold text-text!">
@@ -770,30 +773,7 @@ export function QuickInvoiceCreateForm() {
           </div>
         </Card>
 
-        {/* Totals of the lines above, in a card of their own. */}
-        <Card className="!h-auto shrink-0">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {[
-              ['Sub Total', formatMoney(totals.subTotalHt + totals.discountTotal), ''],
-              ['Discount', `- ${formatMoney(totals.discountTotal)}`, totals.discountTotal > 0 ? 'text-danger' : ''],
-              ['Total (excl. tax)', formatMoney(totals.totalHt), ''],
-              ['VAT', formatMoney(totals.totalVat), ''],
-              ['Total (incl. tax)', formatMoney(totals.totalTtc), 'text-brand'],
-              ['Quantity / Items', `${totals.totalQty.toFixed(2)} / ${totals.itemCount}`, ''],
-            ].map(([label, value, tone]) => (
-              <div key={label} className="rounded-lg bg-surface-alt px-3 py-2.5">
-                <p className="text-xs text-text-faint">{label}</p>
-                <p className={`mt-0.5 text-base font-bold tabular-nums text-text! ${tone}`}>{value}</p>
-              </div>
-            ))}
-          </div>
-        </Card>
-      </WizardStep>
-
-      {/* ── Step 3: Payment details + Totals ───────────────────────────── */}
-      <WizardStep n={2}>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <Card className="!h-auto shrink-0 lg:col-span-2">
+          <Card className="!h-auto flex-1 shrink-0">
             <h3 className="flex items-center gap-2 font-semibold text-text! mb-4">
               <Banknote size={16} className="text-brand" /> Additional Information
             </h3>
@@ -860,21 +840,10 @@ export function QuickInvoiceCreateForm() {
               </div>
             )}
 
-            <button type="button" onClick={() => setShowNotes((s) => !s)} className="mt-4 flex items-center gap-1.5 text-sm font-medium text-brand hover:underline">
-              {showNotes ? <ChevronDown size={14} /> : <ChevronRight size={14} />} <FileText size={14} /> Notes
-            </button>
-            {showNotes && (
-              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-3">
-                <Field label="Public Note">
-                  <textarea rows={3} value={notePublic} onChange={(e) => setNotePublic(e.target.value)} className={inputClasses} />
-                </Field>
-                <Field label="Private Note">
-                  <textarea rows={3} value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} className={inputClasses} />
-                </Field>
-              </div>
-            )}
           </Card>
+        </div>
 
+        <div className="flex flex-col gap-4">
           <Card className="!h-auto shrink-0">
             <h3 className="flex items-center gap-2 font-semibold text-text! mb-4">
               <Calculator size={16} className="text-brand" /> Invoice Summary
@@ -883,6 +852,16 @@ export function QuickInvoiceCreateForm() {
               <div className="flex items-center justify-between">
                 <span className="text-text-muted">Sub Total</span>
                 <span className="font-medium text-text tabular-nums">{formatMoney(totals.subTotalHt)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-text-muted">Discount</span>
+                <div className="flex items-center gap-1.5">
+                  <NumberInput value={discountValue} onChange={setDiscountValue} max={discountType === 'percent' ? 100 : undefined} className={`${inputClasses} !w-24 text-right`} />
+                  <select value={discountType} onChange={(e) => setDiscountType(e.target.value as 'percent' | 'amount')} className={`${inputClasses} !w-24`} aria-label="Discount type">
+                    <option value="percent">%</option>
+                    <option value="amount">{currency || 'ZMW'}</option>
+                  </select>
+                </div>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-text-muted">Shipping Charges (incl. tax)</span>
@@ -925,20 +904,33 @@ export function QuickInvoiceCreateForm() {
                 <span className="text-danger">Balance Amount</span>
                 <span className="font-medium text-danger tabular-nums">{formatMoney(totals.balance)}</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 pt-2 text-center">
-                <div className="rounded-lg bg-surface-alt py-2">
-                  <p className="text-xs text-text-faint">Total Quantity</p>
-                  <p className="text-lg font-bold text-text tabular-nums">{totals.totalQty.toFixed(0)}</p>
-                </div>
-                <div className="rounded-lg bg-surface-alt py-2">
-                  <p className="text-xs text-text-faint">Items</p>
-                  <p className="text-lg font-bold text-text tabular-nums">{totals.itemCount}</p>
-                </div>
+            </div>
+          </Card>
+
+          <Card className="!h-auto shrink-0">
+            <h3 className="flex items-center gap-2 font-semibold text-text! mb-4">
+              <Calculator size={16} className="text-brand" /> Totals
+            </h3>
+            <div className="grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-lg bg-surface-alt py-2">
+                <p className="text-sm font-medium text-text">Total Quantity</p>
+                <p className="text-lg font-bold text-text tabular-nums">{totals.totalQty.toFixed(0)}</p>
+              </div>
+              <div className="rounded-lg bg-surface-alt py-2">
+                <p className="text-sm font-medium text-text">Items</p>
+                <p className="text-lg font-bold text-text tabular-nums">{totals.itemCount}</p>
               </div>
             </div>
           </Card>
+
+          <Card className="!h-auto flex-1 shrink-0">
+            <h3 className="flex items-center gap-2 font-semibold text-text! mb-4">
+              <FileText size={16} className="text-brand" /> Notes
+            </h3>
+            <textarea rows={2} value={notePublic} onChange={(e) => setNotePublic(e.target.value)} placeholder="Add any additional notes here..." aria-label="Note (public)" className={`${inputClasses} min-h-16 flex-1 resize-none`} />
+          </Card>
         </div>
-      </WizardStep>
+      </div>
 
       {formError && (
         <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">

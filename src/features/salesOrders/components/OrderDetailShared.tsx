@@ -32,7 +32,7 @@ function EventByAvatar({ name }: { name: string }) {
     .join('')
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span className="flex items-center justify-center w-5 h-5 rounded-full bg-teal-600 text-white text-[10px] font-semibold shrink-0">{initials}</span>
+      <span className="flex items-center justify-center w-5 h-5 rounded-full bg-teal-600 text-white text-xs font-semibold shrink-0">{initials}</span>
       {name}
     </span>
   )

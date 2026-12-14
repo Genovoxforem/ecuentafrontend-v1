@@ -14,10 +14,17 @@ export interface OrderRow {
   orderDate: string
   plannedDelivery: string
   amountExclTax: number
+  // total_ttc: what the classic list's "Total TTC" card adds up
+  amountInclTax: number
   author: string
+  // the login the classic list prints in its Author column, and the user it links to
+  authorLogin: string
+  authorId: number | null
   shippable: boolean
   billed: boolean
   status: string
+  // fk_statut of the order (0 draft, 1 validated, 2 shipment in process, 3 delivered, -1 canceled): what the status tabs filter on
+  statusCode: number | null
 }
 
 export interface SalesOrdersSummary {
@@ -40,7 +47,10 @@ interface FapiOrderRow {
   date_commande: string | null
   date_delivery: string | null
   total_ht: number
+  total_ttc?: number
+  fk_user_author?: number | null
   status_label: string
+  fk_statut?: number | null
   billed: number | null
   author_login: string
   author_firstname: string
@@ -79,6 +89,23 @@ export function useSalesOrderTotals() {
   return useQuery({ queryKey: ['salesOrders', 'summary', 'totals'], queryFn: ({ signal }) => fetchOrderListTotals(signal), staleTime: 1000 * 30, retry: false })
 }
 
+// The ids commande/fapi/list.php returns for one status code. The classic list's "Processed" (4) and "To bill" (-3) tabs are not a single order status,
+// so the server applies them: on newecuenta (10 Dec 2026) list.php?status=4 / -3 returned the same orders as the classic
+// salesoredr_ajax_list.php?search_status=4 / -3.
+export function useOrderIdsForStatus(status: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['salesOrders', 'ids', status],
+    enabled,
+    staleTime: 1000 * 30,
+    queryFn: async ({ signal }) => {
+      const page = (p: number) => fapi.get<{ success: boolean; data: { items: FapiOrderRow[]; pagination: { pages: number } } }>('/commande/fapi/list.php', { params: { status, limit: 500, page: p }, signal })
+      const first = await page(1)
+      const rest = await loadRemainingPages(first.data.data.pagination.pages, async (p) => (await page(p)).data.data.items ?? [])
+      return new Set((first.data.data.items ?? []).concat(...rest).map((o) => o.id))
+    },
+  })
+}
+
 export function useSalesOrdersSummary() {
   return useQuery({
     queryKey: ['salesOrders', 'summary'],
@@ -109,12 +136,16 @@ export function useSalesOrdersSummary() {
         orderDate: toDisplayDate(o.date_commande),
         plannedDelivery: toDisplayDate(o.date_delivery),
         amountExclTax: Number(o.total_ht) || 0,
+        amountInclTax: Number(o.total_ttc) || 0,
         author: (o.author_firstname || o.author_lastname) ? `${o.author_firstname} ${o.author_lastname}`.trim() : o.author_login,
+        authorLogin: o.author_login ?? '',
+        authorId: o.fk_user_author || null,
         // The legacy shippable calculation is gated on an undefined variable
         // on this deployment and never runs — fixed false, not fabricated.
         shippable: false,
         billed: o.billed === 1,
         status: o.status_label,
+        statusCode: o.fk_statut ?? null,
       }))
 
       const now = new Date()

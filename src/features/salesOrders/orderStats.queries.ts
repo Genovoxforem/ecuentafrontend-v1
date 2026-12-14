@@ -5,6 +5,10 @@ export interface MonthlyStats {
   year: number
   countByMonth: Record<string, number[]>
   amountByMonth: Record<string, number[]>
+  /** average_by_month, one series per year like the counts */
+  averageByMonth: Record<string, number[]>
+  /** years: one row per year with data, newest first (the classic page's year table) */
+  years: Array<{ year: number; count: number; total: number; average: number }>
   summary: { count: number; totalAmount: number; averageAmount: number }
 }
 
@@ -36,6 +40,8 @@ export function useOrderStats(year: number, filters: OrderStatsFilters = {}) {
       const { data } = await fapi.get<{ success: boolean; data: {
         count_by_month: Record<string, number[]>
         amount_by_month: Record<string, number[]>
+        average_by_month?: Record<string, number[]>
+        years?: Array<{ year: number; count: number; total: number; average: number }>
         summary: { count: number; total_amount: number; average_amount: number }
       }; message: string | null }>(`/commande/fapi/stats.php?${params.toString()}`)
       const d = data.data
@@ -43,6 +49,8 @@ export function useOrderStats(year: number, filters: OrderStatsFilters = {}) {
         year,
         countByMonth: d.count_by_month ?? {},
         amountByMonth: d.amount_by_month ?? {},
+        averageByMonth: d.average_by_month ?? {},
+        years: d.years ?? [],
         summary: {
           count: d.summary?.count ?? 0,
           totalAmount: d.summary?.total_amount ?? 0,

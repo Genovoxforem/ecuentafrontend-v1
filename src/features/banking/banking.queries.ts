@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { listBankAccounts } from '../../api/bank'
-import { fetchLegacyText, looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
+import { fapiPost } from '../../api/fapiEnvelope'
 import { loadTagRows } from '../customers/tagTree.data'
 import type { BankAccountListRow } from './bankAccountsList.types'
 import {
@@ -12,6 +12,9 @@ import {
   deleteBankDocument,
   loadAccountOptions,
   loadBankAccountsDetailed,
+  loadOpenAccountsRaw,
+  mapBankAccountRow,
+  sumUnreconciledAccounts,
   loadBankDocuments,
   loadBankAccountSummary,
   loadBankAccountCard,
@@ -42,7 +45,6 @@ import {
 } from './bankEntry.data'
 import type { BankBudget } from './bankBudget.types'
 import type { BankTransactionCategoryList } from './bankTransactionCateg.types'
-import { stripTags } from '../../utils/text'
 
 // bank-sidebar-list-ajax.php and loan-sidebar-list-ajax.php are the generic
 // *-sidebar-list-ajax.php template (Users Groups/Tags use it too): a
@@ -80,6 +82,8 @@ export function useBankAccountsDropdown() {
 // ── Bank Accounts (compta/bank/fapi/list.php) ───────────────────────────
 export interface BankAccountRow {
   id: number
+  // The account's short ref (classic Bank Details card prints this, e.g. Cash_Account).
+  ref: string
   label: string
   accountNumber: string
   currencyCode: string
@@ -89,6 +93,7 @@ export interface BankAccountRow {
 async function fetchBankAccountsFromApi(): Promise<BankAccountRow[]> {
   return (await listBankAccounts({ withBalance: true })).map((a) => ({
     id: a.id,
+    ref: a.ref ?? '',
     label: a.label,
     accountNumber: a.number || a.account_number || '',
     currencyCode: a.currency,
@@ -104,12 +109,14 @@ export function useBankAccountsList() {
   })
 }
 
-// The accounts for the Home dashboard (one request: list.php answers every account).
+// The open accounts in their raw form (list.php?detail=1): one read for the Home dashboard's balances and its unreconciled total, and for the bank list.
+const OPEN_ACCOUNTS = { queryKey: ['banking', 'accounts', 'detailed-raw', 'opened'] as const, queryFn: loadOpenAccountsRaw, staleTime: 1000 * 30 }
+
+// The accounts for the Home dashboard.
 export function useBankAccountsFirstPage() {
   return useQuery({
-    queryKey: ['banking', 'accounts', 'first-page'],
-    queryFn: fetchBankAccountsFromApi,
-    staleTime: 1000 * 30,
+    ...OPEN_ACCOUNTS,
+    select: (rows): BankAccountRow[] => rows.map((a) => ({ id: a.id, ref: a.ref ?? '', label: a.label, accountNumber: a.number || a.account_number || '', currencyCode: a.currency, balance: Number(a.balance ?? 0) })),
   })
 }
 
@@ -118,12 +125,15 @@ export function useBankAccountsFirstPage() {
 export type BankAccountStatusFilter = 'opened' | 'closed' | 'all'
 
 export function useBankAccountsDetailedList(status: BankAccountStatusFilter) {
-  return useQuery({
+  // compta/bank/fapi/list.php?detail=1 carries every column of the management table (see bankingFapi.ts); the open accounts are the shared raw read.
+  const open = useQuery({ ...OPEN_ACCOUNTS, select: (rows): BankAccountListRow[] => rows.map(mapBankAccountRow), enabled: status === 'opened' })
+  const other = useQuery({
     queryKey: ['banking', 'accounts', 'detailed', status],
-    // compta/bank/fapi/list.php?detail=1 carries every column of the management table (see bankingFapi.ts)
     queryFn: (): Promise<BankAccountListRow[]> => loadBankAccountsDetailed(status),
     staleTime: 1000 * 30,
+    enabled: status !== 'opened',
   })
+  return status === 'opened' ? open : other
 }
 
 // ── List Entries (bankentries_list_ajax.php) — real DataTables, actively
@@ -201,11 +211,7 @@ export function useBankEntriesList(accountId: number | undefined, page: number, 
 // list endpoint without `search_account` counts every account, so the Home
 // dashboard needs no per-account request.
 export function useUnreconciledEntriesTotal() {
-  return useQuery({
-    queryKey: ['banking', 'entries', 'unreconciled-total', 'fapi'],
-    queryFn: () => countUnreconciled(),
-    staleTime: 1000 * 30,
-  })
+  return useQuery({ ...OPEN_ACCOUNTS, select: (rows) => sumUnreconciledAccounts(rows) })
 }
 
 export function useReconcileCounts(accountIds: number[]) {
@@ -379,22 +385,7 @@ export function useCreateBankAccount() {
   })
 }
 
-function extractLegacyErrorMessage(html: string, fallback: string): string {
-  if (looksLikeLegacyLoginPageText(html)) return NOT_SIGNED_IN_MESSAGE
-  const patterns = [/<div class="error"[^>]*>([\s\S]*?)<\/div>/, /<div class="wpeo-notification[^"]*error[^"]*"[^>]*>([\s\S]*?)<\/div>/]
-  for (const re of patterns) {
-    const m = html.match(re)
-    if (m) {
-      const text = stripTags(m[1]).trim()
-      if (text) return text
-    }
-  }
-  return fallback
-}
-
-// ── Bank Entry Detail (compta/bank/line.php?rowid=N) — no JSON API either,
-// same category as card.php?action=create above: a genuine classic
-// form-POST page, not read-only. "Bank entry" (action=update) edits the
+// ── Bank Entry Detail (classic compta/bank/line.php?rowid=N): read from compta/bank/fapi/entry.php, saved through compta/bank/fapi/line.php. "Bank entry" (action=update) edits the
 // transaction's own fields; "Reconciliation" (action=setreconcile) is a
 // separate form further down the same page for the statement number /
 // reconciled flag — see bankEntry.data.ts. Both POST back to this
@@ -431,49 +422,36 @@ export function useUpdateBankEntry(rowid: number | undefined) {
   return useMutation({
     mutationFn: async (input: UpdateBankEntryInput): Promise<BankEntryDetail> => {
       if (rowid === undefined) throw new Error('Missing bank entry id.')
-      // the Save is the one write still on the classic page (the fapi update writes only amount and dates: AN-62): its form token is read from that page
-      const page = await fetchLegacyText(`/compta/bank/line.php?rowid=${rowid}`)
-      const token = /name=["']token["'][^>]*value=["']([^"']+)["']/i.exec(page)?.[1] ?? ''
-      if (!token) throw new Error(looksLikeLegacyLoginPageText(page) ? NOT_SIGNED_IN_MESSAGE : 'The backend page did not hand out a save token.')
-
-      const dateo = splitMdy(input.dateOps)
-      const datev = splitMdy(input.dateValue)
-      const body = new URLSearchParams({
-        token,
+      // POST compta/bank/fapi/line.php action=update (API #525, 4 Dec 2026), replacing the classic page's form and its token: the classic fields
+      // (payment type, cheque number, bank, transmitter, and unless the line is reconciled the label, amount and dates; the account moves only
+      // when the line is neither reconciled nor accounted; custcats replaces the tags), the same statements in one transaction; 422 before any
+      // write (the cash-account rule, an unknown account or tag, a bad amount or date). The backend compared it with the classic page on whtest
+      // (identical rows); not run on newecuenta.
+      const iso = (mdy: string) => {
+        const d = splitMdy(mdy)
+        return d.year && d.month && d.day ? `${d.year}-${d.month.padStart(2, '0')}-${d.day.padStart(2, '0')}` : ''
+      }
+      await fapiPost('/compta/bank/fapi/line.php', {
         action: 'update',
-        orig_account: '',
-        id: input.accountId,
-        accountid: input.accountId,
+        rowid,
+        accountid: Number(input.accountId),
         value: input.paymentType,
         num_chq: input.checkNum,
         emetteur: input.transmitter,
         banque: input.bankOfCheck,
-        dateo: input.dateOps,
-        dateoday: dateo.day,
-        dateomonth: dateo.month,
-        dateoyear: dateo.year,
-        datev: input.dateValue,
-        datevday: datev.day,
-        datevmonth: datev.month,
-        datevyear: datev.year,
+        dateo: iso(input.dateOps),
+        datev: iso(input.dateValue),
         label: input.label,
         amount: input.amount,
+        custcats: input.categoryIds.map(Number),
       })
-      for (const catId of input.categoryIds) body.append('custcats[]', catId)
-
-      const res = await fetch(`/compta/bank/line.php?rowid=${rowid}`, { method: 'POST', credentials: 'same-origin', body, redirect: 'follow' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const html = await res.text()
-      if (looksLikeLegacyLoginPageText(html)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-      if (/<div class="error"/.test(html)) {
-        throw new Error(extractLegacyErrorMessage(html, 'The backend rejected this update (a required field may be missing or invalid).'))
-      }
       // the entry is read again from the fapi, not from the page the backend answered
       return loadBankEntryDetail(rowid)
     },
     onSuccess: (detail) => {
       queryClient.setQueryData(['banking', 'entries', 'detail', rowid], detail)
       queryClient.invalidateQueries({ queryKey: ['banking', 'entries'] })
+      queryClient.invalidateQueries({ queryKey: OPEN_ACCOUNTS.queryKey })
     },
   })
 }
@@ -515,6 +493,7 @@ export function useReconcileBankEntry(rowid: number | undefined) {
     onSuccess: (detail) => {
       queryClient.setQueryData(['banking', 'entries', 'detail', rowid], detail)
       queryClient.invalidateQueries({ queryKey: ['banking', 'entries'] })
+      queryClient.invalidateQueries({ queryKey: OPEN_ACCOUNTS.queryKey })
     },
   })
 }

@@ -50,7 +50,6 @@ import {
   sameOriginPath,
   type Tab,
 } from './ProductDetailShared'
-import { OfferBanner30 } from '../../offer/OfferBanner30'
 
 // Non-default tabs (Selling Prices, Stock, UOM, Supplier Prices, Variants,
 // Composition, Statistics, Invoice Stats, Notes, Documents, Events)
@@ -109,7 +108,7 @@ function StatChip({ label, value }: { label: string; value: string }) {
   return (
     <span className="inline-flex items-baseline gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1">
       <span className="text-xs font-semibold text-text!">{value}</span>
-      <span className="text-[10px] text-text-faint uppercase tracking-wide">{label}</span>
+      <span className="text-xs text-text-faint uppercase tracking-wide">{label}</span>
     </span>
   )
 }
@@ -340,7 +339,7 @@ export function ProductDetail() {
                 >
                   <Icon size={14} className="shrink-0" /> {t}
                   {t === 'Documents' && !!documents?.count && (
-                    <span className="shrink-0 inline-flex items-center justify-center min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-danger text-white text-[10px] font-semibold">
+                    <span className="shrink-0 inline-flex items-center justify-center min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-danger text-white text-xs font-semibold">
                       {documents.count}
                     </span>
                   )}
@@ -353,14 +352,6 @@ export function ProductDetail() {
 
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-6 py-4 space-y-4 no-scrollbar">
         {actionError && <p className="text-sm text-danger mt-2">{actionError}</p>}
-
-        {/* 30% offer card — shown on the Product Card tab only, below the hero */}
-        {tab === 'Product Card' && (
-          <OfferBanner30
-            variant="card"
-            originalPrice={product.priceInclTax > 0 ? product.priceInclTax : undefined}
-          />
-        )}
 
         {/* Content is its own section now, separate from the hero+tab-bar
             card above (space-y-4 on the parent gives the real visible gap
@@ -430,8 +421,9 @@ function ProductTab({
               {product.zraId && <Field label="ZRA Updated Product Code" value={product.zraId} />}
               {zraEnabled !== false && (
                 <FieldRow label="ZRA Updated Status">
-                  <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-medium ${/succeed|success|sent|valid|ok/i.test(product.zraStatus) ? 'bg-success-bg text-success' : 'bg-surface-alt text-text-muted'}`}>
-                    {(product.zraStatus || 'Pending').replace(/\b\w/g, (c) => c.toUpperCase())}
+                  {/* productinfo_card.js: green only when the ZRA code is '000', red otherwise; the status text exactly as the backend gives it. */}
+                  <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-medium ${product.zraCode === '000' ? 'bg-success-bg text-success' : 'bg-danger-bg text-danger-fg'}`}>
+                    {product.zraStatus || 'Pending'}
                   </span>
                 </FieldRow>
               )}
@@ -613,7 +605,7 @@ function ActivityTimeline({ id, onViewAll }: { id: string | undefined; onViewAll
                     {t.customer} - {t.amount}
                   </p>
                   <span
-                    className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium ${t.statusId === 2 ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'}`}
+                    className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-xs font-medium ${t.statusId === 2 ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'}`}
                   >
                     {t.status}
                   </span>
@@ -687,7 +679,7 @@ function ProductSalesWindow({ id }: { id: string | undefined }) {
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
           {figures.map(([label, value]) => (
             <div key={label}>
-              <dt className="text-[11px] text-text-faint">{label}</dt>
+              <dt className="text-sm text-text-faint">{label}</dt>
               <dd className="text-sm font-medium text-text! tabular-nums">{value}</dd>
             </div>
           ))}

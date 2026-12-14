@@ -14,7 +14,7 @@ const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
 type SortKey = 'ref' | 'paymentDate' | 'thirdPartyName' | 'paymentTypeLabel' | 'paymentReference' | 'accountLabel' | 'amount'
 
 const COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Ref.Payment', key: 'ref' },
+  { label: 'Ref. payment', key: 'ref' },
   { label: 'Date', key: 'paymentDate' },
   { label: 'Third-Party', key: 'thirdPartyName' },
   { label: 'Type', key: 'paymentTypeLabel' },

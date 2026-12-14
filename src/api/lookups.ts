@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { fapiGet } from './fapiEnvelope'
+import { fetchInvoiceFormSettings } from './invoices'
 
 // Dropdown sources every form shares, all key-authenticated fapi (the older /api/payment_types.php, /api/bank_accounts.php and
 // /api/projects.php answer the HTML login page to a bare API key, so they only worked while a PHP session cookie existed).
@@ -8,14 +9,9 @@ export interface DictionaryOption {
   text: string
 }
 
-interface InvoiceFormSettings {
-  mode_options: Array<{ id: number; code: string; label: string }>
-  bank_options: Array<{ id: number; ref: string; label: string }>
-}
-
 // compta/facture/fapi/form_settings.php: payment modes (llx_c_paiement), bank accounts and payment terms in one read.
 const formSettingsKey = ['fapi', 'invoice-form-settings'] as const
-const formSettingsFn = () => fapiGet<InvoiceFormSettings>('/compta/facture/fapi/form_settings.php')
+const formSettingsFn = () => fetchInvoiceFormSettings()
 
 // A payment mode is identified by its code ("01"), as the classic dictionary endpoint returned it.
 export function usePaymentModeDictionary(enabled = true) {

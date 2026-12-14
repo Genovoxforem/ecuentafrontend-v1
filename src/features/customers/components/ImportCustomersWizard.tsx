@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  ArrowLeft,
   ArrowRight,
+  ArrowRightCircle,
   Check,
   ChevronRight,
   Download,
@@ -12,33 +12,32 @@ import {
   Search,
   Trash2,
   Upload,
-  Users2,
+  UserRound,
 } from 'lucide-react'
-import { WizardStepper } from '../../../shared/components/layout/StickyFormShell'
-import { Card, ICON_STYLES, type IconColor } from '../../../shared/components/dashboard/DashboardKit'
+import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useImportDatasets, useImportFiles, useImportFormats, useImportMapping, useImportProfiles, useDeleteImportFile, useDeleteImportProfile, useRunImport, useSaveImportProfile, useSimulateImport, useUploadImportFile } from '../imports.queries'
 import type { ImportDataset, ImportFormat, ImportRunInput } from '../imports.api'
 
-const STEPS = [
-  'Choose dataset',
-  'Choose format',
-  'Upload file',
-  'Map columns',
-  'Simulate',
-  'Import',
-] as const
 type WizardStep = 1 | 2 | 3 | 4 | 5 | 6
 type WizardParam = 'dataset' | 'format' | 'file' | 'step' | 'mapping' | 'first' | 'separator' | 'enclosure'
 
-// The same step indicator every other wizard uses (numbered circles, title and subtitle under each).
-const STEP_SUBTITLES = ['What to import', 'CSV or Excel', 'Pick the file', 'Match fields', 'Dry run', 'Run it'] as const
-const STEP_DEFS = STEPS.map((title, i) => ({ title, subtitle: STEP_SUBTITLES[i] }))
-
-function Stepper({ step }: { step: WizardStep }) {
+// The classic import page's tabs: one per step reached so far; an earlier one goes back to it.
+function StepTabs({ step, onStep }: { step: WizardStep; onStep: (step: WizardStep) => void }) {
   return (
-    <div className="w-full">
-      <WizardStepper steps={STEP_DEFS} step={step - 1} onStep={() => {}} canGoTo={() => false} />
-    </div>
+    <nav aria-label="Import steps" className="flex flex-wrap gap-1 border-b border-border">
+      {Array.from({ length: step }, (_, i) => (i + 1) as WizardStep).map((n) => (
+        <button
+          key={n}
+          type="button"
+          aria-current={n === step ? 'step' : undefined}
+          disabled={n === step}
+          onClick={() => onStep(n)}
+          className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold uppercase ${n === step ? 'border-brand text-brand' : 'border-transparent text-text-muted hover:text-text'}`}
+        >
+          Step {n}
+        </button>
+      ))}
+    </nav>
   )
 }
 
@@ -106,7 +105,7 @@ function TemplateDownload({ format }: { format: ImportFormat }) {
   }
 
   return (
-    <div>
+    <div className="flex flex-col items-center">
       <button type="button" disabled={busy || !format.example_url} onClick={() => void handleDownload()} className="flex items-center gap-2 text-sm font-medium text-brand hover:underline disabled:opacity-50">
         {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Download template
       </button>
@@ -160,7 +159,8 @@ export function ImportCustomersWizard() {
   const [profileVisibility, setProfileVisibility] = useState<'all' | 'mine'>('mine')
   const [confirmed, setConfirmed] = useState(false)
 
-  const datasetCode = searchParams.get('dataset')
+  // The menu entry opens straight on step 2 of third parties, as the classic menu does; "Step 1" lists the other datasets.
+  const datasetCode = searchParams.get('dataset') ?? (searchParams.has('step') ? null : 'societe_1')
   const formatCode = searchParams.get('format')
   const fileName = searchParams.get('file')
   const rawStep = Number(searchParams.get('step') ?? (datasetCode ? 2 : 1))
@@ -169,7 +169,6 @@ export function ImportCustomersWizard() {
   const formatsQuery = useImportFormats(datasetCode)
   // A dataset opened from Setup > Import Assistant may be outside the customer / vendor list above: the formats answer names it.
   const shown = selected ?? formatsQuery.data?.dataset ?? null
-  const isCompanyDataset = !datasetCode || !!selected
   const filesQuery = useImportFiles(datasetCode)
   const mappingQuery = useImportMapping({ datatoimport: datasetCode, format: formatCode, filetoimport: fileName, separator, enclosure })
   const profilesQuery = useImportProfiles(datasetCode)
@@ -260,18 +259,42 @@ export function ImportCustomersWizard() {
   const secondaryButton = 'inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-50'
   const primaryButton = 'inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50'
 
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!"><Users2 size={20} className="text-brand" /> {isCompanyDataset ? 'Import Customers/Vendors' : 'Import'}</h2>
-        <Stepper step={step} />
-      </div>
+  function goToStep(next: WizardStep) {
+    if (step >= 5) {
+      setSimulationInput(null)
+      simulate.reset()
+      run.reset()
+    }
+    if (next === 1) updateUrl({ dataset: null, format: null, file: null, mapping: null, step: '1' })
+    else updateUrl({ step: String(next) })
+  }
 
-      {shown && (
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-alt px-4 py-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand"><Users2 size={18} /></span>
-          <div className="min-w-0"><p className="text-xs uppercase tracking-wide text-text-faint">{shown.module}</p><p className="truncate font-semibold text-text!">{shown.label}</p></div>
-        </div>
+  return (
+    <div className="space-y-4">
+      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
+        <Download size={20} className="text-brand" /> Import
+      </h2>
+      <StepTabs step={step} onStep={goToStep} />
+
+      {shown && step > 1 && (
+        <Card className="!h-auto !p-0 overflow-hidden">
+          <table className="w-full text-sm">
+            <tbody>
+              <tr className="border-b border-border">
+                <th scope="row" className="w-1/4 bg-surface-alt px-3 py-2 text-left font-normal text-text-muted">Module/Application</th>
+                <td className="px-3 py-2 text-text!">{shown.module}</td>
+              </tr>
+              <tr>
+                <th scope="row" className="bg-surface-alt px-3 py-2 text-left font-normal text-text-muted">Import file into dataset</th>
+                <td className="px-3 py-2 text-text!">
+                  <span className="inline-flex items-center gap-2">
+                    <UserRound size={14} /> {shown.label}
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </Card>
       )}
 
       {step === 1 && (
@@ -292,40 +315,59 @@ export function ImportCustomersWizard() {
         </Card>
       )}
 
-      {step > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <button type="button" onClick={() => {
-            if (step === 5) {
-              setSimulationInput(null)
-              simulate.reset()
-            }
-            updateUrl({ step: String(Math.max(1, step - 1)) })
-          }} className={secondaryButton}><ArrowLeft size={14} /> Back</button>
-          {step === 2 && <button type="button" onClick={() => updateUrl({ dataset: null, format: null, file: null, step: '1' })} className="text-sm text-text-muted hover:text-text">Choose another dataset</button>}
-        </div>
-      )}
-
-      {step === 2 && (
-        <Card className="!h-auto space-y-4">
-          <h3 className="font-semibold text-text!">Choose a format</h3>
-          {formatsQuery.isLoading ? <p className="text-sm text-text-muted">Loading supported formats…</p>
-            : formatsQuery.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(formatsQuery.error, 'Could not load formats.')}</p>
-              : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{formatsQuery.data?.formats.map((format) => {
-                const isCsv = format.format.toLowerCase() === 'csv'
-                const Icon: ComponentType<{ size?: number }> = isCsv ? FileText : FileSpreadsheet
-                const color: IconColor = isCsv ? 'blue' : 'green'
-                return <div key={format.format} className={`rounded-xl border p-4 ${formatCode === format.format ? 'border-brand bg-brand/5' : 'border-border'}`}>
-                  <div className="mb-3 flex items-center gap-3"><span className={`flex h-10 w-10 items-center justify-center rounded-lg ${ICON_STYLES[color]}`}><Icon size={18} /></span><div><p className="font-semibold text-text!">{format.label}</p><p className="text-xs text-text-faint">{format.format.toUpperCase()} {format.version ? `· ${format.version}` : ''}</p></div></div>
-                  <p className="mb-3 min-h-10 text-sm text-text-muted">{format.description || `Import data using ${format.label}.`}</p>
-                  {!format.usable && <p className="mb-3 text-xs text-danger">{format.error || 'This format is unavailable on the server.'}</p>}
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <button type="button" disabled={!format.usable} onClick={() => { setFirstLine(2); updateUrl({ format: format.format, file: null, mapping: null, first: null, step: '3' }) }} className={primaryButton}>Use format <ArrowRight size={14} /></button>
-                    {format.usable && <TemplateDownload format={format} />}
-                  </div>
-                </div>
-              })}</div>}
-        </Card>
-      )}
+      {step === 2 &&
+        (formatsQuery.isLoading ? (
+          <p className="text-sm text-text-muted">Loading supported formats…</p>
+        ) : formatsQuery.isError ? (
+          <p role="alert" className="text-sm text-danger">{errorMessage(formatsQuery.error, 'Could not load formats.')}</p>
+        ) : (
+          <div className="space-y-2">
+            <p className="flex flex-wrap items-center gap-1.5 text-sm text-text-muted">
+              Choose the file format to use as import file format by clicking on the <ArrowRightCircle size={14} className="text-brand" /> icon to select it...
+            </p>
+            <Card className="!h-auto !p-0 overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border">
+                    <th colSpan={4} className="px-3 py-2 text-left font-semibold text-text!">File to import must have one of following formats</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {formatsQuery.data?.formats.map((format) => {
+                    const Icon = format.format.toLowerCase() === 'csv' ? FileText : FileSpreadsheet
+                    return (
+                      <tr key={format.format} className="border-b border-border last:border-0">
+                        <td className="w-10 px-3 py-2 text-text-muted">
+                          <Icon size={16} />
+                        </td>
+                        <td className="w-1/3 px-3 py-2 text-text!" title={format.description}>
+                          {format.label}
+                          {!format.usable && <span className="block text-xs text-danger">{format.error || 'This format is unavailable on the server.'}</span>}
+                        </td>
+                        <td className="px-3 py-2 text-center">{format.usable && <TemplateDownload format={format} />}</td>
+                        <td className="w-12 px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            disabled={!format.usable}
+                            aria-label={`Use ${format.label}`}
+                            title={`Use ${format.label}`}
+                            onClick={() => {
+                              setFirstLine(2)
+                              updateUrl({ format: format.format, file: null, mapping: null, first: null, step: '3' })
+                            }}
+                            className="rounded p-1 text-brand hover:bg-brand/10 disabled:opacity-40"
+                          >
+                            <ArrowRightCircle size={18} />
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </Card>
+          </div>
+        ))}
 
       {step === 3 && (
         <Card className="!h-auto space-y-4">

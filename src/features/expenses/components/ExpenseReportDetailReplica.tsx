@@ -53,7 +53,7 @@ function FieldRow({ label, value, href }: { label: string; value: string; href: 
       {value ? (
         <div className="flex items-center gap-2 min-w-0">
           {looksLikePerson && (
-            <span className="shrink-0 w-5 h-5 rounded-full bg-brand text-white text-[10px] font-bold grid place-items-center">{initials(value)}</span>
+            <span className="shrink-0 w-5 h-5 rounded-full bg-brand text-white text-xs font-bold grid place-items-center">{initials(value)}</span>
           )}
           {inAppTo ? (
             <Link to={inAppTo} className="text-brand hover:underline font-medium truncate">
@@ -320,7 +320,7 @@ function ItemTableEditor({
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
-            <tr className="text-left text-[11px] text-text-faint uppercase tracking-wide border-b border-border">
+            <tr className="text-left text-sm text-text-faint uppercase tracking-wide border-b border-border">
               {itemColumns.map((col, i) => (
                 <th key={i} className="font-semibold px-2 py-2 whitespace-nowrap">
                   {col}
@@ -409,7 +409,7 @@ function ItemTableEditor({
                 —
               </td>
               <td className="px-2 py-2">
-                <button type="button" onClick={handleAdd} className="rounded-md bg-brand px-2.5 py-1 text-[11px] font-medium text-white hover:bg-brand-hover">
+                <button type="button" onClick={handleAdd} className="rounded-md bg-brand px-2.5 py-1 text-sm font-medium text-white hover:bg-brand-hover">
                   + Add
                 </button>
               </td>
@@ -587,7 +587,7 @@ export function ExpenseReportDetailReplica() {
           <div className="py-4 border-b border-border">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-[11px] text-text-faint uppercase tracking-wide border-b border-border">
+                <tr className="text-left text-sm text-text-faint uppercase tracking-wide border-b border-border">
                   <th className="font-semibold px-2 py-2">Payments</th>
                   <th className="font-semibold px-2 py-2">Date</th>
                   <th className="font-semibold px-2 py-2">Type</th>

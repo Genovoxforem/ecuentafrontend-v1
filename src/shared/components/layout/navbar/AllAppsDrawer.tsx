@@ -215,7 +215,7 @@ export function AllAppsDrawer({
               const color = SECTION_COLORS[sectionIndex % SECTION_COLORS.length]
               return (
                 <div key={section.title} className="mb-3">
-                  <p className="mb-1.5 border-b border-border pb-1 text-[13px] font-bold uppercase tracking-wide text-brand brightness-125">{section.title}</p>
+                  <p className="mb-1.5 border-b border-border pb-1 text-base font-bold uppercase tracking-wide text-brand brightness-125">{section.title}</p>
                   <div className={`grid gap-1 ${wide ? 'grid-cols-3 sm:grid-cols-4' : 'grid-cols-3'}`}>
                     {section.tiles.map((tile) => {
                       const Icon = pickItemIcon(tile.label, section.icon)
@@ -224,7 +224,7 @@ export function AllAppsDrawer({
                           <span className={`w-9 h-9 rounded-full flex items-center justify-center brightness-125 transition-transform group-hover:scale-110 ${ICON_STYLES[color]}`}>
                             <Icon size={18} />
                           </span>
-                          <span className="text-[12.5px] font-medium leading-tight text-text line-clamp-2">{tile.label}</span>
+                          <span className="text-base font-medium leading-tight text-text line-clamp-2">{tile.label}</span>
                         </>
                       )
                       const tileCls = 'group flex flex-col items-center justify-center gap-1 rounded-lg p-1.5 text-center'

@@ -110,7 +110,7 @@ export function HotelRoomService() {
         <div className="flex items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-2">
             <h3 className="font-semibold text-text!">Guest Orders</h3>
-            <span className="text-[10px] font-semibold text-text-faint uppercase tracking-wide">{pendingCount} new</span>
+            <span className="text-xs font-semibold text-text-faint uppercase tracking-wide">{pendingCount} new</span>
           </div>
           <Link
             to={ROUTES.hotelKitchenScreen}
@@ -172,7 +172,7 @@ export function HotelRoomService() {
       <Card className="flex-1 min-h-0">
         <div className="flex items-center justify-between gap-3 mb-3">
           <h3 className="font-semibold text-text!">Post Order to Room</h3>
-          <span className="text-[10px] font-semibold text-text-faint uppercase tracking-wide">Charge F&amp;B to a folio</span>
+          <span className="text-xs font-semibold text-text-faint uppercase tracking-wide">Charge F&amp;B to a folio</span>
         </div>
         <div className="flex items-center gap-3 mb-3">
           <span className="text-xs text-text-faint">Room</span>

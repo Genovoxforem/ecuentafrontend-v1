@@ -38,6 +38,7 @@ export function SearchableSelect({
   onAddNew,
   addNewLabel = 'Add New',
   className = '',
+  panelMinWidth = 0,
 }: {
   value: string
   onChange: (value: string) => void
@@ -46,6 +47,8 @@ export function SearchableSelect({
   onAddNew?: () => void
   addNewLabel?: string
   className?: string
+  // For a picker in a narrow table cell: the list opens at least this wide.
+  panelMinWidth?: number
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -93,7 +96,7 @@ export function SearchableSelect({
     if (!open) return
     function updatePosition() {
       const rect = buttonRef.current?.getBoundingClientRect()
-      if (rect) setPanelPos({ top: rect.bottom + 4, left: rect.left, width: rect.width })
+      if (rect) setPanelPos({ top: rect.bottom + 4, left: rect.left, width: Math.max(rect.width, panelMinWidth) })
     }
     updatePosition()
     window.addEventListener('scroll', updatePosition, true)

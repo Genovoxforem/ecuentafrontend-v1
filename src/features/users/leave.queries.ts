@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchLegacyDocument, legacyMissingContentError } from '../../shared/legacyHtmlFetch'
-import { parseLeaveCard, type LeaveCard } from './leaveCardParser'
+import { loadLeaveCard, type LeaveCard } from './leaveCard.data'
 import type { HolidayStats, HolidayRequestRow } from './holiday.types'
 import {
   loadHolidayStats,
@@ -37,9 +36,8 @@ export function useLeaveTypes() {
   })
 }
 
-// ── Holiday Management: the stat cards and the requests come from payroll/fapi/leave_list.php (leaveFapi.ts). The request, its card and
-// the create form are still the holiday/ pages (holiday/card.php): leave_detail.php is documented from code only, with no leave request on the
-// instance to compare its fields with the card, and its writers (create, approve, refuse, cancel) only answer a plan.
+// ── Holiday Management: the stat cards and the requests come from payroll/fapi/leave_list.php (leaveFapi.ts); a request's card from
+// holiday/fapi/card.php (leaveCard.data.ts).
 
 export function useHolidayStats() {
   return useQuery({
@@ -90,17 +88,12 @@ export function useCreateLeaveRequest() {
   })
 }
 
-// Real holiday/card.php?id=N — see leaveCardParser.ts. A missing/forbidden id
-// renders the page without the card, which comes back as an error.
+// The leave request card: holiday/fapi/card.php?id=N (see leaveCard.data.ts).
 export function useLeaveCard(id: string | undefined) {
   return useQuery({
     queryKey: ['users', 'holiday', 'card', id],
-    queryFn: async (): Promise<LeaveCard> => {
-      const doc = await fetchLegacyDocument('/holiday/card.php', new URLSearchParams({ id: id! }))
-      const card = parseLeaveCard(doc)
-      if (!card) throw legacyMissingContentError(doc, 'Leave request not found.')
-      return card
-    },
+    queryFn: ({ signal }): Promise<LeaveCard> => loadLeaveCard(id!, signal),
     enabled: !!id && /^\d+$/.test(id),
+    retry: false,
   })
 }

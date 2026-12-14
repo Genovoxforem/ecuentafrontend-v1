@@ -65,11 +65,16 @@ export const ROUTES = {
   memberSubscriptions: '/members/subscriptions',
   memberStatistics: '/members/statistics',
   memberCards: '/members/cards',
+  memberTags: '/members/tags',
+  // classic menu "New subscription": the member list of drafts and validated members (list.php?statut=-1,1), where a member is picked
+  memberListNewSubscription: '/members/list?status=-1,1',
   memberListDraft: '/members/list?status=-1',
   memberListValidated: '/members/list?status=1',
   memberListUpToDate: '/members/list?status=1&filter=uptodate',
   memberListOutOfDate: '/members/list?status=1&filter=outofdate',
   memberListTerminated: '/members/list?status=0',
+  // The asset dashboard (asset/index.php#/dashboard, asset/fapi/dashboard.php), the classic module's opening section since Dec 2026.
+  fixedAssetDashboard: '/fixed-assets/dashboard',
   fixedAssetList: '/fixed-assets/list',
   fixedAssetNew: '/fixed-assets/new',
   fixedAssetDetail: '/fixed-assets/view/:id',
@@ -80,7 +85,7 @@ export const ROUTES = {
   fixedAssetGroup: '/fixed-assets/group',
   fixedAssetInsuranceCompany: '/fixed-assets/insurance-company',
   fixedAssetTransactionReport: '/fixed-assets/transaction-report',
-  // The "Classic view" of the asset pages: read-only copies of the previous asset module's pages (asset_old/...).
+  // The "previous version" pages of the asset module: read-only lists on asset/fapi (the asset_old pages are gone from the live server).
   fixedAssetClassicList: '/fixed-assets/classic/list',
   fixedAssetClassicTypes: '/fixed-assets/classic/types',
   fixedAssetClassicCategory: '/fixed-assets/classic/category',
@@ -260,7 +265,9 @@ export const ROUTES = {
   payrollTypesOfLeave: '/payroll/types-of-leave',
   payrollHrmDepartmentList: '/payroll/hrm-department-list',
   payrollHrmJobPositions: '/payroll/hrm-job-positions',
+  // The Ledger overview dashboard; the "Operations - View By Accounting Account (Ledger)" report that used to sit at /ledger-dashboard is ledgerByAccount.
   ledgerDashboard: '/ledger-dashboard',
+  ledgerByAccount: '/ledger-by-account',
   ledgerList: '/ledger-list',
   ledgerPieceDetail: '/ledger/piece/:pieceNum',
   ledgerSubledger: '/ledger-subledger',
@@ -338,8 +345,11 @@ export const ROUTES = {
   ledgerReportTurnover: '/ledger/report-turnover',
   ledgerDonationsArea: '/ledger/donations-area',
   usersDashboard: '/users-dashboard',
+  // the signed-in user's own dashboard (classic /userdashboard.php); not under /users-dashboard/:id
+  userDashboard: '/user-dashboard',
   userCreate: '/users-dashboard/create',
   userDetail: '/users-dashboard/:id',
+  userEdit: '/users-dashboard/:id/edit',
   userGroupList: '/users-dashboard/groups',
   userGroupCreate: '/users-dashboard/groups/create',
   userTags: '/users-dashboard/tags',
@@ -521,6 +531,7 @@ export const ROUTES = {
   productBulkPrice: '/products/bulk-price',
   productImport: '/products/import',
   productVatUpdate: '/products/vat-update',
+  serviceArea: '/services/area',
   serviceList: '/services/list',
   serviceCreate: '/services/create',
   serviceStats: '/services/statistics',
@@ -556,6 +567,8 @@ export const ROUTES = {
   pdfSetup: '/settings/pdf',
   emailsSetup: '/settings/emails',
   toolsHome: '/settings/tools',
+  // cron/list.php, read-only; the classic menu of newecuenta has no entry for it.
+  scheduledJobs: '/settings/scheduled-jobs',
   emailTemplates: '/settings/email-templates',
   smsSetup: '/settings/sms',
   dictionaries: '/settings/dictionaries',

@@ -296,7 +296,7 @@ export function LedgerOverview() {
                               )}
                             </td>
                             <td className="px-3 py-1">
-                              <span className={`inline-block px-1.5 py-0 rounded text-[11px] leading-4 font-semibold ${journalBadgeColor(entry.journal)}`}>{entry.journal}</span>
+                              <span className={`inline-block px-1.5 py-0 rounded text-sm leading-4 font-semibold ${journalBadgeColor(entry.journal)}`}>{entry.journal}</span>
                             </td>
                             <td className="px-3 py-2 text-text-muted whitespace-nowrap">{entry.date}</td>
                             <td className="px-3 py-2 text-text-muted">

@@ -35,7 +35,7 @@ const DEFAULT_NOTIFICATION_STYLE = { icon: Bell, iconClass: 'bg-slate-500/15 tex
 function CountBadge({ count, active = false }: { count: number; active?: boolean }) {
   if (count <= 0) return null
   return (
-    <span className={`ml-1 min-w-[17px] rounded-full px-1 text-center text-[10px] leading-[17px] ${active ? 'bg-danger text-white' : 'bg-danger/15 text-danger'}`}>
+    <span className={`ml-1 min-w-[17px] rounded-full px-1 text-center text-xs leading-[17px] ${active ? 'bg-danger text-white' : 'bg-danger/15 text-danger'}`}>
       {count > 99 ? '99+' : count}
     </span>
   )
@@ -151,7 +151,7 @@ function NotificationsTab() {
                 ) : (
                   <p className="truncate text-xs font-semibold text-text" title={notification.text}>{notification.text}</p>
                 )}
-                <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${style.badgeClass}`}>{label}</span>
+                <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${style.badgeClass}`}>{label}</span>
               </div>
               {notification.unread && <span className="h-2 w-2 shrink-0 rounded-full bg-brand" aria-label="Unread" />}
               <button
@@ -169,7 +169,7 @@ function NotificationsTab() {
         })}
       </div>
       <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-3 py-2">
-        <span className="text-[11px] text-text-faint">Showing {filtered.length} of {data?.length ?? 0} notifications</span>
+        <span className="text-sm text-text-faint">Showing {filtered.length} of {data?.length ?? 0} notifications</span>
         <button
           type="button"
           onClick={() => {
@@ -210,10 +210,10 @@ function ChatTab() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-text">{ticket.ref}</span>
-                  <span className="shrink-0 text-[11px] text-text-faint">{ticket.relativeTime}</span>
+                  <span className="shrink-0 text-sm text-text-faint">{ticket.relativeTime}</span>
                 </div>
                 <p className="truncate text-xs text-text-muted">{ticket.subject}</p>
-                <p className="truncate text-[11px] text-text-faint">{ticket.lastMessage}</p>
+                <p className="truncate text-sm text-text-faint">{ticket.lastMessage}</p>
               </div>
               {ticket.unreadCount > 0 && <CountBadge count={ticket.unreadCount} />}
             </div>
@@ -237,7 +237,7 @@ export function NotificationsPanel({ onClose }: { onClose: () => void }) {
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-bold text-text!">{tab === 'notifications' ? 'Notifications' : 'Messages'}</h2>
-          <p className="truncate text-[11px] text-text-muted">Stay updated with the latest activities</p>
+          <p className="truncate text-sm text-text-muted">Stay updated with the latest activities</p>
         </div>
         <button type="button" onClick={onClose} title="Close notifications" aria-label="Close notifications" className="grid h-8 w-8 place-items-center rounded-md text-text-faint hover:bg-surface-hover hover:text-text">
           <X size={16} />

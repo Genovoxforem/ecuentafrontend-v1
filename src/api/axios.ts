@@ -1,18 +1,40 @@
 import axios from 'axios'
 import { getBackendUrl, isCrossOriginDeployment } from './backends'
 import { waitForLegacySession } from '../features/auth/legacySession'
+import { dedupeGetAdapter } from './getDedupe'
 
+// BUG-110: the API key lives in sessionStorage (this tab only, gone when the tab or the browser closes), no longer in localStorage. It is still
+// readable by a script on the page: making it unreadable (an httpOnly cookie) or short-lived and renewed needs the backend (AN-153).
+// A key left in localStorage by an earlier version is moved here once and deleted there.
 const TOKEN_STORAGE_KEY = 'ecuenta_token'
 
+function migrateOldToken() {
+  try {
+    const old = localStorage.getItem(TOKEN_STORAGE_KEY)
+    if (old) {
+      if (!sessionStorage.getItem(TOKEN_STORAGE_KEY)) sessionStorage.setItem(TOKEN_STORAGE_KEY, old)
+      localStorage.removeItem(TOKEN_STORAGE_KEY)
+    }
+  } catch {
+    /* storage unavailable */
+  }
+}
+migrateOldToken()
+
 export function getStoredToken() {
-  return localStorage.getItem(TOKEN_STORAGE_KEY)
+  try {
+    return sessionStorage.getItem(TOKEN_STORAGE_KEY)
+  } catch {
+    return null
+  }
 }
 
 export function setStoredToken(token: string | null) {
-  if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token)
-  } else {
-    localStorage.removeItem(TOKEN_STORAGE_KEY)
+  try {
+    if (token) sessionStorage.setItem(TOKEN_STORAGE_KEY, token)
+    else sessionStorage.removeItem(TOKEN_STORAGE_KEY)
+  } catch {
+    /* storage unavailable: the key lives only until this page is closed */
   }
 }
 
@@ -26,6 +48,7 @@ export const api = axios.create({
   baseURL: crossOrigin ? `${backendBase}/api` : '/api',
   timeout: 15000,
   withCredentials: false,
+  adapter: dedupeGetAdapter,
 })
 
 // The sign-in call carries no credentials of its own. A token left in the browser (an earlier session) would add X-API-Key to it, and the sign-in preflight of
@@ -52,6 +75,8 @@ export const fapi = axios.create({
   baseURL: backendBase,
   timeout: 15000,
   withCredentials: true,
+  // Identical GETs that are in flight together share one request (getDedupe.ts).
+  adapter: dedupeGetAdapter,
 })
 
 fapi.interceptors.request.use((config) => {
@@ -60,6 +85,14 @@ fapi.interceptors.request.use((config) => {
     config.headers['X-API-Key'] = token
   }
   return config
+})
+
+// Sign-in goes to core/fapi/login.php on an instance without the key interceptor: a key left from an earlier session (maybe expired or revoked) must not
+// travel with the credentials, or the signed-token guard answers 401 before the password is even looked at.
+export const fapiAnonymous = axios.create({
+  baseURL: backendBase,
+  timeout: 15000,
+  withCredentials: false,
 })
 
 // Configure default axios for direct calls across the app

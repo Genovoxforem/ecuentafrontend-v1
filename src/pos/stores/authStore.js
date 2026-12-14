@@ -18,7 +18,7 @@ function readCachedCompanyName() {
 const useAuthStore = create((set) => ({
   user: null,
   terminalConfig: null,
-  // Business name from api/general/index.php (settings.app_name). Last known value is kept in
+  // Business name from core/fapi/company.php (name). Last known value is kept in
   // localStorage so a reload paints the right name straight away instead of a blank/placeholder.
   companyName: readCachedCompanyName(),
   setCompanyName: (name) => {

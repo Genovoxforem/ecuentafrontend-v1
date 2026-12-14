@@ -9,7 +9,7 @@ export function ZraModule() {
   const { data: summary, isError } = useZraSummary(year ?? undefined)
 
   return (
-    <div className="space-y-4">
+    <div className={tab === 'monitor' ? 'space-y-4' : 'flex min-h-0 flex-1 flex-col gap-4'}>
       <ZraHeader value={tab} onChange={setTab} />
       {tab === 'monitor' ? (
         <ZraMonitorTab />

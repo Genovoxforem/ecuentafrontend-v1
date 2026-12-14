@@ -269,7 +269,7 @@ export function HotelFrontDesk() {
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div className="flex items-center gap-2">
               <h3 className="font-semibold text-text!">{TAB_TITLE[tab]}</h3>
-              <span className="text-[10px] font-semibold text-text-faint uppercase tracking-wide">
+              <span className="text-xs font-semibold text-text-faint uppercase tracking-wide">
                 {activeCount} {TAB_COUNT_LABEL[tab]}
               </span>
             </div>

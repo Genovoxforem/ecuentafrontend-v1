@@ -232,7 +232,7 @@ export function UnuploadedCustomersList() {
                     </td>
                     <td className="px-3 py-3 text-text">
                       {r.country && <span className="block">{r.country}</span>}
-                      {r.currency && <span className="mt-0.5 inline-flex rounded bg-surface-hover px-1.5 py-0.5 text-[10px] font-medium text-text-muted">{r.currency}</span>}
+                      {r.currency && <span className="mt-0.5 inline-flex rounded bg-surface-hover px-1.5 py-0.5 text-xs font-medium text-text-muted">{r.currency}</span>}
                     </td>
                     <td className="px-3 py-3 text-text">{r.tpin}</td>
                     <td className="px-3 py-3 text-text">{r.phone}</td>

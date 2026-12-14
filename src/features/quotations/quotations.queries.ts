@@ -13,9 +13,13 @@ export interface QuotationRow {
   date: string
   endDate: string
   amountExclTax: number
+  // total_ttc: what the classic list's "Total TTC" card adds up
+  amountInclTax: number
   author: string
   salesRep: string
   status: string
+  // fk_statut (0 draft, 1 open, 2 signed, 3 not signed, 4 billed): what the status tabs filter on
+  statusCode: number | null
   isLate: boolean
   documentUrl: string | null
 }
@@ -49,9 +53,11 @@ function toRow(row: ApiQuotationRow): QuotationRow {
     date: formatDate(row.date_propal),
     endDate: formatDate(row.fin_validite),
     amountExclTax: row.total_ht,
+    amountInclTax: Number(row.total_ttc) || 0,
     author: [row.author_firstname, row.author_lastname].filter(Boolean).join(' ') || row.author_login,
     salesRep: '',
     status: row.status_label,
+    statusCode: row.fk_statut ?? null,
     isLate: false,
     documentUrl: null,
   }

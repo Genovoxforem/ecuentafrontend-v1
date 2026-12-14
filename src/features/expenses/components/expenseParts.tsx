@@ -18,7 +18,7 @@ function HoverCard({ party, at }: { party: ExpenseParty; at: { x: number; y: num
       <p className="mb-1 flex items-center gap-2 font-semibold">
         <User size={12} /> <span className="underline">User</span>
         {party.enabled !== null && (
-          <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${party.enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'}`}>
+          <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${party.enabled ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'}`}>
             {party.enabled ? 'Enabled' : 'Disabled'}
           </span>
         )}

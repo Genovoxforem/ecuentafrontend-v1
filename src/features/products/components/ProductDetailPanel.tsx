@@ -1,153 +1,136 @@
-import { useState } from 'react'
-import { X, Image as ImageIcon, Warehouse as WarehouseIcon, Package, Tag, Hash } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ConciergeBell, SquarePen, Star, X } from 'lucide-react'
 import { useProductDetailPanel } from '../products.queries'
 import { NOT_SIGNED_IN_MESSAGE } from '../../../shared/legacyHtmlFetch'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { ROUTES } from '../../../routes'
 
-function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-2 border-b border-border last:border-0">
-      <span className="text-xs text-text-faint shrink-0">{label}</span>
-      <span className="text-sm text-text! text-right">{children || '—'}</span>
+    <div className="flex items-baseline justify-between gap-3 py-0.5">
+      <dt className="text-xs font-semibold uppercase tracking-wide text-text-muted">{label}</dt>
+      <dd className="flex items-center gap-2 text-right text-sm font-semibold tabular-nums text-text">{children}</dd>
     </div>
   )
 }
 
-// Inline row-click detail panel — mirrors legacy's own #productDetailsModal
-// (product/allproducts.php), which expands ABOVE the table rather than
-// navigating anywhere or opening a route/modal. See ProductsList.tsx's
-// expandedId state for how this mounts. Visual language matches the
-// redesigned ProductDetail.tsx page (Card shell, icon-badge header, filled
-// pill tabs, bordered/tinted tables) for consistency across the feature.
-export function ProductDetailPanel({ productId, onClose }: { productId: string; onClose: () => void }) {
+function Status({ on, children }: { on: boolean; children: string }) {
+  return <span className={`rounded px-2 py-0.5 text-xs font-semibold uppercase ${on ? 'bg-info-bg text-info-fg' : 'bg-neutral-bg text-neutral-fg'}`}>{children}</span>
+}
+
+const TABS = [
+  { key: 'images', label: 'Images' },
+  { key: 'warehouse', label: 'Warehouse' },
+] as const
+
+// The panel a row click opens above the list, as on the live Products & Services page (product/load_product_image.php, checked 10 Dec 2026):
+// the record's facts on the left, Edit and Close with the Images / Warehouse tabs on the right.
+export function ProductDetailPanel({ productId, currency, onClose }: { productId: string; currency: string; onClose: () => void }) {
   const { data, isLoading, isError, error } = useProductDetailPanel(productId)
-  const [tab, setTab] = useState<'images' | 'warehouse'>('images')
+  const [tab, setTab] = useState<(typeof TABS)[number]['key']>('images')
+  const ref = useRef<HTMLDivElement>(null)
+
+  // a short window scrolls the page, so bring the panel into view when a row lower down is clicked
+  useEffect(() => ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }), [])
+
+  const found = data && !data.notFound ? data : null
 
   return (
-    <Card className="!h-auto mb-3">
-      <div className="flex items-center justify-between gap-2 mb-1">
-        <div className="flex items-center gap-2">
-          <span className={`inline-flex items-center justify-center w-7 h-7 rounded-lg shrink-0 ${data?.kind === 'service' ? 'bg-violet-50 text-violet-500 dark:bg-violet-500/10 dark:text-violet-400' : 'bg-blue-50 text-blue-500 dark:bg-blue-500/10 dark:text-blue-400'}`}>
-            <Package size={14} />
-          </span>
-          <h3 className="text-sm font-semibold text-text!">Product Details</h3>
-          {data && !data.notFound && (
-            <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium ${data.zraCodeIsDefault ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${data.zraCodeIsDefault ? 'bg-success' : 'bg-warning'}`} />
-              {data.zraCodeIsDefault ? 'ZRA synced' : 'ZRA pending'}
-            </span>
-          )}
-        </div>
-        <button type="button" onClick={onClose} className="p-1 rounded-md text-text-muted hover:bg-surface-hover hover:text-text">
-          <X size={16} />
-        </button>
-      </div>
-
-      {isLoading && <p className="text-sm text-text-faint px-1 py-3">Loading product details…</p>}
-      {isError && <p className="text-sm text-danger px-1 py-3">{error instanceof Error ? error.message : NOT_SIGNED_IN_MESSAGE}</p>}
-      {data?.notFound && <p className="text-sm text-text-faint px-1 py-3">Product not found.</p>}
-
-      {data && !data.notFound && (
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_2fr] gap-4 mt-2">
-          <div className="rounded-lg border border-border bg-surface p-3">
-            <InfoRow label="Product ref.">{data.ref}</InfoRow>
-            <InfoRow label="Product label">{data.label}</InfoRow>
-            <InfoRow label="ZRA Product Code">
-              {data.zraProductCode && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-info-bg text-info-fg">
-                  <Hash size={10} /> {data.zraProductCode}
-                </span>
-              )}
-            </InfoRow>
-            <InfoRow label="Product Price (Incl. tax)">{data.priceInclTax}</InfoRow>
-            <InfoRow label="RRP">{data.rrp}</InfoRow>
-            <InfoRow label="Classification Code">
-              {data.classificationCode && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-neutral-bg text-neutral-fg">
-                  <Tag size={10} /> {data.classificationCode}
-                </span>
-              )}
-            </InfoRow>
-          </div>
-
-          <div>
-            <div className="flex items-center gap-1 mb-3">
-              <button
-                type="button"
-                onClick={() => setTab('images')}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium ${
-                  tab === 'images' ? 'bg-brand text-white shadow-sm' : 'text-text-muted hover:bg-surface-hover hover:text-text'
-                }`}
-              >
-                <ImageIcon size={14} /> Images
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('warehouse')}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium ${
-                  tab === 'warehouse' ? 'bg-brand text-white shadow-sm' : 'text-text-muted hover:bg-surface-hover hover:text-text'
-                }`}
-              >
-                <WarehouseIcon size={14} /> Warehouse
-              </button>
+    <div ref={ref} className="grid shrink-0 grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_2fr]" role="region" aria-label="Product details">
+      <Card className="!h-auto !p-3 !flex-col">
+        {isLoading && <p className="text-sm text-text-faint">Loading product details…</p>}
+        {isError && <p className="text-sm text-danger">{error instanceof Error ? error.message : NOT_SIGNED_IN_MESSAGE}</p>}
+        {data?.notFound && <p className="text-sm text-text-faint">Product not found.</p>}
+        {found && (
+          <>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide text-text-muted">
+              {found.kind === 'service' ? <ConciergeBell size={13} aria-hidden="true" /> : <Star size={13} aria-hidden="true" />}
+              {found.kind === 'service' ? 'Service' : 'Product'}
+              <Status on={found.forSale}>{found.forSale ? 'For sale' : 'Not for sale'}</Status>
+              <Status on={found.forPurchase}>{found.forPurchase ? 'Product status on buy' : 'Not for purchase'}</Status>
             </div>
+            <p className="mt-1 text-base font-bold leading-tight text-text">{found.label}</p>
+            <p className="font-mono text-xs text-text-muted">{found.ref}</p>
+            <dl className="mt-2 border-t border-border pt-1">
+              <Fact label="ZRA Product Code">
+                <span className="font-mono font-normal">{found.zraProductCode || '—'}</span>
+                <span className={`size-2.5 rounded-full ${found.zraCodeIsDefault ? 'bg-success' : 'bg-warning'}`} title={found.zraCodeIsDefault ? 'ZRA registered' : 'ZRA pending'} />
+              </Fact>
+              <Fact label="Product Price (Incl.tax)">
+                {found.priceInclTax} {currency}
+              </Fact>
+              <Fact label="RRP">
+                {found.rrp} {currency}
+              </Fact>
+              <Fact label="Classification Code">
+                <span className="font-mono font-normal">{found.classificationCode || '—'}</span>
+              </Fact>
+            </dl>
+          </>
+        )}
+      </Card>
 
-            {tab === 'images' &&
-              (data.images.length === 0 ? (
-                <p className="text-sm text-text-faint italic px-1">No images uploaded for this product.</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {data.images.map((img, i) => (
-                    <a
-                      key={i}
-                      href={img.fullUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block w-24 h-24 rounded-lg border border-border overflow-hidden bg-surface transition-transform hover:scale-105 hover:shadow-sm"
-                    >
-                      <img src={img.thumbUrl} alt="" className="w-full h-full object-contain" />
-                    </a>
-                  ))}
-                </div>
-              ))}
-
-            {tab === 'warehouse' && (
-              <div className="rounded-lg border border-border overflow-hidden">
-                <table className="w-full text-sm [&_tbody_tr:hover]:bg-surface-hover">
-                  <thead>
-                    <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
-                      <th className="font-medium px-3 py-2.5">Warehouse</th>
-                      <th className="font-medium px-3 py-2.5 text-right">Number Of Unit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.warehouseStock.length === 0 ? (
-                      <tr>
-                        <td colSpan={2} className="px-3 py-4 text-center text-text-faint italic">
-                          No warehouse stock.
-                        </td>
-                      </tr>
-                    ) : (
-                      data.warehouseStock.map((w, i) => (
-                        <tr key={i} className="border-b border-border last:border-0">
-                          <td className="px-3 py-2 text-text!">{w.warehouse}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-text!">{w.quantity}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <td className="px-3 py-2 font-semibold text-text! text-right">Total:</td>
-                      <td className="px-3 py-2 font-semibold text-text! text-right tabular-nums">{data.totalStock}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
-          </div>
+      <div className="min-w-0">
+        <div className="flex justify-end gap-2">
+          {found?.canEdit && (
+            <Link to={ROUTES.productEdit.replace(':id', productId)} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
+              <SquarePen size={14} /> Edit
+            </Link>
+          )}
+          <button type="button" onClick={onClose} aria-label="Close" title="Close" className="rounded-lg border border-border px-2 py-1.5 text-text-muted hover:bg-surface-hover hover:text-text">
+            <X size={14} />
+          </button>
         </div>
-      )}
-    </Card>
+
+        <div role="tablist" className="flex gap-1 border-b border-border">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              className={`border-b-2 px-3 py-1.5 text-sm font-medium ${tab === t.key ? 'border-brand text-text' : 'border-transparent text-text-muted hover:text-text'}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {found && tab === 'images' && (
+          <div className="flex flex-wrap gap-2 pt-2">
+            {found.images.map((img, i) => (
+              <a key={i} href={img.fullUrl} target="_blank" rel="noreferrer" className="block h-24 w-24 overflow-hidden rounded-lg border border-border bg-surface hover:shadow-sm">
+                <img src={img.thumbUrl} alt="" className="h-full w-full object-contain" />
+              </a>
+            ))}
+          </div>
+        )}
+
+        {found && tab === 'warehouse' && (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase tracking-wide">
+                <th className="px-3 py-2 font-bold">Warehouse</th>
+                <th className="px-3 py-2 text-right font-bold">Number of units</th>
+              </tr>
+            </thead>
+            <tbody>
+              {found.warehouseStock.map((w, i) => (
+                <tr key={i} className="border-b border-border">
+                  <td className="px-3 py-1.5 text-text">{w.warehouse}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums text-text">{w.quantity}</td>
+                </tr>
+              ))}
+              <tr>
+                <td className="px-3 py-1.5 text-right font-semibold text-text">Total:</td>
+                <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-text">{found.totalStock}</td>
+              </tr>
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
   )
 }

@@ -1,23 +1,26 @@
 import { useState } from 'react'
 import { Upload, Link2, LoaderCircle, Check } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { useUploadProjectDocument, useLinkProjectDocument } from '../projectDocuments.queries'
+import { downloadProjectFile, useProjectDocuments, useUploadProjectDocument, useLinkProjectDocument } from '../projectDocuments.queries'
 import type { ProjectRow } from '../projects.queries'
 import { ProjectInfoCards } from './ProjectInfoRecap'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30 w-full'
 
-// Real "Documents" widget from projet/document.php — genuinely different
-// (and richer) than card.php's own embedded doc-generator widget (see
-// LinkedFilesCard, shown on the Project tab itself): this one supports
-// plain file upload and URL linking via core/actions_linkedfiles.inc.php,
-// the same generic handler every module's document.php shares (confirmed
-// by reading the source directly — see projectDocuments.queries.ts).
-// Upload/Link genuinely POST there. There's no JSON endpoint to list what's
-// already attached/linked though, so both tables below stay an honest
-// empty state — "No Registered Links" even matches the real page's own
-// wording for that case.
+// The project's Documents tab (classic projet/document.php) on projet/fapi/document.php: the attached files (downloaded with the key) and the
+// registered links, plus the upload and link forms (projectDocuments.queries.ts).
 export function ProjectDocumentsTab({ project }: { project: ProjectRow }) {
+  const docs = useProjectDocuments(project.id)
+  const state = (cols: number) =>
+    docs.isLoading ? (
+      <tr>
+        <td colSpan={cols} className="px-4 py-4 text-text-faint">Loading…</td>
+      </tr>
+    ) : docs.isError ? (
+      <tr>
+        <td colSpan={cols} className="px-4 py-4 text-danger">{docs.error instanceof Error ? docs.error.message : 'Could not load the documents.'}</td>
+      </tr>
+    ) : null
   return (
     <div className="space-y-3">
       <ProjectInfoCards project={project} />
@@ -39,11 +42,23 @@ export function ProjectDocumentsTab({ project }: { project: ProjectRow }) {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td colSpan={3} className="px-4 py-4 text-text-faint italic">
-                  No data source available — this backend has no endpoint to list attached files.
-                </td>
-              </tr>
+              {state(3)}
+              {docs.data && docs.data.files.length === 0 && (
+                <tr>
+                  <td colSpan={3} className="px-4 py-4 text-text-faint italic">None</td>
+                </tr>
+              )}
+              {docs.data?.files.map((f) => (
+                <tr key={f.name} className="border-b border-border last:border-0">
+                  <td className="px-4 py-2.5">
+                    <button type="button" onClick={() => void downloadProjectFile(f)} className="text-brand hover:underline text-left">
+                      {f.name}
+                    </button>
+                  </td>
+                  <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{f.sizeLabel}</td>
+                  <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{f.date}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -62,11 +77,24 @@ export function ProjectDocumentsTab({ project }: { project: ProjectRow }) {
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td colSpan={2} className="px-4 py-4 text-text-faint italic text-center">
-                  No Registered Links
-                </td>
-              </tr>
+              {state(2)}
+              {docs.data && docs.data.links.length === 0 && (
+                <tr>
+                  <td colSpan={2} className="px-4 py-4 text-text-faint italic text-center">
+                    No Registered Links
+                  </td>
+                </tr>
+              )}
+              {docs.data?.links.map((l) => (
+                <tr key={l.id} className="border-b border-border last:border-0">
+                  <td className="px-4 py-2.5">
+                    <a href={l.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                      {l.label || l.url}
+                    </a>
+                  </td>
+                  <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{l.date}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -100,7 +128,7 @@ function UploadForm({ project }: { project: ProjectRow }) {
       {upload.isError && <p className="text-xs text-danger mt-2">{upload.error instanceof Error ? upload.error.message : 'Upload failed.'}</p>}
       {upload.isSuccess && (
         <p className="flex items-center gap-1.5 text-xs text-success mt-2">
-          <Check size={12} /> File uploaded — this page has no listing endpoint to show it below, but the file was genuinely sent.
+          <Check size={12} /> File uploaded.
         </p>
       )}
     </Card>
@@ -130,7 +158,7 @@ function LinkForm({ project }: { project: ProjectRow }) {
       {link.isError && <p className="text-xs text-danger mt-2">{link.error instanceof Error ? link.error.message : 'Could not add this link.'}</p>}
       {link.isSuccess && (
         <p className="flex items-center gap-1.5 text-xs text-success mt-2">
-          <Check size={12} /> Link added — this page has no listing endpoint to show it below, but it was genuinely saved.
+          <Check size={12} /> Link added.
         </p>
       )}
     </Card>

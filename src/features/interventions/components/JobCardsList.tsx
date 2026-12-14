@@ -182,7 +182,7 @@ export function JobCardsList() {
                         <td className="px-4 py-3">
                           {r.companyId ? (
                             <Link to={ROUTES.customerDetail.replace(':id', String(r.companyId))} className="inline-flex items-center gap-2 text-brand hover:underline capitalize">
-                              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-[11px] font-bold text-white">{initials(r.company)}</span>
+                              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-white">{initials(r.company)}</span>
                               {r.company}
                             </Link>
                           ) : (

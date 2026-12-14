@@ -1,40 +1,36 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { FileEdit, Plus, ReceiptText, ShoppingCart, CalendarPlus, DollarSign, FileText, Search, X as XIcon } from 'lucide-react'
+import { FileText, Network, User, X as XIcon } from 'lucide-react'
 import { ROUTES } from '../../../routes'
-import { Card, ICON_STYLES, fmtZMW } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { DateRangeButton, useDateRange } from '../../../shared/components/DateRangeFilter'
+import { fmtZMW } from '../../../shared/components/dashboard/DashboardKit'
+import { StatusTabs, type StatusTab } from '../../../shared/components/StatusTabs'
 import { Avatar } from '../../../shared/components/Avatar'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
-import { formatMoney } from '../../../utils/format'
-import { useSalesOrderTotals, type OrderRow, type SalesOrdersSummary } from '../salesOrders.queries'
-import { BillOrdersDialog } from './BillOrdersDialog'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
+import { ListDateRange, ListKpiCard, ListKpiRow } from '../../../shared/components/ListKpiCard'
+import { isoInRange, usDateToIso } from '../../../utils/dates'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
+import { formatMoney, formatNumber } from '../../../utils/format'
+import { useOrderIdsForStatus, type OrderRow, type SalesOrdersSummary } from '../salesOrders.queries'
 
-type SortKey = 'ref' | 'refCustomer' | 'projectRef' | 'thirdParty' | 'city' | 'zipCode' | 'orderDate' | 'plannedDelivery' | 'amountExclTax' | 'author' | 'shippable' | 'billed' | 'status'
-
-const COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Ref', key: 'ref' },
-  { label: 'Ref. Order For Customer', key: 'refCustomer' },
-  { label: 'Project Ref', key: 'projectRef' },
-  { label: 'Third-Party', key: 'thirdParty' },
-  { label: 'City', key: 'city' },
-  { label: 'Zip Code', key: 'zipCode' },
-  { label: 'Order Date', key: 'orderDate' },
-  { label: 'Planned Date Of Delivery', key: 'plannedDelivery' },
-  { label: 'Amount (Excl. Tax)', key: 'amountExclTax' },
-  { label: 'Author', key: 'author' },
-  { label: 'Shippable', key: 'shippable' },
-  { label: 'Billed', key: 'billed' },
-  { label: 'Status', key: 'status' },
+// commande/list.php since the Dec 2026 server update (commande/js/salesorder-list.js, an AcwsList over salesoredr_ajax_list.php): its status tabs,
+// search, order-date range, four cards, columns and "Filtered totals" footer. Draft, Validated, Ordered, Delivered and Canceled are the order's own
+// status code; "Processed" (4) and "To bill" (-3) are applied by the server (commande/fapi/list.php?status=…, same orders as the classic list).
+const STATUS_TABS: StatusTab[] = [
+  { key: '', label: 'All' },
+  { key: '0', label: 'Draft' },
+  { key: '1', label: 'Validated' },
+  { key: '2', label: 'Ordered' },
+  { key: '3', label: 'Delivered' },
+  { key: '4', label: 'Processed' },
+  { key: '-3', label: 'To bill' },
+  { key: '-1', label: 'Canceled' },
 ]
-const COLUMN_LABELS = COLUMNS.map((c) => c.label)
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
+const SERVER_TABS = new Set(['4', '-3'])
 
 const STATUS_STYLES: Record<string, string> = {
   Validated: 'bg-warning-bg text-warning-fg',
   Cancelled: 'bg-neutral-bg text-neutral-fg',
+  Canceled: 'bg-neutral-bg text-neutral-fg',
   Draft: 'bg-info-bg text-info-fg',
   Closed: 'bg-success-bg text-success-fg',
 }
@@ -46,142 +42,105 @@ function StatusBadge({ status }: { status: string }) {
 function matchesSearch(order: OrderRow, query: string) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [order.ref, order.refCustomer, order.thirdParty, order.city].some((field) => field.toLowerCase().includes(q))
-}
-
-function sortValue(row: OrderRow, key: SortKey): string | number {
-  switch (key) {
-    case 'ref':
-      return row.ref
-    case 'refCustomer':
-      return row.refCustomer
-    case 'projectRef':
-      return row.projectRef
-    case 'thirdParty':
-      return row.thirdParty
-    case 'city':
-      return row.city
-    case 'zipCode':
-      return row.zipCode
-    case 'orderDate':
-      return row.orderDate
-    case 'plannedDelivery':
-      return row.plannedDelivery
-    case 'amountExclTax':
-      return row.amountExclTax
-    case 'author':
-      return row.author
-    case 'shippable':
-      return row.shippable ? 1 : 0
-    case 'billed':
-      return row.billed ? 1 : 0
-    case 'status':
-      return row.status
-  }
+  return [order.ref, order.refCustomer, order.thirdParty, order.zipCode, String(order.amountExclTax), formatMoney(order.amountExclTax)].some((field) => field.toLowerCase().includes(q))
 }
 
 export function OrdersList({ summary }: { summary: SalesOrdersSummary }) {
-  // Total orders, order value and the Validated / Draft counts come from the summary endpoint; the row-derived figures are the fallback.
-  const totals = useSalesOrderTotals().data
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
+  const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
-  const deferredSearch = useDeferredValue(search)
-  const dateRange = useDateRange()
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
   const [searchParams, setSearchParams] = useSearchParams()
-  // Real customer-scoping filter — reads OrderRow.socid (the list row's
-  // fk_soc, see salesOrders.queries.ts). Lets a customer's
-  // own Related Items tab ("View all" on Orders) link here instead of the
-  // legacy backend's own filtered list.php.
+  // ?customerId= (a customer's Related Items "View all") narrows the list to that customer, as the classic list's socid.
   const customerIdParam = searchParams.get('customerId')
   const customerId = customerIdParam ? Number(customerIdParam) : null
+  const serverIds = useOrderIdsForStatus(status, SERVER_TABS.has(status))
 
-  const customerScoped = useMemo(() => (customerId ? summary.orders.filter((o) => o.socid === customerId) : summary.orders), [summary.orders, customerId])
-  const customerName = customerId ? customerScoped[0]?.thirdParty : null
-  const filteredOrders = useMemo(
-    () => customerScoped.filter((o) => matchesSearch(o, deferredSearch) && dateRange.inRange(o.orderDate)),
-    [customerScoped, deferredSearch, dateRange],
+  const inView = useMemo(
+    () => summary.orders.filter((o) => (customerId === null || o.socid === customerId) && isoInRange(usDateToIso(o.orderDate), dateFrom, dateTo)),
+    [summary.orders, customerId, dateFrom, dateTo],
   )
-  const { sorted: sortedOrders, sort, toggleSort } = useSortableRows<OrderRow, SortKey>(filteredOrders, sortValue)
-  const pageOrders = sortedOrders.slice((page - 1) * perPage, page * perPage)
+  const rows = useMemo(() => {
+    if (!status) return inView
+    if (SERVER_TABS.has(status)) return serverIds.data ? inView.filter((o) => serverIds.data.has(o.id)) : undefined
+    return inView.filter((o) => o.statusCode === Number(status))
+  }, [inView, status, serverIds.data])
+  const customerName = customerId ? summary.orders.find((o) => o.socid === customerId)?.thirdParty : null
 
-  // Unbilled orders can be selected and billed in one go (one invoice per customer).
-  const [selected, setSelected] = useState<Set<number>>(new Set())
-  const [showBill, setShowBill] = useState(false)
-  const billable = pageOrders.filter((o) => !o.billed)
-  const allPageSelected = billable.length > 0 && billable.every((o) => selected.has(o.id))
-  function toggleOrder(id: number) {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-  function togglePage() {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (allPageSelected) billable.forEach((o) => next.delete(o.id))
-      else billable.forEach((o) => next.add(o.id))
-      return next
-    })
+  // Like the classic cards, these count what the table holds: tab, dates and search.
+  const shown = (rows ?? []).filter((o) => matchesSearch(o, search))
+  const cards = {
+    customers: new Set(shown.map((o) => o.socid ?? o.thirdParty)).size,
+    draft: shown.filter((o) => o.statusCode === 0).length,
+    validated: shown.filter((o) => o.statusCode === 1).length,
+    ttc: shown.reduce((sum, o) => sum + o.amountInclTax, 0),
+    billed: shown.filter((o) => o.billed).length,
   }
 
-  useEffect(() => {
-    setPage(1)
-  }, [dateRange.key, dateRange.customFrom, dateRange.customTo])
-
-  function handleSearchChange(value: string) {
-    setSearch(value)
-    setPage(1)
-  }
-
-  function handlePerPageChange(value: number) {
-    setPerPage(value)
-    setPage(1)
-  }
-
-  function getExportData() {
-    const rows = sortedOrders.map((o) => [
-      o.ref,
-      o.refCustomer,
-      o.projectRef,
-      o.thirdParty,
-      o.city,
-      o.zipCode,
-      o.orderDate,
-      o.plannedDelivery,
-      `${formatMoney(o.amountExclTax)} ZMW`,
-      o.author,
-      o.shippable ? 'Yes' : 'No',
-      o.billed ? 'Yes' : 'No',
-      o.status,
-    ])
-    return { headers: COLUMN_LABELS, rows }
-  }
+  const columns = useMemo<DataColumn<OrderRow>[]>(
+    () => [
+      {
+        key: 'ref',
+        header: 'Ref',
+        sort: true,
+        fit: true,
+        cell: (o) => (
+          <Link to={ROUTES.orderDetail.replace(':id', String(o.id))} className="inline-flex items-center gap-1 text-brand hover:underline">
+            <FileText size={13} /> {o.ref}
+          </Link>
+        ),
+      },
+      { key: 'refCustomer', header: 'Ref. Customer' },
+      { key: 'projectRef', header: 'Project', cell: (o) => (o.projectRef ? <span className="inline-flex items-center gap-1"><Network size={13} className="text-brand" /> {o.projectRef}</span> : '') },
+      {
+        key: 'thirdParty',
+        header: 'Third-party',
+        sort: true,
+        cell: (o) => {
+          const name = (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <Avatar name={o.thirdParty} size={22} color="bg-[#397db9]" className="text-[10px]" /> {o.thirdParty}
+            </span>
+          )
+          return o.socid ? (
+            <Link to={ROUTES.customerDetail.replace(':id', String(o.socid))} className="text-brand hover:underline">
+              {name}
+            </Link>
+          ) : (
+            name
+          )
+        },
+      },
+      { key: 'city', header: 'City', fit: true },
+      { key: 'zipCode', header: 'Zip Code', fit: true },
+      { key: 'orderDate', header: 'Order Date', sort: true, fit: true, value: (o) => `${usDateToIso(o.orderDate)} ${String(o.id).padStart(9, '0')}` , cell: (o) => o.orderDate },
+      { key: 'plannedDelivery', header: 'Delivery Date', sort: true, fit: true, value: (o) => usDateToIso(o.plannedDelivery), cell: (o) => o.plannedDelivery },
+      { key: 'amountExclTax', header: 'Amount (excl. tax)', sort: true, num: true, cell: (o) => formatMoney(o.amountExclTax) },
+      {
+        key: 'author',
+        header: 'Author',
+        cell: (o) =>
+          o.authorLogin ? (
+            o.authorId ? (
+              <Link to={ROUTES.userDetail.replace(':id', String(o.authorId))} className="inline-flex items-center gap-1 text-brand hover:underline">
+                <User size={13} /> {o.authorLogin}
+              </Link>
+            ) : (
+              <span className="inline-flex items-center gap-1"><User size={13} /> {o.authorLogin}</span>
+            )
+          ) : null,
+      },
+      { key: 'billed', header: 'Billed', fit: true, cell: (o) => (o.billed ? 'Yes' : 'No') },
+      { key: 'status', header: 'Status', sort: true, fit: true, value: (o) => o.status, cell: (o) => <StatusBadge status={o.status} /> },
+    ],
+    [],
+  )
 
   return (
-    // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx / StickyFormShell.tsx — lets
-    // the table Card stretch to fill leftover height so ListPagination sits flush against
-    // main's true bottom even with few rows, and the header sticks flush at the true top.
+    // -m-6 + flex-1 flex-col: same pattern as InvoicesList.tsx.
     <div className="-m-6 flex-1 flex flex-col min-h-0">
-      <div className="sticky -top-6 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-6 py-3 dark:bg-gray-950">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <FileEdit size={20} className="text-brand" /> Orders
-        </h2>
-        <div className="flex items-center gap-2">
-          {selected.size > 0 && (
-            <button type="button" onClick={() => setShowBill(true)} className="flex items-center gap-1.5 rounded-lg border border-brand px-3 py-2 text-sm font-medium text-brand hover:bg-brand/5">
-              <ReceiptText size={14} /> Bill {selected.size} selected
-            </button>
-          )}
-          <Link to={ROUTES.orderCreate} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-            <Plus size={14} /> New Order
-          </Link>
-        </div>
-      </div>
-
-      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
+      <BannerNote>Customer orders with delivery dates and billing status.</BannerNote>
+      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-[16px] py-4">
         {customerId && (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-brand/30 bg-brand/5 px-4 py-2 text-sm">
             <span className="text-text!">
@@ -200,147 +159,52 @@ export function OrdersList({ summary }: { summary: SalesOrdersSummary }) {
             </button>
           </div>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <Card className="!p-3 !flex-row items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">Total Orders</p>
-              <p className="text-xl font-bold text-text! mt-1">{totals?.count ?? summary.totalOrders}</p>
-              <p className="text-xs text-text-faint mt-0.5">All order records</p>
-            </div>
-            <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${ICON_STYLES.blue}`}>
-              <ShoppingCart size={20} />
-            </span>
-          </Card>
-          <Card className="!p-3 !flex-row items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">Orders This Month</p>
-              <p className="text-xl font-bold text-text! mt-1">{summary.ordersThisMonth}</p>
-              <p className="text-xs text-text-faint mt-0.5">Created this month</p>
-            </div>
-            <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${ICON_STYLES.cyan}`}>
-              <CalendarPlus size={20} />
-            </span>
-          </Card>
-          <Card className="!p-3 !flex-row items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">Total Order Amount</p>
-              <p className="text-xl font-bold text-text! mt-1">{fmtZMW(totals?.totals.total_ttc ?? summary.totalOrderAmount)}</p>
-              <p className="text-xs text-text-faint mt-0.5">{totals ? 'Total order value, incl. tax' : 'Total order value, excl. tax'}</p>
-            </div>
-            <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${ICON_STYLES.green}`}>
-              <DollarSign size={20} />
-            </span>
-          </Card>
-          <Card className="!p-3 !flex-row items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">Order Status</p>
-              <p className="text-xl font-bold text-text! mt-1">
-                {totals?.by_status.validated ?? summary.validatedCount} <span className="text-xs font-normal text-text-faint">Validated</span>
-              </p>
-              <p className="text-sm font-semibold text-text! mt-0.5">
-                {totals?.by_status.draft ?? summary.draftCount} <span className="text-xs font-normal text-text-faint">Draft</span>
-              </p>
-            </div>
-            <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${ICON_STYLES.indigo}`}>
-              <FileText size={20} />
-            </span>
-          </Card>
-        </div>
+        <ListKpiRow count={4}>
+          <ListKpiCard label="Customers" value={formatNumber(cards.customers)} caption="third-parties in this view" />
+          <ListKpiCard label="Orders" value={formatNumber(shown.length)} caption={`Draft: ${cards.draft} · Validated: ${cards.validated}`} />
+          <ListKpiCard label="Total TTC" value={fmtZMW(cards.ttc)} caption="filtered set" />
+          <ListKpiCard label="Billed" value={formatNumber(cards.billed)} caption="orders with invoice created" tone="ok" />
+        </ListKpiRow>
 
-        <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-          <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
-            <select
-              value={perPage}
-              onChange={(e) => handlePerPageChange(Number(e.target.value))}
-              className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <div className="relative w-48">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
-              />
-            </div>
-            <TableExportButtons title="Orders" getExportData={getExportData} />
-            <DateRangeButton state={dateRange} />
-          </div>
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10">
-              <TheadRow>
-                <th className="px-4 py-3 w-8">
-                  <input type="checkbox" aria-label="Select unbilled orders on this page" checked={allPageSelected} disabled={billable.length === 0} onChange={togglePage} />
-                </th>
-                {COLUMNS.map((col) => (
-                  <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort}>
-                    {col.label}
-                  </Th>
-                ))}
-              </TheadRow>
-            </thead>
-            <tbody>
-              {summary.orders.length === 0 ? (
-                <tr>
-                  <td className="px-4 py-4 text-text-faint italic" colSpan={COLUMN_LABELS.length + 1}>
-                    No Data Available In Table
-                  </td>
-                </tr>
-              ) : filteredOrders.length === 0 ? (
-                <tr>
-                  <td className="px-4 py-4 text-text-faint italic" colSpan={COLUMN_LABELS.length + 1}>
-                    No orders match "{search}".
-                  </td>
-                </tr>
-              ) : (
-                pageOrders.map((o) => (
-                  <tr key={o.ref} className="border-b border-border">
-                    <td className="px-4 py-3">
-                      <input type="checkbox" aria-label={`Select ${o.ref}`} checked={selected.has(o.id)} disabled={o.billed} onChange={() => toggleOrder(o.id)} />
-                    </td>
-                    <td className="px-4 py-3">
-                      <Link to={ROUTES.orderDetail.replace(':id', String(o.id))} className="text-brand hover:underline">
-                        {o.ref}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-text-muted">{o.refCustomer}</td>
-                    <td className="px-4 py-3 text-text-muted">{o.projectRef}</td>
-                    <td className="px-4 py-3 text-text!">{o.thirdParty}</td>
-                    <td className="px-4 py-3 text-text-muted">{o.city}</td>
-                    <td className="px-4 py-3 text-text-muted">{o.zipCode}</td>
-                    <td className="px-4 py-3 text-text-muted whitespace-nowrap">{o.orderDate}</td>
-                    <td className="px-4 py-3 text-text-muted whitespace-nowrap">{o.plannedDelivery}</td>
-                    <td className="px-4 py-3 text-text! text-right tabular-nums">{formatMoney(o.amountExclTax)} ZMW</td>
-                    <td className="px-4 py-3 text-text-muted">
-                      {o.author && (
-                        <span className="flex items-center gap-1.5 whitespace-nowrap">
-                          <Avatar name={o.author} size={20} color="bg-teal-500" className="text-[9px]" /> {o.author}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-text-muted">{o.shippable ? 'Yes' : 'No'}</td>
-                    <td className="px-4 py-3 text-text-muted">{o.billed ? 'Yes' : 'No'}</td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={o.status} />
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-          </div>
-        </Card>
+        {serverIds.isError && <p className="text-sm text-danger">Could not load this tab from the server.</p>}
+
+        <DataTable
+          mode="client"
+          columns={columns}
+          rows={rows}
+          loading={SERVER_TABS.has(status) && serverIds.isLoading}
+          getRowId={(o) => String(o.id)}
+          initialQuery={{ sort: 'orderDate', dir: 'desc' }}
+          searchPlaceholder="Search ref, customer ref, third-party, zip, amount…"
+          searchMatch={(o, q) => matchesSearch(o, q)}
+          onSearch={setSearch}
+          resetKey={`${status}|${dateFrom}|${dateTo}|${customerId ?? ''}`}
+          emptyTitle="No orders"
+          emptyText="Adjust the filters or create a new order."
+          leading={<StatusTabs tabs={STATUS_TABS} value={status} onChange={setStatus} />}
+          filters={<ListDateRange fromLabel="Order date from" toLabel="Order date to" from={dateFrom} to={dateTo} onFrom={setDateFrom} onTo={setDateTo} />}
+          canClear={Boolean(status || dateFrom || dateTo)}
+          onClear={() => {
+            setStatus('')
+            setDateFrom('')
+            setDateTo('')
+          }}
+          exportTitle="Orders"
+          exportData={(list) => ({
+            headers: ['Ref', 'Ref. Customer', 'Project', 'Third-party', 'City', 'Zip Code', 'Order Date', 'Delivery Date', 'Amount (excl. tax)', 'Author', 'Billed', 'Status'],
+            rows: list.map((o) => [o.ref, o.refCustomer, o.projectRef, o.thirdParty, o.city, o.zipCode, o.orderDate, o.plannedDelivery, formatMoney(o.amountExclTax), o.authorLogin, o.billed ? 'Yes' : 'No', o.status]),
+          })}
+          footerRow={(list) => (
+            <tr className="border-t border-border bg-surface font-bold text-text!">
+              <th colSpan={8} className="px-4 py-3 text-right">
+                Filtered totals ({formatNumber(list.length)} orders)
+              </th>
+              <th className="px-4 py-3 text-right tabular-nums">{formatMoney(list.reduce((sum, o) => sum + o.amountExclTax, 0))}</th>
+              <th colSpan={3} />
+            </tr>
+          )}
+        />
       </div>
-      <ListPagination page={page} perPage={perPage} total={filteredOrders.length} onPageChange={setPage} edgeToEdge />
-      {showBill && <BillOrdersDialog orderIds={Array.from(selected)} onClose={() => setShowBill(false)} onDone={() => setSelected(new Set())} />}
     </div>
   )
 }

@@ -74,7 +74,7 @@ function MonthEnd() {
   const pages = Math.max(1, Math.ceil(rows.length / 25))
   const pg = Math.min(page, pages)
   const t = rows.reduce((a, r) => ({ base: a.base + r.base, commission: a.commission + r.commission, overtime: a.overtime + r.overtime, absent: a.absent + r.absent_deduction, total: a.total + r.total }), { base: 0, commission: 0, overtime: 0, absent: 0, total: 0 })
-  const small = 'text-[11px] text-text-muted'
+  const small = 'text-sm text-text-muted'
   return (
     <Panel
       title="Month-end pay"

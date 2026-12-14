@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import { useZraStockList, type ZraStockListItem } from '../zra.queries'
 import { BackendUnavailableInline, isBackendUnavailable } from '../../../shared/components/BackendUnavailable'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
 import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
 
 const dash = (v: string | number | null | undefined) => (v === '' || v === null || v === undefined ? '-' : v)
@@ -10,7 +9,7 @@ const dash = (v: string | number | null | undefined) => (v === '' || v === null 
 const PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100]
 
 const COLUMNS: DataColumn<ZraStockListItem>[] = [
-  { key: 'sno', header: 'S No', num: true },
+  { key: 'sno', header: 'S No', num: true, fit: true },
   { key: 'itemCode', header: 'Item Code', sort: true, value: (i) => dash(i.itemCode) },
   { key: 'itemClassCode', header: 'Item Classification Code', sort: true, value: (i) => dash(i.itemClassCode) },
   { key: 'itemName', header: 'Item Name', sort: true, value: (i) => dash(i.itemName), cell: (i) => <span className="font-medium">{dash(i.itemName)}</span> },
@@ -106,11 +105,6 @@ export function ZraStockList() {
     [],
   )
 
-  const getExportData = () => ({
-    headers: ['S No', 'Item Code', 'Item Classification Code', 'Item Name', 'Quantity', 'Supply Amount'],
-    rows: (data?.items ?? []).map((item) => [String(item.sno), String(dash(item.itemCode)), String(dash(item.itemClassCode)), String(dash(item.itemName)), String(item.quantity), String(item.supplyAmount)]),
-  })
-
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       {data?.resultMessage && (
@@ -132,7 +126,11 @@ export function ZraStockList() {
         searchPlaceholder="Search item code, class or name…"
         emptyTitle="No data available"
         getRowId={(i) => i.itemCode}
-        actions={<TableExportButtons title="ZRA Stock List" getExportData={getExportData} />}
+        exportTitle="ZRA Stock List"
+        exportData={(list) => ({
+          headers: ['S No', 'Item Code', 'Item Classification Code', 'Item Name', 'Quantity', 'Supply Amount'],
+          rows: list.map((item) => [String(item.sno), String(dash(item.itemCode)), String(dash(item.itemClassCode)), String(dash(item.itemName)), String(item.quantity), String(item.supplyAmount)]),
+        })}
       />
       {selected && <DetailsModal item={selected} onClose={() => setSelected(null)} />}
     </div>

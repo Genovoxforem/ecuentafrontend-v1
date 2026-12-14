@@ -22,6 +22,7 @@ export function ZraGatewayList({
   searchPlaceholder,
   columns,
   defaultSort,
+  emptyText = 'Try a different search, or fetch again after ZRA updates.',
 }: {
   kind: ZraItemsKind
   note: string
@@ -30,6 +31,7 @@ export function ZraGatewayList({
   searchPlaceholder: string
   columns: GatewayColumn[]
   defaultSort: string
+  emptyText?: string
 }) {
   const [query, setQuery] = useState<ZraItemsQuery>({ page: 1, per: 15, q: '', sort: defaultSort, dir: 'asc' })
   const [exporting, setExporting] = useState<'pdf' | 'csv' | null>(null)
@@ -84,7 +86,7 @@ export function ZraGatewayList({
         perPageOptions={ZRA_ITEMS_PER_PAGE}
         loadingText="Loading from the ZRA server…"
         emptyTitle="No items returned"
-        emptyText="Try a different search, or fetch again after ZRA updates."
+        emptyText={emptyText}
         getRowId={(r, i) => `${r.code}-${i}`}
         actions={(['pdf', 'csv'] as const).map((f) => (
           <button key={f} type="button" onClick={() => void exportFile(f)} disabled={exporting !== null} className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-60">

@@ -51,9 +51,10 @@ export async function fapiGet<T>(path: string, params?: Record<string, string | 
   }
 }
 
-export async function fapiPost<T>(path: string, payload: unknown, params?: Record<string, string | number | undefined>): Promise<T> {
+// timeoutMs: a longer wait than the 15 s default for a call that may reach another server (a sale validated and sent to ZRA).
+export async function fapiPost<T>(path: string, payload: unknown, params?: Record<string, string | number | undefined>, timeoutMs?: number): Promise<T> {
   try {
-    const res = requireJson(await fapi.post<FapiEnvelope<T>>(path, payload, { params }))
+    const res = requireJson(await fapi.post<FapiEnvelope<T>>(path, payload, { params, ...(timeoutMs ? { timeout: timeoutMs } : {}) }))
     if (res.data.success === false) throw new Error(errorText(res.data, 'Request failed.'))
     return res.data.data
   } catch (e) {

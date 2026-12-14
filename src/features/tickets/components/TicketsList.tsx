@@ -1,16 +1,13 @@
-import { useEffect, useState, type ComponentType } from 'react'
-import { Link } from 'react-router-dom'
+import { useMemo, useState, type ComponentType } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   ClipboardList,
   CalendarDays,
   PencilLine,
   UserCheck,
-  Eye,
   Lock,
   ChevronDown,
   PlayCircle,
-  Search,
-  ChevronRight,
   Plus,
   List,
   Mail,
@@ -21,48 +18,24 @@ import {
   CheckCircle2,
   XCircle,
   Filter,
-  Rows3,
-  Rows2,
   Truck,
   Ticket as TicketIcon,
 } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { Avatar } from '../../../shared/components/Avatar'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
-import { TICKET_STATUS_FILTERS, useChangeTicketStatus, useTicketTypeOptions, useTicketsList, useTicketStats, type TicketRow } from '../tickets.queries'
-import { useAgendaFilterOptions } from '../../agenda/calendarApi.queries'
-import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
+import { useDateRange } from '../../../shared/components/DateRangeFilter'
+import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
+import { useChangeTicketStatus, useTicketFormOptions, useTicketsList, useTicketStats, type TicketListFilters, type TicketRow } from '../tickets.queries'
+import { TicketFiltersDialog } from './TicketFiltersDialog'
+import { DEFAULT_TICKET_FILTERS, ticketFilterCount, type TicketFilterFields } from '../ticketFilters'
 import { ROUTES } from '../../../routes'
 
-const PAGE_SIZES = [10, 15, 25, 50]
-
-type SortKey = 'ref' | 'subject' | 'type' | 'thirdParty' | 'author' | 'assignedTo' | 'dateCreate' | 'status'
-
-// This page's real backend (ticket/ticket_list_ajax.php) paginates
-// server-side, so sorting applies within the loaded page only — same
-// caveat as this app's other server-paginated lists (ContactListPage.tsx).
-function sortValue(t: TicketRow, key: SortKey): string | number {
-  switch (key) {
-    case 'ref':
-      return t.ref
-    case 'subject':
-      return t.subject
-    case 'type':
-      return t.type ?? ''
-    case 'thirdParty':
-      return t.thirdParty ?? ''
-    case 'author':
-      return t.author
-    case 'assignedTo':
-      return t.assignedTo ?? ''
-    case 'dateCreate':
-      return t.dateCreate
-    case 'status':
-      return t.status
-  }
-}
+// The classic list's "Show entries" choices (-1 = All).
+const PAGE_SIZES = [15, 25, 50, 100, 250, 500, -1]
+// The server's sort field of each sortable column (the classic table sorts on Ref, Subject and Creation Date only).
+const SORT_FIELDS = ['ticket_ref', 'subject', 'datec'] as const
+const HEADERS = ['Ref', 'Author', 'Subject', 'Request Type', 'Third-Party', 'Jobcards', 'Creation Date', 'Close Date', 'Assigned To', 'Status']
 
 // Reference's own status colors, straight from ticket_stats_ajax.php's real
 // $statusDefs array — reused per-row here (the list endpoint's own `status`
@@ -176,79 +149,166 @@ function typeColor(label: string): string {
   return TYPE_PALETTE[hash % TYPE_PALETTE.length]
 }
 
-// The rows come from ticket/fapi/list.php (List and My Tickets: status group, type, assigned-to and search are its own parameters, mine=1 for My Tickets;
-// the date range and the author filter are applied to the rows it sent, see useTicketsList in tickets.queries.ts). The cards and the per-status pills
-// still come from the classic ticket/ticket_stats_ajax.php (colors, icons and counts), which needs the classic session: ticket/fapi has no stats endpoint.
-export function TicketsList({ defaultMine = false, projectId, embedded = false }: { defaultMine?: boolean; projectId?: number; embedded?: boolean }) {
-  // "Open (All)" first, as the classic Ticket / List / My Tickets menu entries open it.
-  const [status, setStatus] = useState('openall')
-  const [typeCode, setTypeCode] = useState('')
-  const [mine, setMine] = useState(defaultMine)
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
-  const [assignedFilter, setAssignedFilter] = useState('')
-  const [createdByFilter, setCreatedByFilter] = useState('')
-  const [showFilters, setShowFilters] = useState(false)
-  const [dense, setDense] = useState(false)
-  const [page, setPage] = useState(0)
-  const [pageSize, setPageSize] = useState(15)
+const ticketPath = (t: TicketRow) => ROUTES.ticketDetail.replace(':id', String(t.id))
+const dash = <span className="text-text-faint">—</span>
+// A link or button inside a row must not also open the ticket (the row's own click).
+const own = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput.trim()), 300)
-    return () => clearTimeout(t)
-  }, [searchInput])
+function Person({ name, userId }: { name: string; userId: string | null }) {
+  if (!name) return dash
+  const inner = (
+    <>
+      <Avatar name={name} size={22} color="bg-indigo-500" /> {name}
+    </>
+  )
+  return userId ? (
+    <Link to={ROUTES.userDetail.replace(':id', userId)} onClick={own} className="inline-flex items-center gap-2 whitespace-nowrap text-brand hover:underline">
+      {inner}
+    </Link>
+  ) : (
+    <span className="inline-flex items-center gap-2 whitespace-nowrap text-text-muted">{inner}</span>
+  )
+}
+
+const COLUMNS: DataColumn<TicketRow>[] = [
+  {
+    key: 'ref',
+    header: 'Ref',
+    sort: 'ticket_ref',
+    fit: true,
+    cell: (t) => (
+      <Link to={ticketPath(t)} onClick={own} className="inline-flex items-center gap-1.5 font-medium text-brand hover:underline">
+        <TicketIcon size={13} className="shrink-0" /> {t.ref}
+      </Link>
+    ),
+  },
+  { key: 'author', header: 'Author', cell: (t) => <Person name={t.author} userId={t.authorUserId} /> },
+  { key: 'subject', header: 'Subject', sort: 'subject' },
+  {
+    key: 'type',
+    header: 'Request Type',
+    cell: (t) =>
+      t.type ? (
+        <span style={{ backgroundColor: `${typeColor(t.type)}22`, color: typeColor(t.type) }} className="inline-block whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium">
+          {t.type}
+        </span>
+      ) : (
+        dash
+      ),
+  },
+  {
+    key: 'thirdParty',
+    header: 'Third-Party',
+    cell: (t) => {
+      if (!t.thirdParty) return dash
+      const inner = (
+        <>
+          <Avatar name={t.thirdParty} size={22} color="bg-brand" /> {t.thirdParty}
+          {t.thirdPartySubtitle && <span className="text-xs text-text-faint">({t.thirdPartySubtitle})</span>}
+        </>
+      )
+      return t.thirdPartySocid ? (
+        <Link to={ROUTES.customerDetail.replace(':id', t.thirdPartySocid)} onClick={own} className="inline-flex items-center gap-2 whitespace-nowrap text-brand hover:underline">
+          {inner}
+        </Link>
+      ) : (
+        <span className="inline-flex items-center gap-2 whitespace-nowrap text-text-muted">{inner}</span>
+      )
+    },
+  },
+  {
+    key: 'jobcards',
+    header: 'Jobcards',
+    // Every linked job card, as the classic list prints them.
+    cell: (t) =>
+      t.jobcards ? (
+        <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-text-muted">
+          <Truck size={12} className="text-text-faint" /> {t.jobcards}
+        </span>
+      ) : (
+        dash
+      ),
+  },
+  { key: 'dateCreate', header: 'Creation Date', sort: 'datec', fit: true },
+  { key: 'dateClose', header: 'Close Date', fit: true, cell: (t) => t.dateClose || dash },
+  { key: 'assignedTo', header: 'Assigned To', cell: (t) => <Person name={t.assignedTo} userId={t.assignedToUserId} /> },
+  {
+    key: 'status',
+    header: 'Status',
+    fit: true,
+    cell: (t) => (
+      <span style={{ backgroundColor: `${STATUS_COLOR[t.statusCode] ?? '#6c757d'}22`, color: STATUS_COLOR[t.statusCode] ?? '#6c757d' }} className="inline-block rounded px-2 py-0.5 text-xs font-medium">
+        {t.status}
+      </span>
+    ),
+  },
+  {
+    key: 'actions',
+    header: 'Actions',
+    fit: true,
+    cell: (t) => (
+      <div className="flex justify-center" onClick={own}>
+        <QuickStatus ticket={t} />
+      </div>
+    ),
+  },
+]
+
+// The rows come from ticket/fapi/ticket_list.php (every filter is its own parameter, mode=mine for My Tickets, server-side paging and sorting);
+// the cards and the per-status pills from ticket/fapi/ticket_stats.php (colors, icons and counts). See tickets.queries.ts.
+export function TicketsList({ defaultMine = false, projectId, embedded = false }: { defaultMine?: boolean; projectId?: number; embedded?: boolean }) {
+  const navigate = useNavigate()
+  // "Open (All)" first, as the classic Ticket / List / My Tickets menu entries open it.
+  const [fields, setFields] = useState<TicketFilterFields>(DEFAULT_TICKET_FILTERS)
+  const [showFilters, setShowFilters] = useState(false)
+  const [query, setQuery] = useState<DataTableQuery>({ page: 1, per: PAGE_SIZES[0], q: '', sort: 'datec', dir: 'desc' })
+  const dateRange = useDateRange()
+
+  const apply = (next: TicketFilterFields) => {
+    setFields(next)
+    setQuery((q) => ({ ...q, page: 1 }))
+  }
+  const clearFilters = () => {
+    apply(DEFAULT_TICKET_FILTERS)
+    dateRange.clear()
+  }
 
   const { data: stats } = useTicketStats(projectId)
-  const { data: filterOptions } = useAgendaFilterOptions()
-  const { data: typeOptions } = useTicketTypeOptions()
-  const { data, isLoading, isError, error, refetch } = useTicketsList(
-    { status, mine, dateFrom, dateTo, assignedToUserId: assignedFilter, createdByUserId: createdByFilter, search, typeCode, projectId },
-    page,
-    pageSize,
-  )
-  const rows = data?.rows ?? []
-  const { sorted: sortedRows, sort, toggleSort } = useSortableRows<TicketRow, SortKey>(rows, sortValue)
-  const cellPad = dense ? 'py-1.5' : 'py-2'
-  // ticket/fapi/list.php does not carry the linked job cards (only the classic handler, used for a project's list, does): the column is shown when a row has some.
-  const showJobcards = rows.some((t) => t.jobcards)
-
-  function getExportData() {
-    return {
-      headers: ['Ref', 'Author', 'Subject', 'Request Type', 'Third Party', ...(showJobcards ? ['Jobcards'] : []), 'Created', 'Close Date', 'Assigned To', 'Status'],
-      rows: sortedRows.map((t) => [t.ref, t.author, t.subject, t.type ?? '', t.thirdParty ?? '', ...(showJobcards ? [t.jobcards] : []), t.dateCreate, t.dateClose, t.assignedTo ?? '', t.status]),
-    }
+  const { data: options } = useTicketFormOptions()
+  const filters: TicketListFilters = {
+    ...fields,
+    mine: defaultMine,
+    dateFrom: dateRange.iso?.from,
+    dateTo: dateRange.iso?.to,
+    search: query.q.trim(),
+    sortField: SORT_FIELDS.find((s) => s === query.sort),
+    sortOrder: query.dir,
+    projectId,
   }
+  const { data, isLoading, isFetching, error, refetch } = useTicketsList(filters, query.page - 1, query.per)
+  const count = ticketFilterCount(fields, Boolean(dateRange.iso))
+  const pageInfo = useMemo(() => (data ? { page: query.page, filtered: data.filtered, pages: query.per > 0 ? Math.max(1, Math.ceil(data.filtered / query.per)) : 1 } : undefined), [data, query.page, query.per])
 
-  function resetPage() {
-    setPage(0)
-  }
-
-  return (
-    <div className="space-y-4">
-      {embedded ? (
+  const content = (
+    <>
+      {/* the classic title row (title + New); where the page banner is shown it takes this row over */}
+      {!embedded && (
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-xl font-bold text-text!">
+            <TicketIcon size={20} className="text-brand" /> {defaultMine ? 'My Tickets' : 'List of tickets'}
+          </h2>
+          <Link to={ROUTES.ticketNew} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+            <Plus size={15} /> New Ticket
+          </Link>
+        </div>
+      )}
+      {embedded && (
         <div className="flex items-center justify-between gap-3">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-text! underline underline-offset-4 decoration-text-faint/50">
             <TicketIcon size={15} className="text-brand" /> List of tickets
           </h3>
-          <Link to={ROUTES.ticketNew} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-hover shrink-0">
+          <Link to={ROUTES.ticketNew} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-hover">
             <Plus size={13} /> New
-          </Link>
-        </div>
-      ) : (
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="flex items-center gap-1 text-xs text-text-faint [[data-theme=blue-metal]_&]:hidden">
-              Ticket <ChevronRight size={11} /> List of Tickets
-            </p>
-            <h2 className="flex items-center gap-2 text-xl font-bold text-text!">
-              <TicketIcon size={20} className="text-brand" /> List of Tickets
-            </h2>
-            <p className="text-xs text-text-faint [[data-theme=blue-metal]_&]:hidden">Manage and track all your support tickets in one place.</p>
-          </div>
-          <Link to={ROUTES.ticketNew} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover shrink-0">
-            <Plus size={15} /> New Ticket
           </Link>
         </div>
       )}
@@ -280,17 +340,14 @@ export function TicketsList({ defaultMine = false, projectId, embedded = false }
       {stats && (
         <div className="flex flex-wrap gap-2">
           {stats.byStatus.map((s) => {
-            const active = status === s.code || (status === '-1' && s.code === 'all')
-            const value = s.code === 'all' ? '-1' : s.code
+            const value = s.code === 'all' ? '-1' : String(s.code)
+            const active = fields.status === value
             const Icon = STATUS_ICON[s.icon] ?? List
             return (
               <button
                 key={s.code}
                 type="button"
-                onClick={() => {
-                  resetPage()
-                  setStatus(value)
-                }}
+                onClick={() => apply({ ...fields, status: value })}
                 style={active ? { backgroundColor: s.color, borderColor: s.color } : { borderColor: s.color, color: s.color }}
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${active ? 'text-white' : 'bg-transparent'}`}
               >
@@ -301,308 +358,60 @@ export function TicketsList({ defaultMine = false, projectId, embedded = false }
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setShowFilters((v) => !v)}
-          className={`flex items-center gap-1.5 h-9 px-3 rounded-md border text-sm font-medium ${
-            showFilters ? 'bg-brand text-white border-brand' : 'border-input-border text-text-muted hover:bg-surface-hover'
-          }`}
-        >
-          <Filter size={13} /> Filter
-        </button>
-        <input
-          type="date"
-          value={dateFrom}
-          onChange={(e) => {
-            resetPage()
-            setDateFrom(e.target.value)
-          }}
-          className="h-9 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30"
-        />
-        <span className="text-text-faint text-sm">→</span>
-        <input
-          type="date"
-          value={dateTo}
-          onChange={(e) => {
-            resetPage()
-            setDateTo(e.target.value)
-          }}
-          className="h-9 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30"
-        />
-        <div className="relative flex-1 min-w-[220px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint pointer-events-none" />
-          <input
-            value={searchInput}
-            onChange={(e) => {
-              resetPage()
-              setSearchInput(e.target.value)
-            }}
-            placeholder="Search by subject, ref, customer…"
-            className="w-full h-9 pl-8 pr-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30"
-          />
-        </div>
-        <select
-          value={pageSize}
-          onChange={(e) => {
-            resetPage()
-            setPageSize(Number(e.target.value))
-          }}
-          className="h-9 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30"
-        >
-          {PAGE_SIZES.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={() => setDense((v) => !v)}
-          title={dense ? 'Comfortable rows' : 'Compact rows'}
-          className="flex items-center justify-center h-9 w-9 rounded-md border border-input-border text-text-muted hover:bg-surface-hover"
-        >
-          {dense ? <Rows3 size={15} /> : <Rows2 size={15} />}
-        </button>
-      </div>
+      <DataTable
+        mode="server"
+        columns={COLUMNS}
+        rows={data?.rows}
+        query={query}
+        onQueryChange={setQuery}
+        pageInfo={pageInfo}
+        perPageOptions={PAGE_SIZES}
+        loading={isLoading}
+        loadingText="Loading tickets…"
+        fetching={isFetching}
+        error={error}
+        onRetry={() => refetch()}
+        getRowId={(t) => String(t.id)}
+        onRowClick={(t) => navigate(ticketPath(t))}
+        searchPlaceholder="Search"
+        emptyTitle="No tickets found."
+        canClear={count > 0}
+        onClear={clearFilters}
+        filters={
+          <button type="button" onClick={() => setShowFilters(true)} className="flex items-center gap-1.5 rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-sm font-medium text-text-muted hover:bg-surface-hover">
+            <Filter size={13} /> Filter
+            {count > 0 && <span className="rounded-full bg-brand px-1.5 text-xs font-bold text-white">{count}</span>}
+          </button>
+        }
+        exportTitle="List of Tickets"
+        exportData={(list) => ({
+          headers: HEADERS,
+          rows: list.map((t) => [t.ref, t.author, t.subject, t.type, t.thirdParty, t.jobcards, t.dateCreate, t.dateClose, t.assignedTo, t.status]),
+        })}
+      />
 
       {showFilters && (
-        <Card className="!h-auto flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-text-muted">
-            Status
-            <select
-              value={status}
-              onChange={(e) => {
-                resetPage()
-                setStatus(e.target.value)
-              }}
-              className="h-8 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm"
-            >
-              {TICKET_STATUS_FILTERS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-sm text-text-muted">
-            Request type
-            <select
-              value={typeCode}
-              onChange={(e) => {
-                resetPage()
-                setTypeCode(e.target.value)
-              }}
-              className="h-8 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm"
-            >
-              <option value="">Any</option>
-              {(typeOptions ?? []).map((t) => (
-                <option key={t.code} value={t.code}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-sm text-text-muted">
-            <input
-              type="checkbox"
-              checked={mine}
-              onChange={(e) => {
-                resetPage()
-                setMine(e.target.checked)
-              }}
-              className="rounded border-input-border"
-            />
-            My tickets only
-          </label>
-          <label className="flex items-center gap-2 text-sm text-text-muted">
-            Assigned to
-            <select
-              value={assignedFilter}
-              onChange={(e) => {
-                resetPage()
-                setAssignedFilter(e.target.value)
-              }}
-              className="h-8 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm"
-            >
-              <option value="">Anyone</option>
-              {(filterOptions?.users ?? []).map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-sm text-text-muted">
-            Created by
-            <select
-              value={createdByFilter}
-              onChange={(e) => {
-                resetPage()
-                setCreatedByFilter(e.target.value)
-              }}
-              className="h-8 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm"
-            >
-              <option value="">Anyone</option>
-              {(filterOptions?.users ?? []).map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </Card>
+        <TicketFiltersDialog
+          applied={fields}
+          options={options}
+          dateRange={dateRange}
+          onApply={(next) => {
+            apply(next)
+            setShowFilters(false)
+          }}
+          onClear={clearFilters}
+          onClose={() => setShowFilters(false)}
+        />
       )}
+    </>
+  )
 
-      {isLoading && <LegacyLoadingCard label="Loading tickets…" />}
-      {isError && <LegacyErrorCard title="Couldn't load tickets" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}
-
-      {data && (
-        <>
-          <div className="flex justify-end">
-            <TableExportButtons title="Tickets" getExportData={getExportData} />
-          </div>
-
-          <Card className="!h-auto !p-0 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-10">
-                <TheadRow>
-                  <Th sortKey="ref" sort={sort} onSort={toggleSort}>Ref</Th>
-                  <Th sortKey="author" sort={sort} onSort={toggleSort}>Author</Th>
-                  <Th sortKey="subject" sort={sort} onSort={toggleSort}>Subject</Th>
-                  <Th sortKey="type" sort={sort} onSort={toggleSort}>Request Type</Th>
-                  <Th sortKey="thirdParty" sort={sort} onSort={toggleSort}>Third-Party</Th>
-                  {showJobcards && <Th>Jobcards</Th>}
-                  <Th sortKey="dateCreate" sort={sort} onSort={toggleSort}>Creation Date</Th>
-                  <Th>Close Date</Th>
-                  <Th sortKey="assignedTo" sort={sort} onSort={toggleSort}>Assigned To</Th>
-                  <Th sortKey="status" sort={sort} onSort={toggleSort}>Status</Th>
-                  <Th align="center">Actions</Th>
-                </TheadRow>
-              </thead>
-              <tbody>
-                {sortedRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={showJobcards ? 11 : 10} className="px-3 py-4 text-text-faint italic">
-                      No tickets found.
-                    </td>
-                  </tr>
-                ) : (
-                  sortedRows.map((t) => {
-                    const jobcardChips = t.jobcards ? t.jobcards.split(',').map((j) => j.trim()).filter(Boolean) : []
-                    return (
-                      <tr key={t.id} className="border-b border-border last:border-0 align-top">
-                        <td className={`px-3 ${cellPad} text-text! whitespace-nowrap`}>
-                          <Link to={ROUTES.ticketDetail.replace(':id', String(t.id))} className="flex items-center gap-1.5 text-brand hover:underline font-medium">
-                            <TicketIcon size={13} className="shrink-0" /> {t.ref}
-                          </Link>
-                        </td>
-                        <td className={`px-3 ${cellPad}`}>
-                          {t.author ? (
-                            t.authorUserId ? (
-                              <Link to={ROUTES.userDetail.replace(':id', t.authorUserId)} className="flex items-center gap-2 hover:underline">
-                                <Avatar name={t.author} size={22} color="bg-indigo-500" /> <span className="text-brand">{t.author}</span>
-                              </Link>
-                            ) : (
-                              <span className="flex items-center gap-2 text-text-muted">
-                                <Avatar name={t.author} size={22} color="bg-indigo-500" /> {t.author}
-                              </span>
-                            )
-                          ) : (
-                            <span className="text-text-faint">—</span>
-                          )}
-                        </td>
-                        <td className={`px-3 ${cellPad} text-text-muted`}>{t.subject}</td>
-                        <td className={`px-3 ${cellPad}`}>
-                          {t.type ? (
-                            <span
-                              style={{ backgroundColor: `${typeColor(t.type)}22`, color: typeColor(t.type) }}
-                              className="inline-block px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap"
-                            >
-                              {t.type}
-                            </span>
-                          ) : (
-                            <span className="text-text-faint">—</span>
-                          )}
-                        </td>
-                        <td className={`px-3 ${cellPad}`}>
-                          {t.thirdParty ? (
-                            <div>
-                              {t.thirdPartySocid ? (
-                                <Link to={ROUTES.customerDetail.replace(':id', t.thirdPartySocid)} className="flex items-center gap-2 hover:underline">
-                                  <Avatar name={t.thirdParty} size={22} color="bg-brand" /> <span className="text-brand">{t.thirdParty}</span>
-                                </Link>
-                              ) : (
-                                <span className="flex items-center gap-2 text-text-muted">
-                                  <Avatar name={t.thirdParty} size={22} color="bg-brand" /> {t.thirdParty}
-                                </span>
-                              )}
-                              {t.thirdPartySubtitle && <p className="text-xs text-text-faint pl-7">{t.thirdPartySubtitle}</p>}
-                            </div>
-                          ) : (
-                            <span className="text-text-faint">—</span>
-                          )}
-                        </td>
-                        {showJobcards && (
-                          <td className={`px-3 ${cellPad}`}>
-                            {jobcardChips.length === 0 ? (
-                              <span className="text-text-faint">—</span>
-                            ) : (
-                              // Every linked job card, as the classic list prints them.
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                {jobcardChips.map((j) => (
-                                  <span key={j} className="inline-flex items-center gap-1 text-xs text-text-muted whitespace-nowrap">
-                                    <Truck size={12} className="text-text-faint" /> {j}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </td>
-                        )}
-                        <td className={`px-3 ${cellPad} text-text-muted whitespace-nowrap`}>{t.dateCreate}</td>
-                        <td className={`px-3 ${cellPad} text-text-muted whitespace-nowrap`}>{t.dateClose || '—'}</td>
-                        <td className={`px-3 ${cellPad}`}>
-                          {t.assignedTo ? (
-                            t.assignedToUserId ? (
-                              <Link to={ROUTES.userDetail.replace(':id', t.assignedToUserId)} className="flex items-center gap-2 hover:underline">
-                                <Avatar name={t.assignedTo} size={22} color="bg-indigo-500" /> <span className="text-brand">{t.assignedTo}</span>
-                              </Link>
-                            ) : (
-                              <span className="flex items-center gap-2 text-text-muted">
-                                <Avatar name={t.assignedTo} size={22} color="bg-indigo-500" /> {t.assignedTo}
-                              </span>
-                            )
-                          ) : (
-                            <span className="text-text-faint">—</span>
-                          )}
-                        </td>
-                        <td className={`px-3 ${cellPad}`}>
-                          <span
-                            style={{ backgroundColor: `${STATUS_COLOR[t.statusCode] ?? '#6c757d'}22`, color: STATUS_COLOR[t.statusCode] ?? '#6c757d' }}
-                            className="inline-block px-2 py-0.5 rounded text-xs font-medium"
-                          >
-                            {t.status}
-                          </span>
-                        </td>
-                        <td className={`px-3 ${cellPad} text-center`}>
-                          <div className="flex items-center justify-center gap-1">
-                            <Link to={ROUTES.ticketDetail.replace(':id', String(t.id))} title="View" className="inline-flex p-1 rounded text-text-muted hover:bg-surface-hover hover:text-text">
-                              <Eye size={14} />
-                            </Link>
-                            <QuickStatus ticket={t} />
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })
-                )}
-              </tbody>
-            </table>
-          </Card>
-
-          <ListPagination page={page + 1} perPage={pageSize} total={data.filtered} onPageChange={(p) => setPage(p - 1)} />
-        </>
-      )}
+  if (embedded) return <div className="flex flex-col space-y-4">{content}</div>
+  return (
+    // -m-6 + flex-1 flex-col: same pattern as the other list pages (OrdersList.tsx).
+    <div className="-m-6 flex min-h-0 flex-1 flex-col">
+      <BannerNote>Manage and track all your support tickets in one place.</BannerNote>
+      <div className="flex min-h-0 flex-1 flex-col space-y-4 px-[16px] py-4">{content}</div>
     </div>
   )
 }

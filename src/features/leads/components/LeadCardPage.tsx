@@ -57,7 +57,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex gap-2.5 border-b border-border py-1.5 last:border-b-0">
       <span className="w-[110px] flex-none text-xs text-text-muted">{label}</span>
-      <span className="min-w-0 break-words text-[13px] text-text">{children}</span>
+      <span className="min-w-0 break-words text-base text-text">{children}</span>
     </div>
   )
 }
@@ -161,7 +161,7 @@ function Profile({ lead }: { lead: Lead }) {
             </span>
           )}
         </Row>
-        {lead.note && <div className="mt-2 whitespace-pre-wrap text-[12.5px] text-text">{lead.note}</div>}
+        {lead.note && <div className="mt-2 whitespace-pre-wrap text-base text-text">{lead.note}</div>}
       </Panel>
     </div>
   )
@@ -220,8 +220,8 @@ function QuickActions({ ws, lead, items }: { ws: LeadsWorkspace; lead: Lead; ite
             <div key={a.id} className="flex items-start gap-2 border-b border-border py-1.5 last:border-b-0">
               <ActivityIcon a={a} />
               <div className="min-w-0">
-                <div className="text-[12.5px] font-semibold text-text">{a.subject}</div>
-                <div className={`text-[11.5px] ${a.overdue ? 'text-danger' : 'text-text-muted'}`}>
+                <div className="text-base font-semibold text-text">{a.subject}</div>
+                <div className={`text-sm ${a.overdue ? 'text-danger' : 'text-text-muted'}`}>
                   {a.overdue ? 'Overdue · ' : ''}
                   {fmtDt(a.eff_date)} · {a.user}
                 </div>
@@ -229,7 +229,7 @@ function QuickActions({ ws, lead, items }: { ws: LeadsWorkspace; lead: Lead; ite
             </div>
           ))
         ) : (
-          <div className="text-[12.5px] text-text-muted">Nothing scheduled. Plan the next step so this lead does not go cold.</div>
+          <div className="text-base text-text-muted">Nothing scheduled. Plan the next step so this lead does not go cold.</div>
         )}
       </Panel>
     </div>
@@ -273,7 +273,7 @@ function ActivitiesTab({ ws, lead, items }: { ws: LeadsWorkspace; lead: Lead; it
       <h4 className="mt-3 text-xs font-semibold text-text-muted">
         {title} ({list.length})
       </h4>
-      {list.length ? list.map((a) => <ActivityItem key={a.id} a={a} ws={ws} />) : <div className="py-2 text-[12.5px] text-text-muted">{empty}</div>}
+      {list.length ? list.map((a) => <ActivityItem key={a.id} a={a} ws={ws} />) : <div className="py-2 text-base text-text-muted">{empty}</div>}
     </>
   )
   return (
@@ -407,8 +407,8 @@ export function LeadCardPage() {
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-[11px] text-text-muted">ESTIMATED VALUE</div>
-                  <b className="text-[17px] text-text">
+                  <div className="text-sm text-text-muted">ESTIMATED VALUE</div>
+                  <b className="text-xl text-text">
                     {money(lead.value)} {lead.currency || ws.currency}
                   </b>
                 </div>
@@ -418,7 +418,7 @@ export function LeadCardPage() {
               {TABS.map(([k, l]) => (
                 <Link key={k} to={leadPath(id, k)} data-keep-visible aria-current={tab === k ? 'page' : undefined} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === k ? 'bg-brand text-white' : 'text-brand hover:bg-surface-hover'}`}>
                   {l}
-                  {k === 'activities' && openCount > 0 && <span className="ml-1 rounded-full bg-surface-hover px-1.5 text-[10px] text-text">{openCount}</span>}
+                  {k === 'activities' && openCount > 0 && <span className="ml-1 rounded-full bg-surface-hover px-1.5 text-xs text-text">{openCount}</span>}
                 </Link>
               ))}
             </nav>

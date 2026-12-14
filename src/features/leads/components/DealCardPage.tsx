@@ -26,7 +26,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex gap-2.5 border-b border-border py-[7px] last:border-b-0">
       <span className="w-[130px] flex-none text-xs text-text-muted">{label}</span>
-      <span className="text-[13px] text-text">{children}</span>
+      <span className="text-base text-text">{children}</span>
     </div>
   )
 }
@@ -45,7 +45,7 @@ function Overview({ deal, stages, currency }: { deal: Deal; stages: DealStage[];
               return (
                 <div
                   key={s.id}
-                  className={`flex-1 rounded-md px-0.5 py-1.5 text-center text-[11px] ${active ? 'font-bold text-white' : past ? 'bg-surface-hover text-text-muted' : 'bg-surface-alt text-text-muted opacity-60'}`}
+                  className={`flex-1 rounded-md px-0.5 py-1.5 text-center text-sm ${active ? 'font-bold text-white' : past ? 'bg-surface-hover text-text-muted' : 'bg-surface-alt text-text-muted opacity-60'}`}
                   style={active ? { background: s.color || '#3b82f6' } : undefined}
                 >
                   {s.label}
@@ -75,8 +75,8 @@ function Overview({ deal, stages, currency }: { deal: Deal; stages: DealStage[];
           <Row label="Owner">{deal.owner || 'Unassigned'}</Row>
           {deal.note && (
             <div className="mt-2.5 border-t border-border pt-2">
-              <div className="mb-1 text-[11px] text-text-muted">NOTES</div>
-              <div className="whitespace-pre-wrap text-[13px] text-text">{deal.note}</div>
+              <div className="mb-1 text-sm text-text-muted">NOTES</div>
+              <div className="whitespace-pre-wrap text-base text-text">{deal.note}</div>
             </div>
           )}
         </Panel>
@@ -213,8 +213,8 @@ export function DealCardPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-4">
                   <div className="text-right">
-                    <div className="text-[11px] text-text-muted">AMOUNT</div>
-                    <b className="text-[17px] text-text">
+                    <div className="text-sm text-text-muted">AMOUNT</div>
+                    <b className="text-xl text-text">
                       {money(deal.amount)} {ws.currency}
                     </b>
                   </div>

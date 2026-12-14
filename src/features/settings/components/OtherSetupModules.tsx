@@ -6,6 +6,8 @@ import { ROUTES } from '../../../routes'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { ModuleInfoDialog } from './ModuleInfoDialog'
 import { useAdminModules, type AdminModule, type ModuleFilters } from '../adminSetup.data'
+import { runModuleAction, type ModuleAction } from '../modulesPassword.data'
+import { useQueryClient } from '@tanstack/react-query'
 
 const inputCls = 'h-10 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 
@@ -27,7 +29,7 @@ const VERSIONS = [
 ]
 const STATUSES = [
   { value: '', label: 'Status' },
-  { value: 'active', label: 'Active' },
+  { value: 'active', label: 'Enabled' },
   { value: 'disabled', label: 'Disabled' },
 ]
 
@@ -44,6 +46,10 @@ const FAMILIES: Array<[string, string]> = [
   ['portal', 'Websites and other frontal application'],
   ['interface', 'Interfaces with external systems'],
   ['base', 'System'],
+  // after the core families, in the order of the live page (12 Dec 2026): Takepos Display, Other, then Open-DSI (family keys as admin/fapi/modules.php sends them)
+  ['Takepos Display', 'Takepos Display'],
+  ['other', 'Other'],
+  ['opendsi', 'Open-DSI'],
 ]
 const familyTitle = (f: string) => FAMILIES.find(([k]) => k === f)?.[1] ?? (f ? f.charAt(0).toUpperCase() + f.slice(1) : 'Other')
 const familyRank = (f: string) => {
@@ -62,25 +68,51 @@ const versionText = (m: AdminModule) => {
 const setupRoute = (m: AdminModule) => (/^modTakePos$/i.test(m.className) ? ROUTES.takeposTerminalSetup : null)
 
 const th = 'px-3 py-2.5 text-left text-sm font-semibold text-text'
+// The classic list paints an experimental or development module's row in the warning colour (class info-box-content-warning; 9 rows on newecuenta, 12 Dec 2026).
+const isStage = (m: AdminModule) => m.versionStatus === 'experimental' || m.versionStatus === 'development'
+// The classic page shows Reload only next to a module that is on (a module that is off has the switch alone).
+const canReload = (m: AdminModule) => m.enabled && !isLocked(m)
 const viewBtn = (on: boolean) => `inline-flex h-9 w-9 items-center justify-center rounded-md ${on ? 'bg-brand text-white' : 'border border-input-border bg-surface-2 text-text-muted hover:bg-surface-hover'}`
 
-// The read-only status switch (the API cannot enable or disable a module).
-function StatusSwitch({ enabled, locked = false }: { enabled: boolean; locked?: boolean }) {
+// The status switch: a click switches the module on (action set) or off (action reset) through admin/fapi/modules.php, like the classic page.
+// A locked module (always enabled) has a grey switch that does nothing.
+function StatusSwitch({ enabled, locked = false, busy = false, name, onToggle }: { enabled: boolean; locked?: boolean; busy?: boolean; name?: string; onToggle?: () => void }) {
+  const label = locked ? 'Required' : enabled ? 'Activated' : 'Disabled'
+  // Off is a filled grey track: the app-wide switch rule removes borders (index.css), so an outlined track would leave only the knob.
+  const cls = `relative inline-block h-4 w-7 rounded-full align-middle ${locked ? 'bg-text-faint' : enabled ? 'bg-brand' : 'bg-neutral-300 dark:bg-neutral-600'} ${busy ? 'opacity-50' : ''}`
+  const knob = <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white ${enabled ? 'right-0.5' : 'left-0.5'}`} />
+  if (locked || !onToggle)
+    return (
+      <span role="img" data-status={enabled ? 'on' : 'off'} data-locked={locked ? 'true' : undefined} aria-label={label} title={locked ? 'Required: this module cannot be switched off' : label} className={cls}>
+        {knob}
+      </span>
+    )
   return (
-    <span
-      role="img"
+    <button
+      type="button"
+      role="switch"
+      aria-checked={enabled}
       data-status={enabled ? 'on' : 'off'}
-      data-locked={locked ? 'true' : undefined}
-      aria-label={locked ? 'Always enabled' : enabled ? 'Enabled' : 'Disabled'}
-      title={locked ? 'Always enabled: this module cannot be switched off' : enabled ? 'Enabled' : 'Disabled'}
-      className={`relative inline-block h-4 w-7 rounded-full align-middle ${locked ? 'bg-text-faint' : enabled ? 'bg-brand' : 'border border-brand bg-transparent'}`}
+      aria-label={`${enabled ? 'Disable' : 'Enable'} ${name ?? 'module'}`}
+      title={enabled ? 'Enabled: click to disable' : 'Disabled: click to enable'}
+      disabled={busy}
+      onClick={onToggle}
+      className={cls}
     >
-      <span className={`absolute top-0.5 h-3 w-3 rounded-full ${enabled ? 'right-0.5 bg-white' : 'left-0.5 bg-brand'}`} />
-    </span>
+      {knob}
+    </button>
   )
 }
 
-// The Users & Groups module is always on in the classic page (a grey, locked switch).
+function ReloadButton({ name, busy, onReload }: { name: string; busy: boolean; onReload: () => void }) {
+  return (
+    <button type="button" aria-label={`Reload ${name}`} title="Reload: switch the module off and on again" disabled={busy} onClick={onReload} className="inline-flex rounded p-0.5 text-brand brightness-150 hover:bg-brand/10 disabled:opacity-50">
+      <RotateCw size={16} className={busy ? 'animate-spin' : ''} />
+    </button>
+  )
+}
+
+// The Users & Groups module is always on in the classic page (a grey, locked switch, "Required").
 const isLocked = (m: AdminModule) => m.className === 'modUser'
 
 // The Log icon opens the module's info dialog (ModuleInfoDialog), like the classic page.
@@ -92,7 +124,7 @@ function LogButton({ module: m, onOpen }: { module: AdminModule; onOpen: (m: Adm
   )
 }
 
-// The small icons the classic page shows under Log and Reload: no API behind them yet (AN-186), so they show muted.
+// The Setup icon of a module whose setup page has no page in this app: shown muted.
 function MutedIcon({ label, title, children }: { label: string; title: string; children: React.ReactNode }) {
   return (
     <span role="img" aria-label={label} title={title} className="inline-flex text-brand brightness-150">
@@ -101,8 +133,8 @@ function MutedIcon({ label, title, children }: { label: string; title: string; c
   )
 }
 
-// The catalogue as the classic Modules/Application setup page lists it: filter bar, then one table per family in the module's own order. Read-only: switching a module
-// on or off, installing and reloading are writes the API does not expose, so the Status column shows whether the module is active and cannot change it.
+// The catalogue as the classic Modules/Application setup page lists it: filter bar, then one table per family in the module's own order. The status switch,
+// Reload and the bulk Enable / Disable run through admin/fapi/modules.php with the modules password of the gate (modulesPassword.data.ts).
 export function OtherSetupModules() {
   const [filters, setFilters] = useState<ModuleFilters>({ keyword: '', nature: '', version: '', status: '' })
   const { data, isLoading, isError, error, refetch, isFetching } = useAdminModules(filters)
@@ -114,10 +146,30 @@ export function OtherSetupModules() {
   const [view, setView] = useState<'list' | 'kanban'>('list')
   const stickyTop = useStickyTop()
   const [infoFor, setInfoFor] = useState<AdminModule | null>(null)
-  // What a click on Enable / Disable says: the module actions have no API yet (AN-186), so nothing is changed and the bar tells the user so.
+  // The answer of a module action (its warnings, or the reason the backend refused it), shown in a small dialog.
   const [bulkNotice, setBulkNotice] = useState<{ title: string; text: string } | null>(null)
-  // Ticked modules, for the bulk bar. Enable / Disable need a write the API does not have (AN-186), so only Clear Selection acts.
+  // Ticked modules, for the bulk bar (Enable / Disable / Clear Selection).
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const queryClient = useQueryClient()
+  // The module(s) an action is running for (their switch / reload icon shows busy).
+  const [busy, setBusy] = useState<Set<string>>(new Set())
+  async function act(action: ModuleAction, modules: string[], title: string) {
+    setBusy(new Set(modules))
+    try {
+      const r = await runModuleAction(action, action.startsWith('bulk_') ? modules : modules[0])
+      if (r?.warnings?.length) setBulkNotice({ title, text: r.warnings.join(' ') })
+      if (action.startsWith('bulk_')) setSelected(new Set())
+    } catch (err) {
+      setBulkNotice({ title, text: err instanceof Error ? err.message : 'The backend refused this action.' })
+    } finally {
+      setBusy(new Set())
+      void queryClient.invalidateQueries({ queryKey: ['settings', 'adminModules'] })
+      // a module switched on or off changes the sidebar: the menu is otherwise asked once per sign-in and kept (nav/appMenu.queries.ts)
+      void queryClient.invalidateQueries({ queryKey: ['app-menu'] })
+    }
+  }
+  const toggleModule = (m: AdminModule) => act(m.enabled ? 'reset' : 'set', [m.className], `${m.enabled ? 'Disable' : 'Enable'} ${m.name}`)
+  const reloadModule = (m: AdminModule) => act('reload', [m.className], `Reload ${m.name}`)
   const toggle = (keys: string[], on: boolean) =>
     setSelected((prev) => {
       const next = new Set(prev)
@@ -172,14 +224,16 @@ export function OtherSetupModules() {
             <span className="mr-2 text-sm font-medium text-slate-500">{selected.size} selected</span>
             <button
               type="button"
-              onClick={() => setBulkNotice({ title: 'Enable modules', text: `Enabling the ${selected.size} selected module(s) is not available yet: the API has no action to enable a module (AN-186). Nothing was changed.` })}
+              disabled={busy.size > 0}
+              onClick={() => act('bulk_enable', [...selected], 'Enable modules')}
               className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1 text-sm font-medium text-white hover:bg-brand-hover"
             >
               <CircleCheck size={16} color="#ffffff" /> Enable
             </button>
             <button
               type="button"
-              onClick={() => setBulkNotice({ title: 'Disable modules', text: `Disabling the ${selected.size} selected module(s) is not available yet: the API has no action to disable a module (AN-186). Nothing was changed.` })}
+              disabled={busy.size > 0}
+              onClick={() => act('bulk_disable', [...selected], 'Disable modules')}
               className="inline-flex items-center gap-1.5 rounded-md bg-danger px-3 py-1 text-sm font-medium text-white hover:opacity-90"
             >
               <CircleX size={16} color="#ffffff" /> Disable
@@ -197,7 +251,6 @@ export function OtherSetupModules() {
           </div>
         )}
         <div className="ml-auto flex items-center gap-2">
-          {data && <span className="text-xs text-text-faint">{data.length} modules</span>}
           <button type="button" disabled aria-label="Check for the latest version" title="Check for the latest version: no API for it yet" className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-input-border bg-surface-2 text-text-muted opacity-50">
             <CloudDownload size={16} />
           </button>
@@ -224,21 +277,17 @@ export function OtherSetupModules() {
               {familyTitle(family)}
             </h3>
             {view === 'kanban' ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 {modules.map((m) => {
                   const setup = setupRoute(m)
                   return (
-                    <div key={m.className} data-card={m.className} className="overflow-hidden rounded-lg border border-border bg-surface">
-                      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-                        <span className="flex min-w-0 items-center gap-2 font-semibold text-text!">
-                          <Boxes size={16} className="shrink-0 text-text-faint" /> <span className="truncate">{m.name}</span>
-                        </span>
-                        <span data-dot={m.enabled ? 'on' : 'off'} title={m.enabled ? 'Enabled' : 'Disabled'} className={`h-3 w-3 shrink-0 rounded-full ${m.enabled ? 'bg-success' : 'bg-text-faint'}`} />
-                      </div>
-                      <p className="min-h-16 px-4 py-3 text-sm text-text">{m.description}</p>
-                      {/* The four icons of the classic card: Log, Setup, status switch, Reload. Log and Reload have no API (AN-186), Setup only a page for TakePOS: those show muted. */}
-                      <div className="flex items-center gap-4 border-t border-dashed border-border px-4 py-3">
-<LogButton module={m} onOpen={setInfoFor} />
+                    // the classic card (mode=commonkanban): icon and name, then Log, Setup, status switch and Reload on the same line; no description
+                    <div key={m.className} data-card={m.className} className="flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3">
+                      <span className="flex min-w-0 flex-1 items-center gap-2 font-semibold text-text!" title={m.name}>
+                        <Boxes size={16} className="shrink-0 text-text-faint" /> <span className="truncate">{m.name}</span>
+                      </span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <LogButton module={m} onOpen={setInfoFor} />
                         {setup ? (
                           <Link to={setup} aria-label={`Setup ${m.name}`} title={`Setup ${m.name}`} className="inline-flex text-brand brightness-150 hover:brightness-200">
                             <Settings size={18} />
@@ -248,11 +297,8 @@ export function OtherSetupModules() {
                             <Settings size={18} />
                           </span>
                         )}
-                        <StatusSwitch enabled={m.enabled} locked={isLocked(m)} />
-                        <span role="img" aria-label="Reload" title="Reload: no API to reload a module yet (AN-186)" className="inline-flex text-brand brightness-150">
-                          <RotateCw size={16} />
-                        </span>
-                        {versionText(m) && <span className="ml-auto text-xs text-text-muted">{versionText(m)}</span>}
+                        <StatusSwitch enabled={m.enabled} locked={isLocked(m)} name={m.name} busy={busy.has(m.className)} onToggle={() => toggleModule(m)} />
+                        {canReload(m) && <ReloadButton name={m.name} busy={busy.has(m.className)} onReload={() => reloadModule(m)} />}
                       </div>
                     </div>
                   )
@@ -272,7 +318,6 @@ export function OtherSetupModules() {
                       />
                     </th>
                     <th className={th}>Module/Application</th>
-                    <th className={th}>Description</th>
                     <th className={`${th} text-center`}>Log</th>
                     <th className={th}>Version</th>
                     <th className={`${th} text-center`}>Status</th>
@@ -284,7 +329,7 @@ export function OtherSetupModules() {
                     const setup = setupRoute(m)
                     return (
                       // two modules can share an id (modPaybox and modEcuentaPos are both 50000 on newecuenta): the class name is the key
-                      <tr key={m.className} className="border-b border-border last:border-0 hover:bg-surface-hover">
+                      <tr key={m.className} data-stage={isStage(m) ? m.versionStatus : undefined} className={`border-b border-border last:border-0 ${isStage(m) ? 'bg-warning-bg hover:bg-warning-bg/70' : 'hover:bg-surface-hover'}`}>
                         <td className="px-3 py-3.5">
                           <input type="checkbox" aria-label={`Select ${m.name}`} disabled={isLocked(m)} title={isLocked(m) ? 'This module is always enabled' : undefined} checked={selected.has(m.className)} onChange={(e) => toggle([m.className], e.target.checked)} />
                         </td>
@@ -293,19 +338,14 @@ export function OtherSetupModules() {
                             <Boxes size={14} className="shrink-0 text-text-faint" /> {m.name}
                           </span>
                         </td>
-                        <td className="px-3 py-3.5 text-text-muted capitalize">{m.description}</td>
                         <td className="px-3 py-3.5 text-center">
                           <LogButton module={m} onOpen={setInfoFor} />
                         </td>
                         <td className="px-3 py-3.5 text-text-muted">{versionText(m)}</td>
                         <td className="px-3 py-3.5 text-center">
                           <span className="inline-flex flex-col items-center gap-1">
-                            <StatusSwitch enabled={m.enabled} locked={isLocked(m)} />
-                            {!isLocked(m) && (
-                              <MutedIcon label="Reload" title="Reload: no API to reload a module yet (AN-186)">
-                                <RotateCw size={16} />
-                              </MutedIcon>
-                            )}
+                            <StatusSwitch enabled={m.enabled} locked={isLocked(m)} name={m.name} busy={busy.has(m.className)} onToggle={() => toggleModule(m)} />
+                            {canReload(m) && <ReloadButton name={m.name} busy={busy.has(m.className)} onReload={() => reloadModule(m)} />}
                           </span>
                         </td>
                         <td className="px-3 py-3.5 text-center">

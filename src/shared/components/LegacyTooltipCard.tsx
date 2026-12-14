@@ -48,7 +48,7 @@ export function LegacyTooltipCard({ tip, children }: { tip: LegacyTooltip | null
                 {tip.badges.length > 0 && (
                   <div className="mt-0.5 flex flex-wrap gap-1">
                     {tip.badges.map((b, i) => (
-                      <span key={i} className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${b.status != null ? (BADGE_TONE[b.status] ?? 'bg-neutral-bg text-neutral-fg') : 'bg-neutral-bg text-neutral-fg'}`}>
+                      <span key={i} className={`rounded-full px-2 py-0.5 text-xs font-medium ${b.status != null ? (BADGE_TONE[b.status] ?? 'bg-neutral-bg text-neutral-fg') : 'bg-neutral-bg text-neutral-fg'}`}>
                         {b.text}
                       </span>
                     ))}

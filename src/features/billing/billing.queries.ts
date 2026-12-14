@@ -26,8 +26,22 @@ export interface TopProductRow {
   count: number
 }
 
+// "Invoiced per month" of the classic Sales dashboard: two years side by side (the previous year, then the current one), twelve amounts each
+// (January first), the current year's sum and the number of documents it counts.
+export interface InvoicedPerMonth {
+  year: number
+  previous: number[]
+  current: number[]
+  total: number
+  count: number
+}
+
 export interface SalesSummary {
   stats: SalesStatCounts
+  invoicedPerMonth: InvoicedPerMonth
+  // the "Unpaid invoices" card: the Started total and its count ("76 awaiting payment")
+  unpaidAmount: number
+  unpaidCount: number
   todaysInvoiceAmount: number
   todaysInvoiceCount: number
   todaysRefundAmount: number
@@ -38,12 +52,13 @@ export interface SalesSummary {
 }
 
 // The dashboard only shows five counts, so each one is read from the total the backend already returns instead of
-// downloading the list (every invoice, every customer, every proposal and contract) just to count its rows: one-row
-// pages carry pagination.total, the customer and contract summaries carry their totals. Invoices are the list plus the
+// downloading the list (every invoice, every customer, every proposal and contract) just to count its rows: the invoice
+// summary carries its count, one-row pages carry pagination.total, the customer and contract summaries carry their totals. Invoices are the list plus the
 // credit notes (type=all, one call), as the classic screen counts them.
 export async function fetchSalesCounts() {
   const [invoices, customers, proposals, contracts, orders] = await Promise.allSettled([
-    fetchInvoices({ type: 'all', page: 1, limit: 1 }),
+    // the same ?action=summary request the status breakdown makes (count = the list total of type=all), so the dashboard asks the server once
+    fetchInvoiceListTotals({ type: 'all' }),
     fetchThirdPartySummary('customer'),
     fetchQuotations({ page: 1, limit: 1 }),
     fetchContractStats({ year: new Date().getFullYear() }).catch(() => fetchContractStats()),
@@ -53,7 +68,7 @@ export async function fetchSalesCounts() {
   if (invoices.status === 'rejected') throw invoices.reason
   if (customers.status === 'rejected') throw customers.reason
   return {
-    invoices: invoices.value.pagination.total,
+    invoices: invoices.value.count,
     customers: customers.value.total ?? 0,
     proposals: proposals.status === 'fulfilled' ? proposals.value.pagination.total : 0,
     contracts: contracts.status === 'fulfilled' ? contracts.value.summary.total : 0,
@@ -79,7 +94,43 @@ export async function fetchInvoiceStatusBreakdownFromSummary(): Promise<InvoiceS
     count: all.by_status[key],
     amount: round(amounts[key]),
   })
-  return [row('Draft (Needs To Be Validated)', 'draft'), row('Started', 'unpaid'), row('Paid', 'paid'), row('Closed (Unpaid)', 'abandoned')]
+  // the live Sales dashboard (9 Dec 2026) names the four statuses Draft / Started / Paid / Closed
+  return [row('Draft', 'draft'), row('Started', 'unpaid'), row('Paid', 'paid'), row('Closed', 'abandoned')]
+}
+
+// "Invoiced per month": every document of the invoice list (type=all, so the credit notes too) that is not a draft, summed by month of its invoice date.
+// Checked live on newecuenta on 9 Dec 2026 against the classic chart: Sep 19.95, Oct 49,621.84, Nov 165,867.00, 215,508.79 in 2026 from 117 documents
+// (135 minus the 18 drafts); 2025 has none.
+export interface InvoicedMonthRow {
+  month: string
+  amount: number
+}
+
+export async function fetchInvoicedMonths(): Promise<InvoicedMonthRow[]> {
+  const invoices = await fetchAllPages((page) => fetchInvoices({ page, limit: 100, type: 'all' }))
+  return invoices
+    .filter((i) => i.fk_statut !== 0 && i.invoice_date)
+    .map((i) => ({ month: String(i.invoice_date).slice(0, 7), amount: Number(i.total_ttc) || 0 }))
+}
+
+export function invoicedPerMonth(rows: InvoicedMonthRow[], year: number): InvoicedPerMonth {
+  const round = (n: number) => Math.round(n * 100) / 100
+  const months = (y: number) => {
+    const out = Array.from({ length: 12 }, () => 0)
+    for (const r of rows) {
+      if (!r.month.startsWith(`${y}-`)) continue
+      out[Number(r.month.slice(5, 7)) - 1] += r.amount
+    }
+    return out.map(round)
+  }
+  const current = months(year)
+  return {
+    year,
+    previous: months(year - 1),
+    current,
+    total: round(current.reduce((sum, n) => sum + n, 0)),
+    count: rows.filter((r) => r.month.startsWith(`${year}-`)).length,
+  }
 }
 
 export async function fetchInvoiceStatusBreakdown(): Promise<InvoiceStatusRow[]> {
@@ -95,15 +146,19 @@ export async function fetchInvoiceStatusBreakdown(): Promise<InvoiceStatusRow[]>
   }
   const round = (n: number) => Math.round(n * 100) / 100
   return [
-    { status: 'Draft (Needs To Be Validated)', ...buckets[0] },
+    { status: 'Draft', ...buckets[0] },
     { status: 'Started', ...buckets[1] },
     { status: 'Paid', ...buckets[2] },
-    { status: 'Closed (Unpaid)', ...buckets[3] },
+    { status: 'Closed', ...buckets[3] },
   ].map((r) => ({ ...r, amount: round(r.amount) }))
 }
 
 function useInvoiceStatusBreakdown() {
   return useQuery({ queryKey: ['sales', 'invoiceStatusBreakdown'], queryFn: fetchInvoiceStatusBreakdown, staleTime: 1000 * 60 })
+}
+
+function useInvoicedMonths() {
+  return useQuery({ queryKey: ['sales', 'invoicedMonths'], queryFn: fetchInvoicedMonths, staleTime: 1000 * 60 })
 }
 
 function useSalesCounts() {
@@ -118,6 +173,7 @@ export function useSalesSummary(selectedYear?: number) {
   const yearlyOverview = useSalesOverview({ year })
   const todaysOverview = useSalesOverview({ date_start: today, date_end: today })
   const breakdown = useInvoiceStatusBreakdown()
+  const months = useInvoicedMonths()
 
   if (countsQuery.isError) {
     return { data: undefined, isError: true, isLoading: false, error: countsQuery.error }
@@ -134,14 +190,18 @@ export function useSalesSummary(selectedYear?: number) {
     return { data: undefined, isError: true, isLoading: false, error: breakdown.error }
   }
 
-  const isLoading = countsQuery.isLoading || yearlyOverview.isLoading || todaysOverview.isLoading || breakdown.isLoading
+  if (months.isError) {
+    return { data: undefined, isError: true, isLoading: false, error: months.error }
+  }
+
+  const isLoading = countsQuery.isLoading || yearlyOverview.isLoading || todaysOverview.isLoading || breakdown.isLoading || months.isLoading
   if (isLoading) {
     return { data: undefined, isError: false, isLoading: true }
   }
   const counts = countsQuery.data
   const annual = yearlyOverview.data
   const daily = todaysOverview.data
-  if (!counts || !annual || !daily || !breakdown.data) {
+  if (!counts || !annual || !daily || !breakdown.data || !months.data) {
     return {
       data: undefined,
       isError: true,
@@ -150,7 +210,12 @@ export function useSalesSummary(selectedYear?: number) {
     }
   }
 
+  const started = breakdown.data[1]
   const summary: SalesSummary = {
+    // the chart shows the calendar year and the one before it, whatever year the Top Sold Product's select is on
+    invoicedPerMonth: invoicedPerMonth(months.data, Number(today.slice(0, 4))),
+    unpaidAmount: started?.amount ?? 0,
+    unpaidCount: started?.count ?? 0,
     stats: {
       salesInvoices: counts.invoices,
       proposals: counts.proposals,

@@ -8,7 +8,7 @@ import { ROUTES } from '../../../routes'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useAssetOptions, useCreateAsset, useSupplierLines } from '../assetList.data'
 import { METHOD_LABEL, MODE_LABEL, fmtDate, int, money, num, round2, type AcqMode, type AssetTypeOption, type DepMethod, type SupplierLine } from '../assetModels'
-import { Banner, DynamicForm, EmptyState, NoticeStrip, PageHeading, AssetSubNav, ClassicViewLink } from './AssetUi'
+import { Banner, DynamicForm, EmptyState, NoticeStrip, PageHeading, AssetSubNav } from './AssetUi'
 import { assetViewPath, GHOST_BTN, PRIMARY_BTN, failureText, useDebounced, useNotice, visibleValues, type FormItem, type FormValues } from '../assetUiHelpers'
 
 const STEPS = ['Source', 'Details', 'Depreciation', 'Review']
@@ -25,10 +25,10 @@ function InvoicePicker({ selected, onPick }: { selected: SupplierLine | null; on
   const items = lines.data?.items ?? []
   return (
     <div className="mt-4 space-y-3">
-      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search supplier invoices: ref, supplier, product…" aria-label="Search supplier invoice lines" className={inputClasses} />
+      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search invoice ref, supplier, product…" aria-label="Search supplier invoice lines" className={inputClasses} />
       {lines.isLoading && <p className="text-sm text-text-muted">Loading invoice lines…</p>}
       {lines.isError && <p className="text-sm text-danger">{failureText(lines.error, 'Could not load the invoice lines.')}</p>}
-      {lines.data && items.length === 0 && <p className="text-sm text-text-muted">No unlinked invoice lines found.</p>}
+      {lines.data && items.length === 0 && <EmptyState title="No invoice lines">No unlinked supplier invoice lines found.</EmptyState>}
       {items.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-sm">
@@ -65,7 +65,7 @@ function InvoicePicker({ selected, onPick }: { selected: SupplierLine | null; on
   )
 }
 
-// New asset (classic asset/new.php): 1 source, 2 details, 3 depreciation, 4 review; saves the asset as a DRAFT (asset/api/assets.php
+// New asset (classic asset/new.php): 1 source, 2 details, 3 depreciation, 4 review; saves the asset as a DRAFT (asset/fapi/assets.php
 // action=save) and opens its card, where Put in service starts the depreciation. The steps, fields, hints and checks are the classic page's.
 export function AssetNewPage({ icon }: { icon: ComponentType<{ size?: number; className?: string }> }) {
   const navigate = useNavigate()
@@ -97,7 +97,7 @@ export function AssetNewPage({ icon }: { icon: ComponentType<{ size?: number; cl
         { key: 'cost', label: `Acquisition cost (${currency})`, type: 'num', required: true, disabled: mode === 'purchase', hint: mode === 'purchase' ? 'From the invoice line' : '' },
         { key: 'acquisition_date', label: mode === 'opening' ? 'Take-on date' : 'Acquisition date', type: 'date', required: true, hint: mode === 'opening' ? 'The date the opening balance is posted.' : '' },
         { key: 'in_service_date', label: 'In-service date', type: 'date', required: true, hint: 'Depreciation starts this month (or next month if after the 15th).' },
-        { key: 'opening_accum', label: 'Depreciation charged before take-on', type: 'num', show: () => mode === 'opening', hint: 'Accumulated depreciation already in your old books.' },
+        { key: 'opening_accum', label: 'Depreciation charged before take-on', type: 'num', show: () => mode === 'opening' && type?.method !== 'none', hint: 'Accumulated depreciation already in your old books.' },
         { section: 'Vehicle (optional)' },
         { key: 'licence_plate', label: 'Licence plate' },
         { key: 'manufacturer', label: 'Make' },
@@ -113,10 +113,10 @@ export function AssetNewPage({ icon }: { icon: ComponentType<{ size?: number; cl
   // ---- step 3: depreciation -----------------------------------------------------------------------------------------
   const depItems: FormItem[] = [
     { key: 'method', label: 'Method', type: 'select', options: (Object.keys(METHOD_LABEL) as DepMethod[]).map((m) => ({ id: m, label: METHOD_LABEL[m] + (m === type?.method ? ' (type default)' : '') })) },
-    { key: 'life_months', label: 'Useful life (months)', type: 'num', show: (x) => x.method !== 'declining' },
+    { key: 'life_months', label: 'Useful life (months)', type: 'num', show: (x) => x.method === 'linear' || x.method === 'units' },
     { key: 'rate', label: 'Annual rate %', type: 'num', show: (x) => x.method === 'declining' },
     { key: 'total_units', label: `Lifetime ${type?.unit_label || 'units'}`, type: 'num', show: (x) => x.method === 'units' },
-    { key: 'residual_value', label: `Residual value (${currency})`, type: 'num', hint: `Never depreciated${type?.residual_pct ? ` — type default ${type.residual_pct}%` : ''}` },
+    { key: 'residual_value', label: `Residual value (${currency})`, type: 'num', show: (x) => x.method !== 'none', hint: `Never depreciated${type?.residual_pct ? ` — type default ${type.residual_pct}%` : ''}` },
   ]
 
   // Opening the depreciation step: pre-fill from the type, as the classic page does (what the user already typed stays).
@@ -165,10 +165,10 @@ export function AssetNewPage({ icon }: { icon: ComponentType<{ size?: number; cl
     if (step === 3) {
       const x = visibleValues(depItems, v)
       const e: Record<string, string> = {}
-      if (x.method !== 'declining' && !(num(x.life_months) > 0)) e.life_months = 'Required'
+      if ((x.method === 'linear' || x.method === 'units') && !(num(x.life_months) > 0)) e.life_months = 'Required'
       if (x.method === 'declining' && !(num(x.rate) > 0)) e.rate = 'Required'
       if (x.method === 'units' && !(num(x.total_units) > 0)) e.total_units = 'Required'
-      if (num(x.residual_value) >= num(v.cost)) e.residual_value = 'Must be below the cost'
+      if (x.method !== 'none' && num(x.residual_value) >= num(v.cost)) e.residual_value = 'Must be below the cost'
       setErrors(e)
       if (Object.keys(e).length) return show('Please complete the highlighted fields.', 'bad')
       setV((cur) => ({ ...cur, ...x }))
@@ -188,9 +188,9 @@ export function AssetNewPage({ icon }: { icon: ComponentType<{ size?: number; cl
     if (mode === 'purchase') delete body.cost
     // The classic page posts the chosen line's id as the number the lines answer carries; the form values hold it as text.
     if (mode === 'purchase' && invoice) body.invoice_line_id = invoice.line_id
-    if (mode !== 'opening') delete body.opening_accum
+    if (mode !== 'opening' || type?.method === 'none') delete body.opening_accum
     const shown = visibleValues(depItems, v)
-    for (const k of ['life_months', 'rate', 'total_units']) if (!(k in shown)) delete body[k]
+    for (const k of ['life_months', 'rate', 'total_units', 'residual_value']) if (!(k in shown)) delete body[k]
     try {
       const reply = await create.mutateAsync(body)
       navigate(`${assetViewPath(reply.data.id)}?created=1`)
@@ -224,17 +224,19 @@ export function AssetNewPage({ icon }: { icon: ComponentType<{ size?: number; cl
     ['Cost', `${money(num(v.cost))} ${currency}`],
     ['Acquired', fmtDate(v.acquisition_date)],
     ['In service', fmtDate(v.in_service_date)],
-    ['Method', `${METHOD_LABEL[v.method as DepMethod] ?? ''}${v.method === 'declining' ? ` ${v.rate}%/yr` : ` · ${v.life_months} months`}`],
+    ['Method', `${METHOD_LABEL[v.method as DepMethod] ?? ''}${v.method === 'none' ? '' : v.method === 'declining' ? ` ${v.rate}%/yr` : ` · ${v.life_months} months`}`],
     ['Residual value', `${money(num(v.residual_value))} ${currency}`],
   ]
-  if (mode === 'opening') reviewRows.push(['Opening accumulated depreciation', `${money(num(v.opening_accum))} ${currency}`])
+  // new.js: no residual row without depreciation, and the opening depreciation only when the asset depreciates.
+  if (v.method === 'none') reviewRows.pop()
+  if (mode === 'opening' && v.method !== 'none') reviewRows.push(['Opening accumulated depreciation', `${money(num(v.opening_accum))} ${currency}`])
 
   // Back / Cancel and Continue / Create asset sit in the footer bar pinned to the bottom of the page (the shell every create form uses).
   return (
     <StickyFormShell
       header={
         <div className="space-y-3">
-          <PageHeading icon={icon} title="New asset" action={<ClassicViewLink view="list" />}>
+          <PageHeading icon={icon} title="New asset">
             Register an asset from a supplier invoice, a manual purchase or an opening balance.
           </PageHeading>
           <AssetSubNav group="main" active="new" />
@@ -387,7 +389,9 @@ function DepreciationHint({ v, unitLabel, currency }: { v: FormValues; unitLabel
   const res = num(v.residual_value)
   const base = cost - res - num(v.opening_accum)
   let text: ReactNode = null
-  if (v.method === 'linear' && num(v.life_months) > 0) {
+  if (v.method === 'none') {
+    text = 'Not depreciated — the asset keeps its full cost as book value (land, freehold, work in progress).'
+  } else if (v.method === 'linear' && num(v.life_months) > 0) {
     text = (
       <>
         About <b>{money(base / num(v.life_months))}</b> {currency} per month for {int(num(v.life_months))} months.

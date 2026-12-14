@@ -247,7 +247,7 @@ export function SalonCalendar() {
         <div>
           <div className="mb-1.5 grid grid-cols-7 gap-1.5">
             {DOW.map((d) => (
-              <div key={d} className="text-center text-[11px] font-bold uppercase tracking-wide text-text-muted">
+              <div key={d} className="text-center text-sm font-bold uppercase tracking-wide text-text-muted">
                 {d.slice(0, 3)}
               </div>
             ))}

@@ -1,17 +1,22 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Loader2, Plus, UploadCloud } from 'lucide-react'
+import { Download, Loader2, UploadCloud } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useRebatesEnabled, useSyncRebates, type RebateSyncResult } from '../rebate.queries'
-import { useRebateList, type RebateListRow } from '../rebateList.data'
+import { REBATE_STATUS_TABS, downloadRebates, useRebateList, type RebateListRow, type RebateSort } from '../rebateList.data'
+import { StatusTabs } from '../../../shared/components/StatusTabs'
+import { BannerNote, InBanner } from '../../../shared/components/layout/bannerSlot'
 
-const PER_PAGE_OPTIONS = [25, 50, 100]
+// the classic list: 15 a page by default, 15 / 25 / 50 / 100
+const PER_PAGE_OPTIONS = [15, 25, 50, 100]
 
 // "Rebate Invoices (Value Credit Notes)": one row per rebate with its own ZRA status and message. The rows come from
-// custom/zra/fapi/rebate_list.php (see rebateList.data.ts), paged by the server; the endpoint takes no search or sort, so the table shows neither.
+// custom/zra/fapi/rebate_list.php (see rebateList.data.ts), paged and searched by the server. Laid out as the classic custom/zra/rebate_list.php (11 Dec 2026):
+// the one-line description, the "Rebates" count card, the status segments, a search box with Clear and the "Sync selected to ZRA" / "New Rebate" title
+// buttons, the sortable Ref / Date / Customer / Amount TTC columns and the PDF / CSV exports (server files; on the "All" tab only, see rebateList.data.ts).
 //
 // Tick rebates and press "Sync selected to ZRA": that sends the ticked ids to the live ZRA gateway and answers per rebate
 // (shown below and, after the refresh, in each row's ZRA Status / ZRA Message), exactly like the backend page. Rebates the
@@ -23,7 +28,23 @@ export function RebateInvoicesList() {
   const sync = useSyncRebates()
   const confirm = useConfirm()
   const gate = useRebatesEnabled()
-  const list = useRebateList(query.page, query.per)
+  const [tab, setTab] = useState('')
+  const sort = (['ref', 'date', 'customer', 'amount'] as const).find((k) => k === query.sort) ?? ''
+  const list = useRebateList(query.page, query.per, tab, query.q, sort as RebateSort, query.dir)
+  const [exporting, setExporting] = useState<'pdf' | 'csv' | null>(null)
+  const [exportError, setExportError] = useState('')
+  const exportFile = async (format: 'pdf' | 'csv') => {
+    setExporting(format)
+    setExportError('')
+    try {
+      await downloadRebates(format, query.q, sort as RebateSort, query.dir)
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : 'Export failed')
+    } finally {
+      setExporting(null)
+    }
+  }
+  const totals = list.data?.totals
 
   const rows = list.data?.rows
   const selectable = useMemo(() => (rows ?? []).filter((r) => !r.synced), [rows])
@@ -54,16 +75,18 @@ export function RebateInvoicesList() {
       {
         key: 'ref',
         header: 'Ref',
+        sort: 'ref',
         cell: (r) => (
           <Link to={ROUTES.invoiceDetail.replace(':id', r.invoiceId)} className="font-medium text-brand hover:underline">
             {r.ref}
           </Link>
         ),
       },
-      { key: 'date', header: 'Date', cell: (r) => <span className="whitespace-nowrap text-text-muted">{r.date}</span> },
+      { key: 'date', header: 'Date', sort: 'date', cell: (r) => <span className="whitespace-nowrap text-text-muted">{r.date}</span> },
       {
         key: 'customerName',
         header: 'Customer',
+        sort: 'customer',
         cell: (r) =>
           r.customerId ? (
             <Link to={ROUTES.customerDetail.replace(':id', String(r.customerId))} className="text-brand hover:underline">
@@ -96,7 +119,7 @@ export function RebateInvoicesList() {
         ),
       },
       { key: 'percent', header: 'Rebate %' },
-      { key: 'totalTtc', header: 'Amount TTC', num: true },
+      { key: 'totalTtc', header: 'Amount TTC', num: true, sort: 'amount' },
       { key: 'status', header: 'Status' },
       { key: 'zraStatus', header: 'ZRA Status', cell: (r) => <span className="whitespace-nowrap">{r.zraStatus}</span> },
       { key: 'zraMessage', header: 'ZRA Message', cell: (r) => <span className="text-text-muted">{r.zraMessage}</span> },
@@ -129,8 +152,21 @@ export function RebateInvoicesList() {
   }
 
   const total = list.data?.total ?? 0
+  // data-no-stat-shrink: the count card is drawn as on the classic page (label above the number)
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
+    <div data-no-stat-shrink className="flex min-h-0 flex-1 flex-col gap-4">
+      <BannerNote>Value credit notes with ZRA sync status — select rows to sync.</BannerNote>
+      <InBanner>
+        <button
+          type="button"
+          onClick={send}
+          disabled={sync.isPending || selected.size === 0}
+          className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
+        >
+          {sync.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
+          {sync.isPending ? 'Syncing…' : `Sync selected to ZRA${selected.size ? ` (${selected.size})` : ''}`}
+        </button>
+      </InBanner>
       {outcome && (
         <div className={`rounded-lg border px-4 py-3 text-sm ${outcome.synced === outcome.total ? 'border-success/40 bg-success-bg/50 text-success-fg' : 'border-warning/40 bg-warning-bg/50 text-text'}`}>
           <p className="font-medium">
@@ -151,6 +187,16 @@ export function RebateInvoicesList() {
           {sync.error instanceof Error ? sync.error.message : 'Sync request failed'}
         </div>
       )}
+      {/* the wrapper has no background of its own, so the card is not merged into the page banner */}
+      <div>
+        <section className="rounded-xl border border-border bg-surface-alt px-5 py-3">
+          <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <span className="text-xs font-bold uppercase tracking-wide text-text-muted">Rebates</span>
+            <span className="text-2xl font-bold leading-none text-text">{totals ? totals.count.toLocaleString('en-US') : '–'}</span>
+            <span className="text-xs text-text-muted">{totals ? `${totals.synced.toLocaleString('en-US')} synced · ZMW ${totals.ttc}` : ''}</span>
+          </p>
+        </section>
+      </div>
       <DataTable
         mode="server"
         columns={columns}
@@ -166,23 +212,42 @@ export function RebateInvoicesList() {
         loadingText="Loading rebate invoices (value credit notes)…"
         emptyTitle="No rebate invoices found"
         getRowId={(r) => String(r.id)}
+        leading={
+          <StatusTabs
+            tabs={REBATE_STATUS_TABS}
+            value={tab}
+            onChange={(v) => {
+              setTab(v)
+              setSelected(new Set())
+              setQuery((q) => ({ ...q, page: 1 }))
+            }}
+          />
+        }
+        canClear={tab !== ''}
+        onClear={() => setTab('')}
+        searchPlaceholder="Search ref, customer, ZRA message"
         actions={
-          <>
-            <button
-              type="button"
-              onClick={send}
-              disabled={sync.isPending || selected.size === 0}
-              className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
-            >
-              {sync.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-              {sync.isPending ? 'Syncing…' : `Sync selected to ZRA${selected.size ? ` (${selected.size})` : ''}`}
-            </button>
-            <Link to={ROUTES.rebateInvoiceCreate} className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover">
-              <Plus size={14} /> New Rebate
-            </Link>
-          </>
+          <div className="flex items-center gap-2">
+            {(['pdf', 'csv'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => void exportFile(f)}
+                disabled={exporting !== null || tab !== ''}
+                title={tab !== '' ? 'The server export does not filter by this tab yet; choose All to export.' : undefined}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-50"
+              >
+                {exporting === f ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {f.toUpperCase()}
+              </button>
+            ))}
+          </div>
         }
       />
+      {exportError && (
+        <p role="alert" className="text-sm text-danger">
+          {exportError}
+        </p>
+      )}
     </div>
   )
 }

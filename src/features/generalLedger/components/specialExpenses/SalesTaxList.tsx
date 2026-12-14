@@ -1,12 +1,13 @@
 import { Percent } from 'lucide-react'
 import { ROUTES } from '../../../../routes'
-import { JsonListPage } from '../JsonListPage'
+import { JsonListPage, LIVE_EMPTY } from '../JsonListPage'
 import { loadVatPayments } from '../../specialPaymentsFapi'
 
 // compta/tva/list.php — the real list of sales tax (VAT) payments.
 export function SalesTaxList() {
   return (
     <JsonListPage
+      emptyText={LIVE_EMPTY}
       load={loadVatPayments}
       icon={Percent}
       title="Sales Tax Payments"

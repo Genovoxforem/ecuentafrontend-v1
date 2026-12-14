@@ -9,7 +9,9 @@ export function ZraItemDetailsList() {
       countLabel="ZRA items"
       countNote="items returned by the ZRA server"
       searchPlaceholder="Item code or name…"
-      defaultSort="date"
+      defaultSort=""
+      // the classic empty note (custom/zra/js/select-items.js)
+      emptyText="Try a different item code, or fetch again after ZRA updates."
       columns={[
         { label: 'Item Name', key: 'name', sort: 'name' },
         { label: 'Item Code', key: 'code', sort: 'code', mono: true },

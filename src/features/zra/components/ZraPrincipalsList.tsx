@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useZraPrincipals, type ZraPrincipal } from '../zra.queries'
 import { BackendUnavailableInline, isBackendUnavailable } from '../../../shared/components/BackendUnavailable'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
 import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
 
 const dash = (v: string | number | null | undefined) => (v === '' || v === null || v === undefined ? '-' : v)
@@ -43,11 +42,6 @@ export function ZraPrincipalsList() {
   const { data, isLoading, error, refetch, isFetching } = useZraPrincipals(lastReqDt)
   const fetchDetails = () => setLastReqDt(lastReqDtInput.trim() || undefined)
 
-  const getExportData = () => ({
-    headers: FIELDS.map((f) => f.label),
-    rows: (data?.items ?? []).map((p) => FIELDS.map((f) => String(dash(p[f.key])))),
-  })
-
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       {data?.resultMessage && (
@@ -80,7 +74,8 @@ export function ZraPrincipalsList() {
             </button>
           </>
         }
-        actions={<TableExportButtons title="RVAT Transactions" getExportData={getExportData} />}
+        exportTitle="RVAT Transactions"
+        exportData={(list) => ({ headers: FIELDS.map((f) => f.label), rows: list.map((p) => FIELDS.map((f) => String(dash(p[f.key])))) })}
       />
     </div>
   )

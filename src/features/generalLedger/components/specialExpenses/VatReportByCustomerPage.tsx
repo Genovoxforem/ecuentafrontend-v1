@@ -33,7 +33,7 @@ function RouteLink({ item, className = 'text-brand hover:underline' }: { item: V
 }
 
 function Avatar({ name }: { name: string }) {
-  return <span className="mr-1.5 inline-grid h-6 w-6 place-items-center rounded-full bg-brand align-middle text-[10px] font-bold text-white">{initials(name)}</span>
+  return <span className="mr-1.5 inline-grid h-6 w-6 place-items-center rounded-full bg-brand align-middle text-xs font-bold text-white">{initials(name)}</span>
 }
 
 function SectionTable({ section, isVendors }: { section: VatCustomerSection; isVendors: boolean }) {
@@ -127,6 +127,8 @@ function GroupRows({ group, isVendors }: { group: VatCustomerSection['groups'][n
 export function VatReportByCustomerPage() {
   const [applied, setApplied] = useState<VatByCustomerFilters>({ dateStart: '', dateEnd: '', min: '' })
   const [draft, setDraft] = useState<VatByCustomerFilters | null>(null)
+  // live compta/tva/clients.php has a "Search third party…" box over the groups (14 Dec 2026); it narrows the loaded groups in the browser
+  const [party, setParty] = useState('')
   const { data, isLoading, isFetching, isError, error, refetch } = useVatByCustomer(applied)
 
   const form: VatByCustomerFilters = draft ?? { dateStart: data?.dateStart ?? '', dateEnd: data?.dateEnd ?? '', min: data?.min ?? '' }
@@ -176,6 +178,7 @@ export function VatReportByCustomerPage() {
             {isFetching && <Loader2 size={14} className="animate-spin" />} View Report
           </button>
         </form>
+        <input type="search" value={party} onChange={(e) => setParty(e.target.value)} placeholder="Search third party…" aria-label="Search third party" className={`${inputCls} w-full md:w-72`} />
       </div>
 
       <div className={`flex-1 min-h-0 overflow-auto space-y-4 px-6 py-4 transition-opacity ${isFetching ? 'opacity-60' : ''}`}>
@@ -187,7 +190,11 @@ export function VatReportByCustomerPage() {
               For The Period of {dmy(data.dateStart)} To {dmy(data.dateEnd)}
             </p>
             {data.sections.map((s, i) => (
-              <SectionTable key={s.headers[0] ?? i} section={s} isVendors={/vendor|supplier/i.test(s.headers[0] ?? '')} />
+              <SectionTable
+                key={s.headers[0] ?? i}
+                section={party.trim() ? { ...s, groups: s.groups.filter((g) => g.party.text.toLowerCase().includes(party.trim().toLowerCase())) } : s}
+                isVendors={/vendor|supplier/i.test(s.headers[0] ?? '')}
+              />
             ))}
           </>
         )}

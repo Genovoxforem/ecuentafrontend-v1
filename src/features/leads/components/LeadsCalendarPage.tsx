@@ -48,7 +48,7 @@ function Chip({ e, onOpen, wrap }: { e: Activity; onOpen: (e: Activity) => void;
         ev.stopPropagation()
         onOpen(e)
       }}
-      className={`mt-[3px] block w-full overflow-hidden rounded px-1.5 py-0.5 text-left text-[11.5px] leading-snug text-text ${wrap ? 'whitespace-normal' : 'truncate whitespace-nowrap'} ${e.status === 'done' ? 'line-through' : ''}`}
+      className={`mt-[3px] block w-full overflow-hidden rounded px-1.5 py-0.5 text-left text-sm leading-snug text-text ${wrap ? 'whitespace-normal' : 'truncate whitespace-nowrap'} ${e.status === 'done' ? 'line-through' : ''}`}
       style={{ borderLeft: `3px solid ${c}`, background: `${c}14` }}
     >
       {t && t !== '00:00' && <b>{t} </b>}
@@ -121,7 +121,7 @@ export function LeadsCalendarPage() {
       <div className="overflow-x-auto">
         <div className="grid min-w-[770px] grid-cols-7 overflow-hidden rounded-lg border border-border">
           {DAYS.map((d) => (
-            <div key={d} className="border-b border-border bg-surface-alt px-2 py-1.5 text-[11px] font-bold uppercase tracking-wide text-text-muted">
+            <div key={d} className="border-b border-border bg-surface-alt px-2 py-1.5 text-sm font-bold uppercase tracking-wide text-text-muted">
               {d}
             </div>
           ))}
@@ -138,7 +138,7 @@ export function LeadsCalendarPage() {
                 {list.length > 3 && (
                   <button
                     type="button"
-                    className="mt-0.5 rounded px-1 text-[11px] text-text-muted hover:bg-surface-hover"
+                    className="mt-0.5 rounded px-1 text-sm text-text-muted hover:bg-surface-hover"
                     onClick={(ev) => {
                       ev.stopPropagation()
                       setView('day')
@@ -167,7 +167,7 @@ export function LeadsCalendarPage() {
                 <div className="mb-1 text-xs font-bold text-text">
                   {DAYS[i]} {d.getDate()}/{d.getMonth() + 1}
                 </div>
-                {list.length ? list.map((e) => <Chip key={e.id} e={e} onOpen={setEvent} />) : <div className="text-[11.5px] text-text-muted">Free</div>}
+                {list.length ? list.map((e) => <Chip key={e.id} e={e} onOpen={setEvent} />) : <div className="text-sm text-text-muted">Free</div>}
               </div>
             )
           })}
@@ -186,7 +186,7 @@ export function LeadsCalendarPage() {
           const hh = String(h).padStart(2, '0')
           return (
             <div key={h} role={canWrite ? 'button' : undefined} onClick={() => newOn(k, `${hh}:00`)} className="grid min-h-[44px] cursor-pointer grid-cols-[64px_1fr] border-b border-border">
-              <div className="border-r border-border px-2 py-1.5 text-[11.5px] text-text-muted">{hh}:00</div>
+              <div className="border-r border-border px-2 py-1.5 text-sm text-text-muted">{hh}:00</div>
               <div className="px-1.5 py-0.5">
                 {list
                   .filter((e) => hourOf(e) === h)
@@ -199,7 +199,7 @@ export function LeadsCalendarPage() {
         })}
         {outside.length > 0 && (
           <div className="px-2 py-1.5">
-            <span className="text-[11.5px] text-text-muted">Outside 07:00-20:00</span>
+            <span className="text-sm text-text-muted">Outside 07:00-20:00</span>
             {outside.map((e) => (
               <Chip key={e.id} e={e} onOpen={setEvent} />
             ))}
@@ -222,7 +222,7 @@ export function LeadsCalendarPage() {
           <button type="button" className={GHOST_BTN} aria-label="Next" onClick={() => nav(1)}>
             <ChevronRight size={14} />
           </button>
-          <b className="mx-2 text-[15px] text-text">{title(view, anchor)}</b>
+          <b className="mx-2 text-lg text-text">{title(view, anchor)}</b>
           <span className="flex-1" />
           <select aria-label="Calendar owner" className={SELECT_CLS} value={owner} onChange={(e) => setOwner(e.target.value)}>
             {ownerOpts.map(([v, l]) => (
@@ -259,7 +259,7 @@ export function LeadsCalendarPage() {
             {body}
           </QueryBox>
         </div>
-        <div className="mt-2.5 flex flex-wrap gap-3.5 text-[11.5px] text-text-muted">
+        <div className="mt-2.5 flex flex-wrap gap-3.5 text-sm text-text-muted">
           {(
             [
               ['call', 'Call'],

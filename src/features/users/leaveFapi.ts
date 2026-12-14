@@ -1,30 +1,43 @@
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 import type { HolidayRequestRow, HolidayStats } from './holiday.types'
 
-// The leave list and its stat cards on payroll/fapi/leave_list.php (26 Oct 2026), replacing the scraped holiday/list.php cards and the
-// holiday/ajax_holiday_list.php DataTables rows. newecuenta holds no leave request, so the item is the document's own shape ("from code"). The
-// endpoint serves at most 200 rows a page, so the pages are read one after the other until the list is complete.
+// The leave list and its stat cards on holiday/fapi/list.php (12 Dec 2026). The earlier payroll/fapi/leave_list.php answers 404 on newecuenta
+// since then, which put "Request failed with status code 404" on the page. Checked live on 12 Dec 2026 (GET only):
+//   - the period is date_from / date_to (the answer's period echoes them; date_start / date_end are ignored);
+//   - search_status takes 1..5 (or -1 for all; any other number is a 422 that says so);
+//   - summary {employees, total, this_month, approved, cancelled_refused}, columns [{key, label}], options.statuses, pagination (200 a page).
+// newecuenta holds no leave request (items: []), so the row shape is NOT verified on live data: the cells read the column keys the answer
+// lists (ref, employee, validator, type_label, duration_days, date_debut, date_fin, date_create, date_update, status) and accept a person as
+// a name string or a {firstname, lastname, login} object, and a status as its label or its 1..5 code (named from options.statuses).
+
+type FapiPerson = string | { firstname?: string | null; lastname?: string | null; login?: string | null; name?: string | null } | null | undefined
 
 export interface FapiLeaveItem {
-  id: number
-  ref: string
-  employee: { firstname: string; lastname: string; login: string }
-  validator: { firstname: string; lastname: string; login: string } | null
-  type_label: string
-  duration_days: number
-  date_debut: string
-  date_fin: string
-  date_create: string
-  date_update: string
-  status_label: string
+  id: number | string
+  ref?: string | null
+  employee?: FapiPerson
+  validator?: FapiPerson
+  type_label?: string | null
+  duration_days?: number | string | null
+  date_debut?: string | null
+  date_fin?: string | null
+  date_create?: string | null
+  date_update?: string | null
+  status?: number | string | null
+  status_label?: string | null
 }
 export interface FapiLeaveList {
-  stats: { employees: number; leave_records: number; this_month: number; approved: number; cancelled: number }
-  items: FapiLeaveItem[]
-  pagination: { page: number; limit: number; total: number; pages: number }
+  summary?: { employees?: number; total?: number; this_month?: number; approved?: number; cancelled_refused?: number }
+  items?: FapiLeaveItem[]
+  pagination?: { page: number; limit: number; total: number; pages: number }
+  options?: { statuses?: Array<{ value: number; label: string; menu_label?: string }> }
 }
 
-const name = (u: { firstname: string; lastname: string; login: string } | null) => (u ? [u.firstname, u.lastname].filter(Boolean).join(' ') || u.login : '')
+const name = (u: FapiPerson): string => {
+  if (!u) return ''
+  if (typeof u === 'string') return u
+  return u.name || [u.firstname, u.lastname].filter(Boolean).join(' ') || u.login || ''
+}
 // "2026-10-26" -> "10/26/2026"
 const mdy = (iso: string | null | undefined) => {
   const [y, m, d] = (iso ?? '').slice(0, 10).split('-')
@@ -38,31 +51,44 @@ export const mdyHm = (value: string | null | undefined) => {
   return `${m[2]}/${m[3]}/${m[1]} ${String(h % 12 || 12).padStart(2, '0')}:${m[5]} ${h >= 12 ? 'PM' : 'AM'}`
 }
 
-export const mapHolidayStats = (s: FapiLeaveList['stats']): HolidayStats => ({ employees: s.employees, leaveRecords: s.leave_records, thisMonth: s.this_month, approved: s.approved, cancelled: s.cancelled })
-
-export const mapLeaveItem = (r: FapiLeaveItem): HolidayRequestRow => ({
-  id: String(r.id),
-  ref: r.ref,
-  employeeName: name(r.employee),
-  validatorName: name(r.validator),
-  typeLabel: r.type_label,
-  duration: String(r.duration_days),
-  startDate: mdy(r.date_debut),
-  endDate: mdy(r.date_fin),
-  createDate: mdyHm(r.date_create),
-  updateDate: mdyHm(r.date_update),
-  status: r.status_label,
+export const mapHolidayStats = (s: FapiLeaveList['summary']): HolidayStats => ({
+  employees: Number(s?.employees) || 0,
+  leaveRecords: Number(s?.total) || 0,
+  thisMonth: Number(s?.this_month) || 0,
+  approved: Number(s?.approved) || 0,
+  cancelled: Number(s?.cancelled_refused) || 0,
 })
 
-export const loadHolidayStats = async () => mapHolidayStats((await fapiGet<FapiLeaveList>('/payroll/fapi/leave_list.php', { limit: 1 })).stats)
+export const mapLeaveItem = (r: FapiLeaveItem, statuses: NonNullable<FapiLeaveList['options']>['statuses'] = []): HolidayRequestRow => {
+  const code = Number(r.status)
+  const status = r.status_label || (Number.isInteger(code) && code > 0 ? (statuses.find((s) => s.value === code)?.label ?? String(r.status)) : String(r.status ?? ''))
+  return {
+    id: String(r.id),
+    ref: r.ref ?? String(r.id),
+    employeeName: name(r.employee),
+    validatorName: name(r.validator),
+    typeLabel: r.type_label ?? '',
+    duration: r.duration_days == null ? '' : String(r.duration_days),
+    startDate: mdy(r.date_debut),
+    endDate: mdy(r.date_fin),
+    createDate: mdyHm(r.date_create),
+    updateDate: mdyHm(r.date_update),
+    status,
+  }
+}
+
+const LEAVE_LIST = '/holiday/fapi/list.php'
+
+export const loadHolidayStats = async () => mapHolidayStats((await fapiGet<FapiLeaveList>(LEAVE_LIST, { limit: 1 })).summary)
 
 export async function loadLeaveRequests(f: { from: string; to: string; status: string }): Promise<HolidayRequestRow[]> {
   const page = (n: number) =>
-    fapiGet<FapiLeaveList>('/payroll/fapi/leave_list.php', { page: n, limit: 200, date_start: f.from || undefined, date_end: f.to || undefined, search_status: f.status || undefined })
+    fapiGet<FapiLeaveList>(LEAVE_LIST, { page: n, limit: 200, date_from: f.from || undefined, date_to: f.to || undefined, search_status: f.status || undefined })
   const first = await page(1)
-  const rows = [...first.items]
-  for (let n = 2; n <= Math.min(first.pagination.pages, 25); n++) rows.push(...(await page(n)).items)
-  return rows.map(mapLeaveItem)
+  const rows = [...(first.items ?? [])]
+  for (let n = 2; n <= Math.min(first.pagination?.pages ?? 1, 25); n++) rows.push(...((await page(n)).items ?? []))
+  const statuses = first.options?.statuses ?? []
+  return rows.map((r) => mapLeaveItem(r, statuses))
 }
 
 // ── Leave Request: holiday/fapi/leave.php (#393, Nov 2026) ───────────────────

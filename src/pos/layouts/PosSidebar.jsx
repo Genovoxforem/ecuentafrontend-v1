@@ -115,7 +115,7 @@ function PosSidebar({ onLogout }) {
     
     useEffect(() => {
         let cancelled = false;
-        console.info("[terminal-config-refresh] fetching from api/general/index.php...");
+        console.info("[terminal-config-refresh] fetching from takepos/fapi/settings.php...");
         fetchCurrentTerminalConfig()
             .then((fresh) => {
                 console.info("[terminal-config-refresh] result:", fresh);

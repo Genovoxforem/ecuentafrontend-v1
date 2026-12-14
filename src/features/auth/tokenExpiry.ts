@@ -22,9 +22,11 @@ const MAX_TIMER_MS = 2 ** 31 - 1
  * a 200 (a device clock that runs ahead, or a key the server still accepts) changes nothing. Nothing is signed out on the local clock alone.
  * Returns the function that stops watching.
  */
-export function watchTokenExpiry(token: string | null, probe: () => void, now: () => number = Date.now): () => void {
-  const exp = tokenExpiryMs(token)
-  if (exp === null) return () => {}
+export function watchTokenExpiry(token: string | null, probe: () => void, now: () => number = Date.now, leadMs = 0): () => void {
+  const expiry = tokenExpiryMs(token)
+  if (expiry === null) return () => {}
+  // leadMs > 0 fires that long BEFORE the expiry (used to renew the token while it is still valid).
+  const exp = expiry - leadMs
   let done = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const fire = () => {

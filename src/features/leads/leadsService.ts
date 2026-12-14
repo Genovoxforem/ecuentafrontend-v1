@@ -1,8 +1,9 @@
 import { looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
+import { fapiGet } from '../../api/fapiEnvelope'
 import { AssetApiError } from '../fixedAsset/assetService'
 
-// Client for the Lead Management backend on newecuenta (leads/leads_ajax.php, deals_ajax.php, activities_ajax.php, settings_ajax.php and the
-// customer lookup societe/api/lookup.php). Read 3 Dec 2026 from the classic page's own scripts (leads/js/*.js + accountancy/workspace/assets/
+// Client for the Lead Management backend on newecuenta (leads/leads_ajax.php, deals_ajax.php, activities_ajax.php, settings_ajax.php; the
+// customer picker reads societe/fapi since 4 Dec 2026, see lookupCustomers). Read 3 Dec 2026 from the classic page's own scripts (leads/js/*.js + accountancy/workspace/assets/
 // acws-core.js / acws-list.js) and checked live:
 //   - a read is a GET with ?action=...; the two lists are a form-encoded POST to ?format=rows (page, per, q, filters, datefilter "from - to",
 //     sort, dir) and their CSV export is a GET ?format=csv with the same parameters;
@@ -14,7 +15,6 @@ import { AssetApiError } from '../fixedAsset/assetService'
 // A refusal is thrown as the Fixed Asset error class so the form dialogs show its field errors; LeadsApiError adds the 409 data.
 const BASE = '/leads/'
 const TOKEN_PAGE = '/leads/index.php'
-const LOOKUP_URL = '/societe/api/lookup.php'
 
 export type LeadsFile = 'leads_ajax.php' | 'deals_ajax.php' | 'activities_ajax.php' | 'settings_ajax.php'
 export type Params = Record<string, string | number | boolean | null | undefined>
@@ -212,7 +212,11 @@ export async function downloadLeadsCsv(file: LeadsFile, params: Params): Promise
   }, 4000)
 }
 
-// ---- customer search (the forms' "Customer" picker: societe/api/lookup.php, same session cookie) ------------------------
+// ---- customer search (the forms' "Customer" picker) -----------------------------------------------------------------------------------
+// societe/fapi/search.php?q= with the API key (4 Dec 2026, S-1 of Sales_Fapi_Creation_04Dec2026.md); it replaces the session-only
+// societe/api/lookup.php. Compared live on newecuenta on 4 Dec 2026: the same customers for a search by code, TPIN, e-mail, phone and name.
+// An empty search lists the customers, as the classic lookup does; search.php answers none for q="", so they come from
+// societe/fapi/list.php?type=customer (the same rows in the same order). The label is the classic lookup's `text`: "<customer code> - <name>".
 export interface CustomerHit {
   id: number
   text: string
@@ -222,9 +226,25 @@ export interface CustomerHit {
   code_client: string
 }
 
+interface FapiCustomer {
+  id: number
+  name: string
+  code_client?: string | null
+  email?: string | null
+  phone?: string | null
+}
+
 export async function lookupCustomers(q: string, signal?: AbortSignal): Promise<CustomerHit[]> {
-  const res = await fetchChecked(`${LOOKUP_URL}${query({ type: 'customers', q, page: 1, limit: 20 })}`, { headers: { Accept: 'application/json' }, signal })
-  const j = parseJson<{ ok?: boolean; results?: CustomerHit[] }>(await readText(res))
-  if (!j) throw new LeadsApiError(`The customer search did not answer (HTTP ${res.status}).`, res.status)
-  return j.results ?? []
+  const term = q.trim()
+  const d = term
+    ? await fapiGet<{ items?: FapiCustomer[] }>('/societe/fapi/search.php', { q: term, type: 'customer', limit: 20 }, signal)
+    : await fapiGet<{ items?: FapiCustomer[] }>('/societe/fapi/list.php', { type: 'customer', limit: 20 }, signal)
+  return (d.items ?? []).map((c) => ({
+    id: c.id,
+    text: c.code_client ? `${c.code_client} - ${c.name}` : c.name,
+    name: c.name,
+    email: c.email ?? '',
+    phone: c.phone ?? '',
+    code_client: c.code_client ?? '',
+  }))
 }

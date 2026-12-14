@@ -9,7 +9,7 @@ export function ZraRrpItemsList() {
       countLabel="RRP items"
       countNote="items returned by the ZRA server"
       searchPlaceholder="Search manufacturer, item…"
-      defaultSort="date"
+      defaultSort=""
       columns={[
         { label: 'Manufacturer TPIN', key: 'tpin', mono: true },
         { label: 'Manufacturer Name', key: 'manufacturer', sort: 'manufacturer' },

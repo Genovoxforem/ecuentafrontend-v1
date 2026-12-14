@@ -42,7 +42,7 @@ export function OrderStatistics() {
     <SalesStatsPage
       icon={ChartPie}
       title="Order's Statistics"
-      entityLabel="Orders"
+      labels={{ count: 'Number of orders', countChart: 'Number of orders by month', amountChart: 'Amount of orders by month (excl. tax)', averageChart: 'Average amount' }}
       stats={stats}
       isLoading={isLoading}
       year={year}

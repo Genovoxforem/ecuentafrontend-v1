@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import type { ThirdPartyRow as FapiThirdPartyRow } from '../../api/customers'
 import { fetchThirdParties, fetchThirdPartySummary } from '../../api/customers'
 import { fetchAllPages } from '../../api/fapiRow'
@@ -39,6 +39,8 @@ export function toThirdPartyRow(item: FapiThirdPartyRow): ThirdPartyRow {
     creationDate: item.date_creation ?? '',
     creatorName: item.creator_name || '',
     status: item.status === 1 ? 'Active' : 'Inactive',
+    vatNumber: item.vat_number ?? '',
+    zraStatus: item.zrastatus ?? '',
   }
 }
 
@@ -74,5 +76,7 @@ export function useCustomersSummary(countryFilter?: 'default' | 'other') {
       }
     },
     staleTime: 1000 * 60,
+    // switching the country card keeps the rows on screen until the new answer arrives
+    placeholderData: keepPreviousData,
   })
 }

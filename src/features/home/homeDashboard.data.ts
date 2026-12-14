@@ -1,6 +1,10 @@
 // Shapes of the Main Dashboard's widgets (the same widgets the classic home page shows). Every figure is computed from the fapi JSON lists
 // (homeDashboardFallback.ts) and core/fapi/home_dashboard.php (home.queries.ts); no classic page is read.
 
+// Rows of the "Last N Sales / Purchases" card: the live classic home prints 5 (its own title is "Last 5 Sales"), while
+// core/fapi/home_dashboard.php answers 7, so every source is cut to this.
+export const LAST_ROWS = 5
+
 export interface DashTrend {
   percent: number
   up: boolean

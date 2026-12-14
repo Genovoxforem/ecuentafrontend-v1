@@ -94,7 +94,7 @@ export function OrderQuickSearchPanel({ onClose }: { onClose: () => void }) {
                 <div className="text-right shrink-0">
                   <p className="text-sm font-semibold text-text!">{formatMoney(o.amountExclTax)}</p>
                   <p className={`text-xs ${STATUS_TONE[o.status] ?? 'text-text-faint'}`}>{o.status}</p>
-                  <p className="text-[11px] text-text-faint">{o.orderDate}</p>
+                  <p className="text-sm text-text-faint">{o.orderDate}</p>
                 </div>
               </Link>
             ))

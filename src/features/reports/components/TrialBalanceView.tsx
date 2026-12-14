@@ -118,7 +118,7 @@ export function TrialBalanceView() {
           </div>
           <Card className="!p-0 overflow-hidden">
             <div className="flex flex-wrap items-center gap-3 p-3 border-b border-border">
-              <TableExportButtons title="Trial Balance" getExportData={getExportData} />
+              <div className="ml-auto"><TableExportButtons title="Trial Balance" getExportData={getExportData} /></div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

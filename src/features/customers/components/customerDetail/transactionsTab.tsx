@@ -148,7 +148,7 @@ export function MonthCalendar({
       </div>
       <div className="grid grid-cols-7 gap-y-1 text-center">
         {WEEKDAY_LABELS.map((w) => (
-          <div key={w} className="text-[11px] font-medium text-text-faint py-1">
+          <div key={w} className="text-sm font-medium text-text-faint py-1">
             {w}
           </div>
         ))}

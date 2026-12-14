@@ -1,89 +1,37 @@
 import { useQuery, useMutation, keepPreviousData } from '@tanstack/react-query'
-import { LEGACY_SESSION_EXPIRED_PREFIX } from '../../shared/components/BackendUnavailable'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
+import { mapImportActions, mapImportFields, type AsycudaActionState, type AsycudaButtons, type FapiImportLine, type ParsedAsycudaFields } from './asycudaImportMapper'
 
-// custom/zra/zra-import_ajax.php — the real DataTables-style AJAX handler
-// behind the legacy zra-import.php page (read directly, not guessed — it's
-// a single json_encode() at the end of the file, no action dispatcher).
-// The previous version of this file called /api/zra/asycuda-imports/, a
-// route that only ever existed on the inactive ecnta10 backend as a
-// server-side proxy INTO this exact same real ecuenta9 endpoint (see that
-// route's own now-removed comment) — now fetched directly, same-origin,
-// session-cookie authenticated (custom/zra/zra-import_ajax.php explicitly
-// defines NOCSRFCHECK, so no Referer/token dance needed either). Confirmed
-// live: 2839 real pending rows.
-//
-// Real response field names (sno/refno/supplier/seq/item/invoice/quantity/
-// actions) differ from this app's own AsycudaImportRow shape (a rename
-// only — every row's actual HTML content, and the window.fn* onclick
-// bridge AsycudaImportList.tsx already wires up, match exactly).
+// The ASYCUDA import list on GET custom/zra/fapi/zra_import.php (API #516, 4 Dec 2026), replacing the classic DataTables handler
+// custom/zra/zra-import_ajax.php (session, HTML cells). Params: dclRefNum, q, page / limit. Each row is mapped by asycudaImportMapper.ts.
 export interface AsycudaImportRow {
   id: number
   seqNo: number
   itemSeq: string | number
-  declHtml: string
-  supplierHtml: string
-  itemHtml: string
-  invoiceHtml: string
-  quantityHtml: string
-  actionsHtml: string
+  fields: ParsedAsycudaFields
+  actions: AsycudaActionState
+  buttons: AsycudaButtons
 }
 
-interface RawAsycudaRow {
-  sno: number
-  refno: string
-  supplier: string
-  seq: string
-  item: string
-  invoice: string
-  quantity: string
-  actions: string
-}
-
-interface RawAsycudaResponse {
-  draw: number
-  recordsTotal: number
-  recordsFiltered: number
-  data: RawAsycudaRow[]
-}
-
-function toAsycudaImportRow(raw: RawAsycudaRow): AsycudaImportRow {
-  return {
-    id: raw.sno,
-    seqNo: raw.sno,
-    itemSeq: raw.seq,
-    declHtml: raw.refno,
-    supplierHtml: raw.supplier,
-    itemHtml: raw.item,
-    invoiceHtml: raw.invoice,
-    quantityHtml: raw.quantity,
-    actionsHtml: raw.actions,
-  }
-}
-
-async function fetchAsycudaImports(params: { start: number; length: number; declRefNum?: string; search?: string }): Promise<RawAsycudaResponse> {
-  const qs = new URLSearchParams({ draw: '1', start: String(params.start), length: String(params.length) })
-  if (params.declRefNum) qs.set('dclRefNum', params.declRefNum)
-  if (params.search) qs.set('search[value]', params.search)
-  const res = await fetch(`/custom/zra/zra-import_ajax.php?${qs.toString()}`, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  const trimmed = (await res.text()).trim()
-  if (trimmed.startsWith('<')) {
-    throw new Error(`${LEGACY_SESSION_EXPIRED_PREFIX}custom/zra/zra-import_ajax.php returned a login page instead of JSON.`)
-  }
-  return JSON.parse(trimmed)
+async function fetchAsycudaImports(params: { page: number; limit: number; declRefNum?: string; search?: string }) {
+  const d = await fapiGet<{ items?: FapiImportLine[]; pagination?: { total?: number } }>('/custom/zra/fapi/zra_import.php', {
+    page: params.page,
+    limit: params.limit,
+    ...(params.declRefNum ? { dclRefNum: params.declRefNum } : {}),
+    ...(params.search ? { q: params.search } : {}),
+  })
+  const items = (d.items ?? []).map((r, i): AsycudaImportRow => {
+    const { state, buttons } = mapImportActions(r)
+    return { id: r.id, seqNo: r.sno ?? (params.page - 1) * params.limit + i + 1, itemSeq: r.item_seq ?? '', fields: mapImportFields(r), actions: state, buttons }
+  })
+  return { items, total: d.pagination?.total ?? items.length }
 }
 
 export function useAsycudaImportList(params: { page: number; perPage: number; declRefNum?: string; search?: string }) {
   return useQuery({
     queryKey: ['zra', 'asycuda-imports', params],
     queryFn: async (): Promise<{ items: AsycudaImportRow[]; total: number }> => {
-      const body = await fetchAsycudaImports({
-        start: (params.page - 1) * params.perPage,
-        length: params.perPage,
-        declRefNum: params.declRefNum,
-        search: params.search,
-      })
-      return { items: body.data.map(toAsycudaImportRow), total: body.recordsFiltered }
+      return fetchAsycudaImports({ page: params.page, limit: params.perPage, declRefNum: params.declRefNum, search: params.search })
     },
     placeholderData: keepPreviousData,
     staleTime: 1000 * 30,
@@ -98,8 +46,7 @@ export function useAsycudaImportCount(declRefNum?: string) {
   return useQuery({
     queryKey: ['zra', 'asycuda-imports', 'count', declRefNum],
     queryFn: async (): Promise<number> => {
-      const body = await fetchAsycudaImports({ start: 0, length: 1, declRefNum })
-      return body.recordsFiltered
+      return (await fetchAsycudaImports({ page: 1, limit: 1, declRefNum })).total
     },
     staleTime: 1000 * 30,
   })
@@ -119,11 +66,8 @@ export function useAsycudaProductSearch(query: string) {
   return useQuery({
     queryKey: ['zra', 'asycuda-product-search', query],
     queryFn: async (): Promise<AsycudaProductSearchResult[]> => {
-      const res = await fetch(`/custom/zra/product_search_api.php?q=${encodeURIComponent(query)}`, { credentials: 'same-origin' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const text = (await res.text()).trim()
-      if (text.startsWith('<')) throw new Error(`${LEGACY_SESSION_EXPIRED_PREFIX}custom/zra/product_search_api.php returned a login page instead of JSON.`)
-      const data = JSON.parse(text) as { items?: { id: string | number; text?: string; label?: string; ref?: string | null }[] }
+      // custom/zra/fapi/product_search_api.php (API #515, 4 Dec 2026): the classic query, 15 per page, compared live with the classic call.
+      const data = await fapiGet<{ items?: { id: string | number; text?: string; label?: string; ref?: string | null }[] }>('/custom/zra/fapi/product_search_api.php', { q: query })
       return (data.items ?? []).map((it) => ({ id: String(it.id), text: it.text ?? it.label ?? '', ref: it.ref ?? null }))
     },
     enabled: query.trim().length > 0,
@@ -146,11 +90,10 @@ export function useAsycudaSaveImportProduct() {
         body.set('products[0][seq]', params.itemSeq)
         body.set('products[0][product_id]', params.productId)
       }
-      const res = await fetch('/custom/zra/save_import_products.php', { method: 'POST', credentials: 'same-origin', body })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const text = (await res.text()).trim()
-      if (text.startsWith('<')) throw new Error(`${LEGACY_SESSION_EXPIRED_PREFIX}custom/zra/save_import_products.php returned a login page instead of JSON.`)
-      return JSON.parse(text)
+      // custom/zra/fapi/save_import_products.php (API #517, 4 Dec 2026): the classic fields, local only (nothing goes to ZRA); 422 / 404 with the
+      // reason before any write. The backend compared the table after each save with the classic file in a contract harness.
+      await fapiPost('/custom/zra/fapi/save_import_products.php', body)
+      return { success: true }
     },
   })
 }
@@ -175,7 +118,7 @@ export interface AsycudaSplitRow {
   hsncode: string
 }
 
-// POST custom/zra/zraupdateimport.php: THIS SUBMITS TO THE LIVE ZRA
+// POST custom/zra/fapi/zraupdateimport.php: THIS SUBMITS TO THE LIVE ZRA
 // GOVERNMENT TAX GATEWAY (zraworker->initialize(), endpoint
 // '/imports/updateImportItems') — not a local-only mutation, and
 // deliberately not auto-retried on failure to avoid double-submitting a
@@ -222,13 +165,21 @@ export function useZraUpdateImport() {
           body.set(`tableData[${i}][hsncode]`, row.hsncode)
         })
       }
-      const res = await fetch('/custom/zra/zraupdateimport.php', { method: 'POST', credentials: 'same-origin', body })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const trimmed = (await res.text()).trim()
-      if (trimmed.startsWith('<')) {
-        throw new Error(`${LEGACY_SESSION_EXPIRED_PREFIX}custom/zra/zraupdateimport.php returned a login page instead of JSON.`)
-      }
-      return JSON.parse(trimmed)
+      // custom/zra/fapi/zraupdateimport.php (API #518, 4 Dec 2026): the classic inputs and payload. 422 / 409 / 503 before anything is sent,
+      // 502 / 424 after (ZRA gave no answer / refused; nothing written locally): the reason is the error text. Never run on newecuenta.
+      const d = await fapiPost<{ status?: string; code?: string }>('/custom/zra/fapi/zraupdateimport.php', body)
+      return { status: d.status ?? d.code ?? '' }
     },
+  })
+}
+
+// "Sync Imports": POST custom/zra/fapi/zra_import.php action=sync (API #516) fetches /imports/selectImportItems from ZRA and stores the lines not
+// stored yet ({result_code, result_message, received, inserted, ...}); 503 when ZRA is not reachable (nothing fetched or written). Never run on
+// newecuenta from here.
+export function useSyncAsycudaImports() {
+  return useMutation({
+    retry: false,
+    mutationFn: (declRefNum?: string) =>
+      fapiPost<{ result_code?: string; result_message?: string; received?: number; inserted?: number }>('/custom/zra/fapi/zra_import.php', { action: 'sync', ...(declRefNum ? { dclRefNum: declRefNum } : {}) }),
   })
 }

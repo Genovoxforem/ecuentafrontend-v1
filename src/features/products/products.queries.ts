@@ -1,3 +1,4 @@
+import { readSessionCache, writeSessionCache } from '../../utils/sessionCache'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { resolveBackendAsset } from '../../api/backends'
 import { fapiGet } from '../../api/fapiEnvelope'
@@ -114,6 +115,8 @@ export interface ProductRow {
   // resolveBackendAsset() before use in an <img src>.
   imageUrl: string
   hasImage: boolean
+  // The ZRA product id of the list row (product/fapi/list.php zra.id); the live list's search covers it ("Search ref, label, barcode, ZRA id").
+  zraId?: string
 }
 
 export interface ProductsSummary {
@@ -183,7 +186,8 @@ export function toRow(raw: RawProduct): ProductRow {
 // rebuilt from them; the classification sits under zra; the photo is only needed on the detail card, so the row has none.
 export function rowFromListItem(i: ProductListItem): ProductRow {
   const code = i.default_vat_code ?? ''
-  return toRow({
+  return {
+    ...toRow({
     id: i.id,
     ref: i.ref,
     label: i.label,
@@ -202,7 +206,9 @@ export function rowFromListItem(i: ProductListItem): ProductRow {
     finished: i.finished ?? 0,
     tobuy: i.tobuy,
     rrp: i.rrp,
-  })
+  }),
+    zraId: i.zra?.id ?? '',
+  }
 }
 
 // Currency of the catalogue, from product/fapi/summary.php; read through the cache the Product area already fills.
@@ -216,16 +222,19 @@ async function loadAreaSummary(): Promise<ProductSummaryData | null> {
 }
 const AREA_SUMMARY_KEY = ['products', 'areaSummary']
 
-// product/fapi/list.php (every page). Products and services share this one list (type distinguishes them), so both hooks below
-// query the same cache key and split client-side rather than each making their own request. `enabled` lets a picker that is
-// only sometimes shown skip the request until it opens.
+// product/fapi/list.php (every page), read once under one cache key. Products and services are in this one list (type distinguishes them), so the
+// plain rows (useProductRows), the rich rows of the product list (useAllProductsRich) and the services all take their rows from it and split client-side:
+// the Products page used to read the list twice (all, and type=0). `enabled` lets a picker that is only sometimes shown skip the request until it opens.
+const PRODUCT_ITEMS_KEY = ['products', 'items'] as const
+const productItemsQuery = { queryKey: PRODUCT_ITEMS_KEY, queryFn: () => listAllProducts(), staleTime: 1000 * 60 }
+
 export function useProductRows(enabled = true) {
   const queryClient = useQueryClient()
   return useQuery({
     queryKey: ['products', 'all'],
     queryFn: async () => {
       const [items, summary] = await Promise.all([
-        listAllProducts(),
+        queryClient.fetchQuery(productItemsQuery),
         queryClient.fetchQuery({ queryKey: AREA_SUMMARY_KEY, queryFn: loadAreaSummary, staleTime: 1000 * 60 }).catch(() => null),
       ])
       return { rows: items.map(rowFromListItem), currency: summary?.currency ?? '' }
@@ -323,11 +332,9 @@ export function useProductSearch(query: string) {
 // than blocking the page, same pattern as useWarehouseLegacyStats.
 export function useAllProductsRich(type: 0 | 1) {
   return useQuery({
-    queryKey: ['products', 'ajaxRich', type],
-    queryFn: async (): Promise<RichProductRow[]> => {
-      return (await listAllProducts({ type })).map(richRowFromListItem)
-    },
-    staleTime: 1000 * 30,
+    ...productItemsQuery,
+    // The one product list, split here: type 0 = products, 1 = services.
+    select: (items): RichProductRow[] => items.filter((i) => Number(i.type) === type).map(richRowFromListItem),
     retry: false,
   })
 }
@@ -338,7 +345,13 @@ export type { RichProductRow }
 export function useZraEnabled(sampleProductId: string | undefined) {
   return useQuery({
     queryKey: ['products', 'zraEnabled'],
-    queryFn: async (): Promise<boolean> => Boolean((await getProductPrices(sampleProductId!)).zra?.enabled),
+    queryFn: async (): Promise<boolean> => {
+      const enabled = Boolean((await getProductPrices(sampleProductId!)).zra?.enabled)
+      // An instance-wide setting: kept for the browser session, so a reload shows the column at once and does not read a product's whole price history for one flag.
+      writeSessionCache('zraEnabled', enabled)
+      return enabled
+    },
+    initialData: () => readSessionCache<boolean>('zraEnabled'),
     enabled: !!sampleProductId,
     staleTime: 1000 * 60 * 10,
     retry: false,
@@ -350,7 +363,8 @@ export function useZraEnabled(sampleProductId: string | undefined) {
 // without it falls back to the product/load_product_image.php HTML fragment.
 export function panelFromGet(d: Awaited<ReturnType<typeof getProduct>>): ProductDetailPanel {
   const p = d.product
-  const warehouseStock = (d.stock.by_warehouse as { warehouse_id?: number; warehouse?: string; real?: number }[]).map((w) => ({
+  // a service has no stock block (`stock: null`)
+  const warehouseStock = ((d.stock?.by_warehouse ?? []) as { warehouse_id?: number; warehouse?: string; real?: number }[]).map((w) => ({
     warehouse: w.warehouse ?? `#${w.warehouse_id ?? ''}`,
     warehouseUrl: null,
     quantity: Number(w.real ?? 0),
@@ -360,18 +374,22 @@ export function panelFromGet(d: Awaited<ReturnType<typeof getProduct>>): Product
     zraCodeIsDefault: d.zra.code === '000',
     ref: p.ref,
     label: p.label,
-    zraProductCode: d.zra.code || d.zra.id || '',
+    // `zra.id` is the ZRA product code; `zra.code` is the registration result ("000" = succeeded)
+    zraProductCode: d.zra.id || '',
+    forSale: Number(p.tosell) === 1,
+    forPurchase: Number(p.tobuy) === 1,
+    canEdit: Boolean(d.can?.edit),
     priceInclTax: formatMoney(Number(p.price_ttc ?? 0)),
-    rrp: p.rrp ? formatMoney(Number(p.rrp)) : '',
+    rrp: formatMoney(Number(p.rrp ?? 0)),
     classificationCode: d.zra.classification ?? '',
     images: d.photo ? [{ thumbUrl: resolveBackendAsset(d.photo), fullUrl: resolveBackendAsset(d.photo) }] : [],
     warehouseStock,
-    totalStock: Number(d.stock.real ?? warehouseStock.reduce((sum, w) => sum + w.quantity, 0)),
+    totalStock: Number(d.stock?.real ?? warehouseStock.reduce((sum, w) => sum + w.quantity, 0)),
     notFound: false,
   }
 }
 
-const EMPTY_PANEL: ProductDetailPanel = { kind: 'product', zraCodeIsDefault: false, ref: '', label: '', zraProductCode: '', priceInclTax: '', rrp: '', classificationCode: '', images: [], warehouseStock: [], totalStock: 0, notFound: true }
+const EMPTY_PANEL: ProductDetailPanel = { kind: 'product', zraCodeIsDefault: false, forSale: false, forPurchase: false, canEdit: false, ref: '', label: '', zraProductCode: '', priceInclTax: '', rrp: '', classificationCode: '', images: [], warehouseStock: [], totalStock: 0, notFound: true }
 
 export function useProductDetailPanel(id: string | null) {
   return useQuery({
@@ -419,6 +437,8 @@ export interface ProductDetail extends ProductRow {
   // codes/base+packing units/barcode type/manufacturer/total sold.
   zraId: string
   zraStatus: string
+  // The ZRA result code (zra.code of get.php): '000' = accepted; the classic card shows the status green only then, red otherwise.
+  zraCode: string
   useLotSerial: boolean
   publicUrl: string
   priceMinExclTax: number
@@ -472,6 +492,7 @@ interface RawProductDetail extends RawProduct {
   currency?: string
   zraid?: string
   zrastatus?: string
+  zracode?: string
   tobatch?: number
   url?: string
   price_min?: number | string
@@ -563,6 +584,7 @@ export function productDetailFromGet(d: ProductGetData): ProductDetail {
     currency: xs('currency'),
     zraid: d.zra.id,
     zrastatus: d.zra.status,
+    zracode: d.zra.code ?? '',
     tobatch: xn('tobatch'),
     // "Public URL" of the card; the plain `url` field of get.php is the link to the product's own card page.
     url: xs('public_url'),
@@ -593,7 +615,9 @@ export function productDetailFromGet(d: ProductGetData): ProductDetail {
     origin_country: xs('origin_country'),
     origin_country_code: xs('origin_country_code') || xs('country_code'),
     origin_state: xs('origin_state'),
-    created_at: xs('created_at') || (created.time ? new Date(created.time).toISOString() : ''),
+    // date_creation ("09/21/2026 06:49 AM") is the time the live card prints; created_at carries the same clock time marked Z, so reading it
+    // shifted the card into the browser's time zone (12:19 PM on India time). The text is read as it is, created_at only when it is missing.
+    created_at: (created.time ? new Date(created.time).toISOString() : '') || xs('created_at'),
   }
   return {
     ...toRow(p),
@@ -604,6 +628,7 @@ export function productDetailFromGet(d: ProductGetData): ProductDetail {
     currency: p.currency ?? '',
     zraId: p.zraid ?? '',
     zraStatus: p.zrastatus ?? '',
+    zraCode: p.zracode ?? '',
     useLotSerial: (p.tobatch ?? 0) !== 0,
     publicUrl: p.url ?? '',
     priceMinExclTax: Number(p.price_min ?? 0) || 0,
@@ -807,7 +832,8 @@ export interface ProductDashboard {
 export function mapProductDashboard(d: FapiProductDashboard): ProductDashboard {
   const conn = (c: { id: number; name: string; connections: string; initials: string }): ProductConnection => ({ id: c.id, name: c.name, connectionsLabel: c.connections, initials: c.initials })
   return {
-    timeline: d.timeline.map((t) => ({ ref: t.ref, invoiceId: t.id, date: t.date, amount: t.amount_formatted, customer: t.customer, status: t.status, statusId: t.status_id })),
+    // the live card prints the invoice date as 10/30/2026 (the backend's mm/dd/yyyy); the API sends 2026-10-30
+    timeline: d.timeline.map((t) => ({ ref: t.ref, invoiceId: t.id, date: t.date.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$2/$3/$1'), amount: t.amount_formatted, customer: t.customer, status: t.status, statusId: t.status_id })),
     timelineTotal: d.timeline_total,
     timelinePage: d.timeline_page,
     timelinePerPage: d.timeline_per_page,

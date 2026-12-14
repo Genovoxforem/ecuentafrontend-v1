@@ -138,7 +138,7 @@ function ReportTable({ rows, kind, onDetails }: { rows: CustomerReportRow[]; kin
   const withCount = (amount: string, count: number, noun: string) => (
     <span>
       {amount}
-      <span className="ml-1 block text-[11px] text-text-faint">
+      <span className="ml-1 block text-sm text-text-faint">
         {count} {noun}
       </span>
     </span>

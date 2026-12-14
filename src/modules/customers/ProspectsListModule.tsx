@@ -1,10 +1,14 @@
+import { useState } from 'react'
 import { useProspectsSummary } from '../../features/customers/prospects.queries'
 import { ProspectsList } from '../../features/customers/components/ProspectsList'
 import { isBackendUnavailable } from '../../shared/components/BackendUnavailable'
 import { NoDataToast } from '../../shared/components/NoDataToast'
 
 export function ProspectsListModule() {
-  const { data: summary, isError, isLoading, error } = useProspectsSummary()
+  const [countryFilter, setCountryFilter] = useState<'default' | 'other' | null>(null)
+  // the live page's status tab (see thirdPartySegments.ts): shown and kept here, never sent to the API, which answers 422 to search_status
+  const [segment, setSegment] = useState('')
+  const { data: summary, isError, isLoading, error } = useProspectsSummary(countryFilter ?? undefined)
 
   const dataUnavailable = isError && isBackendUnavailable(error)
   const statusMessage = isError
@@ -20,6 +24,10 @@ export function ProspectsListModule() {
         summary={summary}
         isLoading={!summary && (isLoading || dataUnavailable)}
         statusMessage={statusMessage}
+        countryFilter={countryFilter}
+        onCountryFilterChange={(filter) => setCountryFilter((current) => (current === filter ? null : filter))}
+        segment={segment}
+        onSegmentChange={setSegment}
       />
     </>
   )

@@ -1,91 +1,78 @@
+import type { InvoiceState } from '../zra/invoiceListFilters'
+import { matchesInvoiceTab } from '../zra/invoiceListFilters'
 import type { InvoiceRow } from './invoices.queries'
 
-export type InvoiceStatusFilter = 'all' | 'draft' | 'validated' | 'paid' | 'unpaid' | 'abandoned'
-export type InvoiceZraFilter = 'all' | 'succeeded' | 'error' | 'not_uploaded'
-export type InvoiceDueDateFilter = 'all' | 'overdue' | 'today' | 'next_7_days' | 'next_30_days' | 'no_due_date'
+// The filters of the classic Sales Invoices list (compta/facture/js/invoice-list.js). The status tabs are '' All, '0' Draft, '1' Validated, '8' Paid,
+// '9' Unpaid and '3' Abandoned.
+export type InvoiceZraFilter = '' | 'succeeded' | 'not_succeeded'
+export type InvoiceDueFilter = '' | 'overdue' | 'notdue'
 
-export interface InvoiceListFilters {
-  status: InvoiceStatusFilter
-  zra: InvoiceZraFilter
-  dueDate: InvoiceDueDateFilter
+export interface InvoiceViewFilters {
   dateFrom: string
   dateTo: string
   search: string
   customerId: number | null
 }
 
-function isoDate(value: string): string {
-  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`
-  const us = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value)
+const today = (now: Date) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+
+function dueIso(row: InvoiceRow): string {
+  const us = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(row.dueDate)
   return us ? `${us[3]}-${us[1]}-${us[2]}` : ''
 }
 
-function dateOffset(date: Date, days: number): string {
-  const shifted = new Date(date.getFullYear(), date.getMonth(), date.getDate() + days)
-  const month = String(shifted.getMonth() + 1).padStart(2, '0')
-  const day = String(shifted.getDate()).padStart(2, '0')
-  return `${shifted.getFullYear()}-${month}-${day}`
+// The classic list's warning triangle: a draft or validated invoice with an amount still open, past its due date.
+export function isOverdue(row: InvoiceRow, now = new Date()): boolean {
+  const due = dueIso(row)
+  return (row.invoiceStatus === 0 || row.invoiceStatus === 1) && row.balanceDue !== 0 && due !== '' && due < today(now)
 }
 
-function matchesStatus(row: InvoiceRow, status: InvoiceStatusFilter): boolean {
-  switch (status) {
-    case 'draft':
-      return row.invoiceStatus === 0
-    case 'validated':
-      return row.invoiceStatus === 1
-    case 'paid':
-      return row.status === 'Paid'
-    case 'unpaid':
-      return row.status === 'Unpaid'
-    case 'abandoned':
-      return row.invoiceStatus === 3
-    case 'all':
-      return true
+// Search, invoice dates and the one-customer view.
+export function matchesView(row: InvoiceRow, f: InvoiceViewFilters): boolean {
+  if (f.customerId !== null && row.socid !== f.customerId) return false
+  if (f.dateFrom && (!row.invoiceDate || row.invoiceDate < f.dateFrom)) return false
+  if (f.dateTo && (!row.invoiceDate || row.invoiceDate > f.dateTo)) return false
+  const query = f.search.trim().toLowerCase().replace(/,/g, '')
+  if (!query) return true
+  return [row.ref, row.invoiceNo, row.thirdParty, row.city, row.paymentType, row.author, row.amountInclTax.toFixed(2), row.statusLabel, row.zraStatus].some((value) => value.toLowerCase().replace(/,/g, '').includes(query))
+}
+
+// The status tabs, ZRA and due date.
+export function matchesChoice(row: InvoiceRow, tab: string, zra: InvoiceZraFilter, due: InvoiceDueFilter, now = new Date()): boolean {
+  const state: InvoiceState = { status: row.invoiceStatus, paid: row.paid, docType: row.invoiceType }
+  if (!matchesInvoiceTab(tab, state)) return false
+  // "Succeeded" is exactly the rows whose badge says so (ZRA code 000).
+  if (zra === 'succeeded' && row.zraStatus !== 'Succeeded') return false
+  if (zra === 'not_succeeded' && row.zraStatus === 'Succeeded') return false
+  if (due === 'overdue') return isOverdue(row, now)
+  if (due === 'notdue') return dueIso(row) >= today(now)
+  return true
+}
+
+export interface InvoiceCards {
+  clients: number
+  count: number
+  draft: number
+  validated: number
+  paidCount: number
+  paidAmount: number
+  unpaidCount: number
+  unpaidAmount: number
+}
+
+// The four cards as the classic list counts them: Paid = closed and paid, Unpaid = every invoice still in the validated state, each by its total.
+export function invoiceCards(rows: InvoiceRow[]): InvoiceCards {
+  const paid = rows.filter((r) => r.invoiceStatus === 2 && r.paid)
+  const open = rows.filter((r) => r.invoiceStatus === 1)
+  const total = (list: InvoiceRow[]) => list.reduce((sum, r) => sum + r.amountInclTax, 0)
+  return {
+    clients: new Set(rows.map((r) => r.socid ?? r.thirdParty).filter(Boolean)).size,
+    count: rows.length,
+    draft: rows.filter((r) => r.invoiceStatus === 0).length,
+    validated: rows.filter((r) => r.invoiceStatus === 1 || r.invoiceStatus === 2).length,
+    paidCount: paid.length,
+    paidAmount: total(paid),
+    unpaidCount: open.length,
+    unpaidAmount: total(open),
   }
-}
-
-function matchesZra(row: InvoiceRow, zra: InvoiceZraFilter): boolean {
-  if (zra === 'all') return true
-  const code = row.zraUploadError?.trim() ?? ''
-  if (zra === 'succeeded') return code === '000'
-  if (zra === 'error') return code !== '' && code !== '000'
-  return code === ''
-}
-
-function matchesDueDate(row: InvoiceRow, filter: InvoiceDueDateFilter, today: string): boolean {
-  if (filter === 'all') return true
-  const due = isoDate(row.dueDate)
-  if (filter === 'no_due_date') return due === ''
-  if (!due || !row.canRecordPayment) return false
-  if (filter === 'overdue') return due < today
-  if (filter === 'today') return due === today
-  if (filter === 'next_7_days') return due > today && due <= dateOffset(new Date(`${today}T12:00:00`), 7)
-  return due > today && due <= dateOffset(new Date(`${today}T12:00:00`), 30)
-}
-
-export function filterInvoiceRows(rows: InvoiceRow[], filters: InvoiceListFilters, now = new Date()): InvoiceRow[] {
-  const query = filters.search.trim().toLowerCase().replace(/,/g, '')
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-
-  return rows.filter((row) => {
-    if (filters.customerId !== null && row.socid !== filters.customerId) return false
-    if (!matchesStatus(row, filters.status) || !matchesZra(row, filters.zra) || !matchesDueDate(row, filters.dueDate, today)) return false
-    if (filters.dateFrom && (!row.invoiceDate || row.invoiceDate.slice(0, 10) < filters.dateFrom)) return false
-    if (filters.dateTo && (!row.invoiceDate || row.invoiceDate.slice(0, 10) > filters.dateTo)) return false
-    if (!query) return true
-
-    const searchable = [
-      row.ref,
-      row.invoiceNo,
-      row.thirdParty,
-      row.city,
-      row.paymentType,
-      row.author,
-      row.amountInclTax.toFixed(2),
-      row.statusLabel,
-      row.zraStatus,
-    ]
-    return searchable.some((value) => value.toLowerCase().replace(/,/g, '').includes(query))
-  })
 }

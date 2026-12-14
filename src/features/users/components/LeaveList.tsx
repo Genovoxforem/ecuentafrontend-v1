@@ -153,7 +153,7 @@ export function LeaveList({ newRequestPath = ROUTES.leaveRequest }: { newRequest
   }
 
   return (
-    // -m-6 + flex-1 flex-col: same pattern as ServicesList.tsx / ThirdPartyList.tsx.
+    // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx.
     <div className="-m-6 flex-1 flex flex-col min-h-0">
       <InBanner>
         <div className="flex items-center gap-2">

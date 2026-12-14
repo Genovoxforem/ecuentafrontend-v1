@@ -29,6 +29,8 @@ const ApplicationUpdateSettingsModule = lazy(() =>
   import('../../modules/settings/ApplicationUpdateSettingsModule').then((m) => ({ default: m.ApplicationUpdateSettingsModule })),
 )
 
+const ScheduledJobsModule = lazy(() => import('../../modules/settings/ScheduledJobsModule').then((m) => ({ default: m.ScheduledJobsModule })))
+
 // Routes of the settings area, rendered inside the app layout (see src/App.tsx).
 export function settingsRoutes() {
   return (
@@ -198,6 +200,14 @@ export function settingsRoutes() {
         element={
           <RouteBoundary>
             <ToolsHomeModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.scheduledJobs}
+        element={
+          <RouteBoundary>
+            <ScheduledJobsModule />
           </RouteBoundary>
         }
       />

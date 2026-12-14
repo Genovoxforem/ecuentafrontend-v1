@@ -15,6 +15,8 @@ export interface SupplierProposalRow {
   amountInclTax: number
   author: string
   status: string
+  // status code (0 draft, 1 validated, 2 signed, 3 not signed, 4 closed): what the status tabs filter on
+  statusCode: number | null
   createdIso: string
 }
 
@@ -53,6 +55,7 @@ function rowFromFapi(p: any): SupplierProposalRow {
     amountInclTax: Number(p.total_ttc) || 0,
     author: p.author?.name ?? p.author?.login ?? '',
     status: p.status_label ?? '',
+    statusCode: p.status == null ? null : Number(p.status),
     createdIso: typeof (p.date_creation ?? p.date) === 'string' ? String(p.date_creation ?? p.date).slice(0, 10) : '',
   }
 }
