@@ -1,6 +1,7 @@
-import { BriefcaseBusiness, CalendarClock, ChartColumn, CirclePlus, FolderTree, HandCoins, ShieldCheck, Tags, Users } from 'lucide-react'
+import { BriefcaseBusiness, CalendarClock, ChartColumn, CirclePlus, LayoutDashboard, FolderTree, HandCoins, ShieldCheck, Tags, Users } from 'lucide-react'
 import { AssetTransactionReportPage } from '../../features/fixedAsset/components/AssetTransactionReportPage'
 import { AssetListPage } from '../../features/fixedAsset/components/AssetListPage'
+import { AssetDashboardPage } from '../../features/fixedAsset/components/AssetDashboardPage'
 import { AssetNewPage } from '../../features/fixedAsset/components/AssetNewPage'
 import { AssetCardPage } from '../../features/fixedAsset/components/AssetCardPage'
 import { DepreciationRunPage } from '../../features/fixedAsset/components/DepreciationRunPage'
@@ -8,6 +9,7 @@ import { AssetReportsPage } from '../../features/fixedAsset/components/AssetRepo
 import { AssetSetupPage } from '../../features/fixedAsset/components/AssetSetupPage'
 import { AssetClassicViewPage } from '../../features/fixedAsset/components/AssetClassicViewPage'
 
+export const AssetDashboardModule = () => <AssetDashboardPage icon={LayoutDashboard} />
 export const AssetsDetailsModule = () => <AssetListPage icon={BriefcaseBusiness} />
 export const AssetNewModule = () => <AssetNewPage icon={CirclePlus} />
 export const AssetCardModule = () => <AssetCardPage />

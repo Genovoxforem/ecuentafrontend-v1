@@ -141,7 +141,7 @@ export function HotelGuests() {
                 >
                   + Add guest
                 </button>
-                <span className="text-[10px] font-semibold text-text-faint uppercase tracking-wide">{guests.length} profiles</span>
+                <span className="text-xs font-semibold text-text-faint uppercase tracking-wide">{guests.length} profiles</span>
               </div>
               <div className="flex items-center gap-2">
                 <select
@@ -196,7 +196,7 @@ export function HotelGuests() {
                         <tr key={g.id} className="border-b border-border last:border-0">
                           <td className="px-3 py-2.5">
                             <button type="button" onClick={() => openGuest(g.id, 'profile')} className="flex items-center gap-2 hover:underline">
-                              <span className={`shrink-0 w-6 h-6 rounded-full grid place-items-center text-[10px] font-bold ${ICON_STYLES[avatarColorFor(g.name)]}`}>
+                              <span className={`shrink-0 w-6 h-6 rounded-full grid place-items-center text-xs font-bold ${ICON_STYLES[avatarColorFor(g.name)]}`}>
                                 {initialsFor(g.name)}
                               </span>
                               <span className="text-text!">{g.name}</span>

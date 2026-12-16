@@ -9,6 +9,7 @@ import { LegacyLoadingCard, LegacyErrorCard } from '../LegacyReportStates'
 import { isBackendUnavailable, isBackendActionUnavailable, BackendUnavailableCard } from '../../../../shared/components/BackendUnavailable'
 import { useProductMargins, useProductStatsOverview, useProductInvoiceStats } from '../../products.queries'
 import { Th, Td, EmptyRow, TabTable, SectionHeader, MetricTile, modalInputCls } from '../ProductDetailShared'
+import { fontPx } from '../../../../shared/fontScale'
 
 // Statistics tab (stats_api.php) - real sales/purchase figures computed
 // server-side from llx_facturedet/llx_commande_fournisseurdet, replaces the
@@ -37,8 +38,8 @@ export function StatisticsTab({ id }: { id: string | undefined }) {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data.monthly.map((m) => ({ month: m.month, Sales: m.sales, Purchase: m.purchase ?? 0 }))}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
+              <XAxis dataKey="month" tick={{ fontSize: fontPx('sm') }} />
+              <YAxis tick={{ fontSize: fontPx('sm') }} />
               <Tooltip />
               <Legend />
               <Bar dataKey="Sales" fill="#22c55e" radius={[3, 3, 0, 0]} />

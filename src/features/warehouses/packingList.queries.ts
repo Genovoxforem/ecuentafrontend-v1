@@ -1,3 +1,4 @@
+import { loadUserDirectory } from '../users/userDirectory.data'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 import { fetchAllPages, pickNum, pickNumOrNull, pickStr, usDate } from '../../api/fapiRow'
@@ -138,8 +139,7 @@ export function usePackerCandidates() {
     queryKey: ['warehouses', 'packingList', 'users'],
     staleTime: 1000 * 60 * 10,
     queryFn: async (): Promise<Packer[]> => {
-      const d = await fapiGet<{ items?: any[] }>('/core/fapi/users.php', { limit: 500 })
-      return (d.items ?? []).map((u) => ({ id: pickNum(u, 'id'), label: [pickStr(u, 'firstname'), pickStr(u, 'lastname')].filter(Boolean).join(' ') || pickStr(u, 'login') }))
+      return (await loadUserDirectory()).map((u) => ({ id: pickNum(u, 'id'), label: [pickStr(u, 'firstname'), pickStr(u, 'lastname')].filter(Boolean).join(' ') || pickStr(u, 'login') }))
     },
   })
 }

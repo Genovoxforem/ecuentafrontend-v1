@@ -1,15 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fapiGet } from '../../api/fapiEnvelope'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 
-// Real via comm/action/ajax/calendar_api.php — a genuine, secured
-// (hasRight('agenda','myactions','read')) JSON API behind the modern
-// Agenda UI, confirmed by reading the whole file directly (not guessed).
-// getEvents queries llx_actioncomm directly (plus real birthday/holiday
-// events), getFilters returns every real dropdown/checkbox source
-// (users, usergroups, action types with their real colors, statuses,
-// projects, thirdparties, categories), getContacts is a real per-company
-// contact lookup, and createEvent is a genuine mutation supporting every
-// field below — not a guessed subset.
+// The Agenda on key-authenticated comm/fapi/calendar.php: filters, event, contacts, list and, since 4 Dec 2026, events (the classic
+// getEvents) and create (the classic createEvent), replacing the session-only comm/action/ajax/calendar_api.php.
 
 export interface ActionType {
   id: number
@@ -161,12 +154,32 @@ function mapEvent(e: RawEvent): CalendarEvent {
 // endpoint reads directly (confirmed by reading getCalendarFilters()):
 // filtert, usergroup, status, search_actioncode, socid, projectid,
 // search_categ_cus, resourceid, showbirthday, check_holiday.
-export function useCalendarEvents(params: CalendarQueryParams) {
+// Chromium reports some zones by the name they had before the IANA rename (Asia/Calcutta on Windows for India); comm/fapi/calendar.php answers 422
+// "an IANA timezone name" to those (checked live, GET, 7 Dec 2026: tz=Asia/Calcutta 422, tz=Asia/Kolkata 200), so they are sent under the current name.
+const RENAMED_ZONES: Record<string, string> = {
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+}
+function browserTimeZone(): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  return zone ? (RENAMED_ZONES[zone] ?? zone) : 'Africa/Lusaka'
+}
+
+export function useCalendarEvents(params: CalendarQueryParams, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['agenda', 'events', params],
     queryFn: async (): Promise<CalendarEvent[]> => {
+      // comm/fapi/calendar.php?action=events (4 Dec 2026): the classic getEvents verbatim, with the API key, replacing the session-only
+      // comm/action/ajax/calendar_api.php. tz gives the browser time zone the classic took from the session. Compared live on newecuenta
+      // by the backend (9 filter sets, 0 differences).
       const body = new URLSearchParams({
-        api_action: 'getEvents',
+        action: 'events',
+        tz: browserTimeZone(),
         mode: params.mode,
         year: String(params.year),
         month: String(params.month),
@@ -182,11 +195,14 @@ export function useCalendarEvents(params: CalendarQueryParams) {
       if (params.resourceId) body.set('search_resourceid', String(params.resourceId))
       if (params.showBirthday) body.set('showbirthday', '1')
       if (params.checkHoliday) body.set('check_holiday', '1')
-      const res = await fetch('/comm/action/ajax/calendar_api.php', { method: 'POST', credentials: 'same-origin', body })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const json: { success: boolean; error?: string; events?: RawEvent[] } = await res.json()
-      if (!json.success) throw new Error(json.error || 'Could not load calendar events.')
-      return (json.events ?? []).map(mapEvent)
+      const query = Object.fromEntries(body)
+      // A zone the server still refuses (its message names the IANA zone it wants) is asked again without tz, so the server's own zone is used
+      // instead of the whole calendar failing.
+      const d = await fapiGet<{ events?: RawEvent[] }>('/comm/fapi/calendar.php', query).catch((e: unknown) => {
+        if (!/IANA timezone/i.test(e instanceof Error ? e.message : '')) throw e
+        return fapiGet<{ events?: RawEvent[] }>('/comm/fapi/calendar.php', { ...query, tz: undefined })
+      })
+      return (d.events ?? []).map(mapEvent)
     },
     placeholderData: (prev) => prev,
   })
@@ -308,8 +324,6 @@ export interface CreateEventInput {
 }
 
 interface RawCreateEventResponse {
-  success: boolean
-  error?: string
   id?: number
 }
 
@@ -319,7 +333,7 @@ function splitDate(date: string, time: string, fullday: boolean) {
   return { year, month, day, hour, minute }
 }
 
-// Real via api_action=createEvent — a genuine, secured
+// The classic createEvent — a genuine, secured
 // (hasRight('agenda','myactions'|'allactions','create')) mutation that
 // inserts a real llx_actioncomm row, with real support for every field in
 // the rich Create Event form: type, label, full-day, separate start/end
@@ -336,7 +350,6 @@ export function useCreateEvent() {
       const start = splitDate(input.startDate, input.startTime, input.fullday)
       const end = splitDate(input.endDate || input.startDate, input.endTime || input.startTime, input.fullday)
       const body = new URLSearchParams({
-        api_action: 'createEvent',
         actioncode: input.actioncode,
         label: input.label,
         fullday: input.fullday ? '1' : '0',
@@ -363,11 +376,10 @@ export function useCreateEvent() {
       if (input.contactIds) for (const id of input.contactIds) body.append('socpeopleassigned[]', String(id))
       if (input.assignedUserIds) for (const id of input.assignedUserIds) body.append('assignedtouser[]', String(id))
       if (input.categoryIds) for (const id of input.categoryIds) body.append('categories[]', String(id))
-      const res = await fetch('/comm/action/ajax/calendar_api.php', { method: 'POST', credentials: 'same-origin', body })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const json: RawCreateEventResponse = await res.json()
-      if (!json.success) throw new Error(json.error || 'Could not create the event.')
-      return json.id
+      // POST comm/fapi/calendar.php?action=create (4 Dec 2026): the classic createEvent (ActionComm::create + categories, the same field
+      // names); 201 {id, event}; 422 before any write. Compared with the classic create on whtest by the backend; not run on newecuenta.
+      const d = await fapiPost<RawCreateEventResponse>('/comm/fapi/calendar.php', body, { action: 'create' })
+      return d.id
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['agenda', 'events'] })

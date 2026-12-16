@@ -1,13 +1,13 @@
-import { useMemo } from 'react'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fapiGet } from '../../api/fapiEnvelope'
-import { api } from '../../api/axios'
+import { loadUserDirectory } from '../users/userDirectory.data'
+import { useQuery } from '@tanstack/react-query'
 import { loadRemainingPages } from '../../api/paging'
-import { fetchInvoiceListTotals, fetchInvoiceSummary, fetchInvoices, type InvoiceListParams, type InvoiceRow as FapiInvoiceRow } from '../../api/invoices'
+import { fetchInvoiceFormSettings, fetchInvoices, type InvoiceListParams, type InvoiceRow as FapiInvoiceRow } from '../../api/invoices'
 import { fapiInvoiceToRow, type InvoiceListLookups } from './invoiceListMapper'
 
 export interface InvoiceRow {
   id: number
+  invoiceType: number
+  invoiceStatus: number
   ref: string
   invoiceNo: string
   invoiceDate: string
@@ -24,17 +24,25 @@ export interface InvoiceRow {
   amountInclTax: number
   // The "HT: … | VAT: …" line under the total, as the classic screen prints it.
   amountHt: string
+  // total_ht as a number (the statistics page sums it: its amounts are net of tax)
+  totalHt: number
   vatAmount: string
   author: string
   authorId: number | null
   authorPhoto: string
   status: string
+  paid: boolean
+  balanceDue: number
+  paymentTerms: string
+  zraMessage: string
+  zraCanRetry: boolean
   // The status badge's own wording (Draft / Not paid / Started / Paid / …) and
   // the currency line printed under it; status above is the normalised value
   // the rest of the app branches on.
   statusLabel: string
   currency: string
   zraStatus: string
+  zraUploadError: string | null
   // ZRA verification link behind the QR icon (only on uploaded invoices).
   zraQrUrl: string
   canRecordPayment: boolean
@@ -48,6 +56,7 @@ export interface InvoiceRow {
 export interface InvoicesSummary {
   clients: number
   invoices: number
+  zraSignedStandardInvoices: number
   paidAmount: number
   unpaidAmount: number
   rows: InvoiceRow[]
@@ -71,10 +80,10 @@ async function fetchEveryInvoice(params: InvoiceListParams, signal?: AbortSignal
 // Payment-type names and user ids/photos are not in the invoice rows. A lookup
 // that fails only blanks that column (payment type) or the author's link and
 // photo — it never fails the list.
-async function fetchListLookups(signal?: AbortSignal): Promise<InvoiceListLookups> {
+async function fetchListLookups(): Promise<InvoiceListLookups> {
   const [modes, users] = await Promise.allSettled([
-    fapiGet<{ mode_options: Array<{ id: number; label: string }> }>('/compta/facture/fapi/form_settings.php', undefined, signal),
-    fapiGet<{ items?: Array<{ id: number; login: string; photo?: string }> }>('/core/fapi/users.php', { limit: 500 }, signal),
+    fetchInvoiceFormSettings(),
+    loadUserDirectory().then((items) => ({ items })),
   ])
   const paymentModes = new Map<number, string>()
   if (modes.status === 'fulfilled') for (const m of modes.value.mode_options) paymentModes.set(m.id, m.label)
@@ -86,9 +95,9 @@ async function fetchListLookups(signal?: AbortSignal): Promise<InvoiceListLookup
 // One request fetches every row ("fetch once, page/filter client-side", same
 // convention as ThirdPartyList.tsx). Client count is derived from the distinct
 // third parties; Paid / Unpaid are the sums of the paid rows and the
-// validated-but-owing rows — the same figures as the classic screen's own cards.
+// validated-but-owing rows. The Sales Invoices list counts its own cards from `rows` (invoiceListFilters.ts).
 export async function fetchInvoicesSummary(signal?: AbortSignal): Promise<InvoicesSummary> {
-  const [everyInvoice, lookups] = await Promise.all([fetchEveryInvoice({ type: 'all' }, signal), fetchListLookups(signal)])
+  const [everyInvoice, lookups] = await Promise.all([fetchEveryInvoice({ type: 'all' }, signal), fetchListLookups()])
   const rows = everyInvoice
     .map((item) => fapiInvoiceToRow(item, lookups))
     .sort((a, b) => (a.invoiceDate === b.invoiceDate ? b.id - a.id : a.invoiceDate < b.invoiceDate ? 1 : -1))
@@ -96,128 +105,17 @@ export async function fetchInvoicesSummary(signal?: AbortSignal): Promise<Invoic
   return {
     clients: new Set(rows.map((r) => r.socid ?? r.thirdParty).filter(Boolean)).size,
     invoices: rows.length,
+    zraSignedStandardInvoices: countZraSignedStandardInvoices(everyInvoice),
     paidAmount: sum('Paid'),
     unpaidAmount: sum('Unpaid'),
     rows,
   }
 }
 
-export interface InvoiceCardTotals {
-  invoices: number
-  paidAmount: number
-  unpaidAmount: number
+export function countZraSignedStandardInvoices(items: Pick<FapiInvoiceRow, 'type' | 'zra_upload_error'>[]): number {
+  return items.filter((item) => item.type === 0 && item.zra_upload_error === '000').length
 }
 
-// The Invoices / Paid / Unpaid cards from compta/facture/fapi/list.php?action=summary instead of summing every row in the browser. Paid is the amount
-// collected and Unpaid the balance still owed. The summary of type=all covers the invoices and the credit notes the list has always counted with them, in one
-// call (its count equals the list total; two summaries added together disagreed with the list before).
-export async function fetchInvoiceCardTotals(signal?: AbortSignal): Promise<InvoiceCardTotals> {
-  const all = await fetchInvoiceListTotals({ type: 'all' }, signal)
-  return { invoices: all.count, paidAmount: all.totals.paid_ttc, unpaidAmount: all.totals.unpaid_ttc }
-}
-
-// A failure keeps the figures worked out from the rows (the cards fall back to them), so no retry loop.
-export function useInvoiceCardTotals() {
-  return useQuery({ queryKey: ['invoices', 'summary', 'totals'], queryFn: ({ signal }) => fetchInvoiceCardTotals(signal), staleTime: 1000 * 60, retry: false })
-}
-
-// ---- the Sales Invoices list, one page at a time (compta/facture/fapi/list.php, 11 Nov 2026) -----------------------------------------------------------
-// The server filters, sorts and pages: type=all (invoices + credit notes), search (ref, third party, city, author), status, socid, date range and sort
-// (ref, invoice_no, date, thirdparty, city, payment_type, total_ttc, author, status, zra). Checked live on newecuenta: the status totals, the date range
-// and the third-party filter equal the counts worked out from the full list, and every sort key answers 200.
-export interface InvoicePageParams {
-  page: number
-  perPage: number
-  search: string
-  status?: number
-  socid?: number
-  sort?: string
-  direction?: 'asc' | 'desc'
-  dateFrom?: string
-  dateTo?: string
-}
-
-function serverParams(p: Omit<InvoicePageParams, 'page' | 'perPage'>): InvoiceListParams {
-  return {
-    type: 'all',
-    search: p.search.trim() || undefined,
-    status: p.status,
-    socid: p.socid,
-    sort: p.sort,
-    direction: p.sort ? p.direction : undefined,
-    date_from: p.dateFrom,
-    date_to: p.dateTo,
-  }
-}
-
-export interface InvoicePage {
-  rows: InvoiceRow[]
-  total: number
-  pages: number
-}
-
-// Payment-type names and author photos are not in the list rows: read once and kept (a failure only blanks those cells).
-export function useInvoiceListLookups() {
-  return useQuery({ queryKey: ['invoices', 'list-lookups'], queryFn: ({ signal }) => fetchListLookups(signal), staleTime: 1000 * 60 * 10 })
-}
-
-export function useInvoicesPage(p: InvoicePageParams) {
-  const lookups = useInvoiceListLookups().data
-  const query = useQuery({
-    queryKey: ['invoices', 'page', p],
-    queryFn: ({ signal }) => fetchInvoices({ ...serverParams(p), page: p.page, limit: p.perPage }, signal),
-    placeholderData: keepPreviousData,
-    staleTime: 1000 * 30,
-  })
-  const rows = useMemo(() => (query.data ? query.data.items.map((item) => fapiInvoiceToRow(item, lookups ?? { paymentModes: new Map(), users: new Map() })) : []), [query.data, lookups])
-  return { ...query, page: query.data ? ({ rows, total: query.data.pagination.total, pages: query.data.pagination.pages } satisfies InvoicePage) : undefined }
-}
-
-// Every row of the current filter (the Excel / CSV / PDF buttons export the whole filtered list, not only the page on screen).
-export async function fetchInvoicesForExport(p: Omit<InvoicePageParams, 'page' | 'perPage'>): Promise<InvoiceRow[]> {
-  const [items, lookups] = await Promise.all([fetchEveryInvoice(serverParams(p)), fetchListLookups()])
-  return items.map((item) => fapiInvoiceToRow(item, lookups))
-}
-
-// The Clients card: compta/facture/fapi/summary.php total_customers (2 on newecuenta = the 2 third parties the 133 invoices belong to).
-export function useInvoiceClientCount() {
-  return useQuery({ queryKey: ['invoices', 'client-count'], queryFn: async () => (await fetchInvoiceSummary()).total_customers, staleTime: 1000 * 60, retry: false })
-}
-
-export function useInvoicesSummary() {
-  return useQuery({ queryKey: ['invoices', 'summary'], queryFn: ({ signal }) => fetchInvoicesSummary(signal), staleTime: 1000 * 60 })
-}
-
-// POST /api/invoices/mark_paid.php. Marks a validated, unpaid invoice as
-// fully paid by creating a payment for the full remaining balance.
-export function useMarkInvoicePaid() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (invoiceId: number) => {
-      const { data } = await api.post<{ success: boolean; error?: string }>('/invoices/mark_paid.php', { invoice_id: invoiceId })
-      if (!data.success) throw new Error(data.error ?? 'Failed to mark invoice as paid')
-      return data
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['invoices', 'summary'] }),
-  })
-}
-
-// POST /api/invoices/make_payment.php — real, confirmed endpoint (its own
-// header comment documents the exact contract: invoice_id + amount
-// required, payment_method_id/note/payment_date/account_id optional).
-// Records a partial or full payment against a validated invoice.
-export function useRecordInvoicePayment() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (input: { invoiceId: number; amount: number; note?: string }) => {
-      const { data } = await api.post<{ success: boolean; error?: string }>('/invoices/make_payment.php', {
-        invoice_id: input.invoiceId,
-        amount: input.amount,
-        note: input.note,
-      })
-      if (!data.success) throw new Error(data.error ?? 'Failed to record payment')
-      return data
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['invoices', 'summary'] }),
-  })
+export function useInvoicesSummary(enabled = true) {
+  return useQuery({ queryKey: ['invoices', 'summary'], queryFn: ({ signal }) => fetchInvoicesSummary(signal), staleTime: 1000 * 60, enabled })
 }

@@ -47,6 +47,21 @@ function Table({ head, children }: { head: Array<[string, boolean?]>; children: 
 
 function ScheduleTab({ card: a, onReverse, onUnits }: CardTabProps) {
   const rows = a.schedule.rows
+  if (a.method === 'none') {
+    return (
+      <Card className="!h-auto">
+        <EmptyState title="Not depreciated">
+          This asset keeps its full cost as book value — no schedule is generated and nothing posts to depreciation accounts.
+          {a.lifecycle === 'in_service' && a.rights.write && (
+            <>
+              {' '}
+              Use <b>Start depreciating</b> to switch to a depreciating method (e.g. when work in progress completes).
+            </>
+          )}
+        </EmptyState>
+      </Card>
+    )
+  }
   if (!rows.length) {
     return (
       <Card className="!h-auto">

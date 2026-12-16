@@ -16,6 +16,8 @@ export interface PaymentRow {
   bankEntryId: number | null
   accountId: number | null
   accountName: string | null
+  // the account's ref ("PWTESTBANK"): what the classic payments list prints in its Account column
+  accountRef: string | null
 }
 
 export interface PaymentsPeriod {
@@ -45,6 +47,7 @@ function toPaymentRow(row: PaymentApiRow): PaymentRow {
     bankEntryId: row.bank_entry_id ?? null,
     accountId: row.bank_account?.id ?? null,
     accountName: row.bank_account?.label ?? null,
+    accountRef: row.bank_account?.ref ?? null,
   }
 }
 

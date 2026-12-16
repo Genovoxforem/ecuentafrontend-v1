@@ -1,139 +1,125 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { FileBadge, Plus, FileText, CalendarPlus, DollarSign, ListChecks, Search, TriangleAlert, FileDown, X as XIcon } from 'lucide-react'
+import { FileDown, TriangleAlert, X as XIcon } from 'lucide-react'
 import { ROUTES } from '../../../routes'
-import { Card, ICON_STYLES, TwoValueStatCard, fmtZMW } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { DateRangeButton, useDateRange } from '../../../shared/components/DateRangeFilter'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
-import { formatMoney } from '../../../utils/format'
+import { fmtZMW } from '../../../shared/components/dashboard/DashboardKit'
+import { StatusTabs, matchesStatus, type StatusTab } from '../../../shared/components/StatusTabs'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
+import { ListDateRange, ListKpiCard, ListKpiRow } from '../../../shared/components/ListKpiCard'
+import { isoInRange, usDateToIso } from '../../../utils/dates'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
+import { formatMoney, formatNumber } from '../../../utils/format'
 import { stripBackendPrefix } from '../../customers/customerDetailTabs.queries'
 import type { QuotationRow, QuotationsSummary } from '../quotations.queries'
 
-type SortKey = 'ref' | 'refCustomer' | 'projectRef' | 'thirdParty' | 'city' | 'zipCode' | 'date' | 'endDate' | 'amountExclTax' | 'author' | 'salesRep' | 'status'
-
-const COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Ref', key: 'ref' },
-  { label: 'Ref. Customer', key: 'refCustomer' },
-  { label: 'Project Ref', key: 'projectRef' },
-  { label: 'Third-Party', key: 'thirdParty' },
-  { label: 'City', key: 'city' },
-  { label: 'Zip Code', key: 'zipCode' },
-  { label: 'Date', key: 'date' },
-  { label: 'End Date', key: 'endDate' },
-  { label: 'Amount (Excl. Tax)', key: 'amountExclTax' },
-  { label: 'Author', key: 'author' },
-  { label: 'Sales Representatives Of Third Party', key: 'salesRep' },
-  { label: 'Status', key: 'status' },
+// comm/propal/list.php since the Dec 2026 server update (comm/propal/js/proposal-list.js, an AcwsList over quotation_ajax_list.php): its status tabs,
+// search, proposal-date range, four cards, columns and "Filtered totals" footer. The tabs are the proposal's status codes.
+// newecuenta had no proposals on 10 Dec 2026, so the cells and card counts could not be compared with real classic rows.
+const STATUS_TABS: StatusTab[] = [
+  { key: '', label: 'All' },
+  { key: '0', label: 'Draft', codes: [0] },
+  { key: '1', label: 'Open', codes: [1] },
+  { key: '2', label: 'Signed', codes: [2] },
+  { key: '3', label: 'Not signed', codes: [3] },
+  { key: '4', label: 'Billed', codes: [4] },
 ]
-const COLUMN_LABELS = COLUMNS.map((c) => c.label)
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
 
 function matchesSearch(quotation: QuotationRow, query: string) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [quotation.ref, quotation.refCustomer, quotation.thirdParty, quotation.city].some((field) => field.toLowerCase().includes(q))
-}
-
-function sortValue(row: QuotationRow, key: SortKey): string | number {
-  switch (key) {
-    case 'ref':
-      return row.ref
-    case 'refCustomer':
-      return row.refCustomer
-    case 'projectRef':
-      return row.projectRef
-    case 'thirdParty':
-      return row.thirdParty
-    case 'city':
-      return row.city
-    case 'zipCode':
-      return row.zipCode
-    case 'date':
-      return row.date
-    case 'endDate':
-      return row.endDate
-    case 'amountExclTax':
-      return row.amountExclTax
-    case 'author':
-      return row.author
-    case 'salesRep':
-      return row.salesRep
-    case 'status':
-      return row.status
-  }
+  return [quotation.ref, quotation.refCustomer, quotation.thirdParty, String(quotation.amountExclTax), formatMoney(quotation.amountExclTax)].some((field) => field.toLowerCase().includes(q))
 }
 
 export function QuotationsList({ summary }: { summary: QuotationsSummary }) {
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
+  const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
   const [searchParams, setSearchParams] = useSearchParams()
-  // Real customer-scoping filter — reads QuotationRow.socid (the list row's
-  // fk_soc, see quotations.queries.ts). Lets
-  // a customer's own Related Items tab ("View all" on its Proposals card)
-  // link here instead of the legacy backend's own filtered list.php.
+  // ?customerId= (a customer's Related Items "View all") narrows the list to that customer, as the classic list's socid.
   const customerIdParam = searchParams.get('customerId')
   const customerId = customerIdParam ? Number(customerIdParam) : null
 
-  const customerScoped = useMemo(() => (customerId ? summary.quotations.filter((q) => q.socid === customerId) : summary.quotations), [summary.quotations, customerId])
-  const customerName = customerId ? customerScoped[0]?.thirdParty : null
-  const dateRange = useDateRange()
-  const filteredQuotations = useMemo(
-    () => customerScoped.filter((q) => matchesSearch(q, search) && dateRange.inRange(q.date)),
-    [customerScoped, search, dateRange],
+  const rows = useMemo(
+    () =>
+      summary.quotations.filter(
+        (q) => (customerId === null || q.socid === customerId) && matchesStatus(STATUS_TABS, status, q.statusCode) && isoInRange(usDateToIso(q.date), dateFrom, dateTo),
+      ),
+    [summary.quotations, customerId, status, dateFrom, dateTo],
   )
-  const { sorted: sortedQuotations, sort, toggleSort } = useSortableRows<QuotationRow, SortKey>(filteredQuotations, sortValue)
-  const pageQuotations = sortedQuotations.slice((page - 1) * perPage, page * perPage)
+  const customerName = customerId ? summary.quotations.find((q) => q.socid === customerId)?.thirdParty : null
 
-  useEffect(() => {
-    setPage(1)
-  }, [dateRange.key, dateRange.customFrom, dateRange.customTo])
-
-  function handleSearchChange(value: string) {
-    setSearch(value)
-    setPage(1)
+  // Like the classic cards, these count what the table holds: tab, dates and search.
+  const shown = rows.filter((q) => matchesSearch(q, search))
+  const cards = {
+    customers: new Set(shown.map((q) => q.socid || q.thirdParty)).size,
+    draft: shown.filter((q) => q.statusCode === 0).length,
+    open: shown.filter((q) => q.statusCode === 1).length,
+    ttc: shown.reduce((sum, q) => sum + q.amountInclTax, 0),
+    signed: shown.filter((q) => q.statusCode === 2).length,
+    billed: shown.filter((q) => q.statusCode === 4).length,
   }
 
-  function handlePerPageChange(value: number) {
-    setPerPage(value)
-    setPage(1)
-  }
-
-  function getExportData() {
-    const rows = sortedQuotations.map((q) => [
-      q.ref,
-      q.refCustomer,
-      q.projectRef,
-      q.thirdParty,
-      q.city,
-      q.zipCode,
-      q.date,
-      q.endDate,
-      `${formatMoney(q.amountExclTax)} ZMW`,
-      q.author,
-      q.salesRep,
-      q.status,
-    ])
-    return { headers: COLUMN_LABELS, rows }
-  }
+  const columns = useMemo<DataColumn<QuotationRow>[]>(
+    () => [
+      {
+        key: 'ref',
+        header: 'Ref',
+        sort: true,
+        cell: (q) => (
+          <span className="flex items-center gap-1.5 text-brand">
+            {q.id ? (
+              <Link to={ROUTES.quotationDetail.replace(':id', String(q.id))} className="hover:underline">
+                {q.ref}
+              </Link>
+            ) : (
+              q.ref
+            )}
+            {q.isLate && (
+              <span title="Late — validity date has passed while this quotation is still open" className="shrink-0">
+                <TriangleAlert size={13} className="text-warning" />
+              </span>
+            )}
+            {q.documentUrl && (
+              <a href={stripBackendPrefix(q.documentUrl)} target="_blank" rel="noreferrer" title="Download the generated PDF for this quotation" className="shrink-0 text-text-faint hover:text-brand">
+                <FileDown size={13} />
+              </a>
+            )}
+          </span>
+        ),
+      },
+      { key: 'refCustomer', header: 'Ref. Customer' },
+      { key: 'projectRef', header: 'Project' },
+      {
+        key: 'thirdParty',
+        header: 'Third-party',
+        sort: true,
+        cell: (q) =>
+          q.socid ? (
+            <Link to={`${ROUTES.customerDetail.replace(':id', String(q.socid))}?tab=customer`} className="text-brand hover:underline">
+              {q.thirdParty}
+            </Link>
+          ) : (
+            q.thirdParty
+          ),
+      },
+      { key: 'city', header: 'City' },
+      { key: 'zipCode', header: 'Zip Code' },
+      { key: 'date', header: 'Date', sort: true, fit: true, value: (q) => `${usDateToIso(q.date)} ${String(q.id).padStart(9, '0')}` },
+      { key: 'endDate', header: 'End Validity', sort: true, fit: true, value: (q) => usDateToIso(q.endDate) },
+      { key: 'amountExclTax', header: 'Amount (excl. tax)', sort: true, num: true, cell: (q) => formatMoney(q.amountExclTax) },
+      { key: 'author', header: 'Author' },
+      { key: 'salesRep', header: 'Sales Rep.' },
+      { key: 'status', header: 'Status', sort: true },
+    ],
+    [],
+  )
 
   return (
-    // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx / StickyFormShell.tsx — see
-    // those for the full writeup on why -top-6/-bottom-6 (not top-0/bottom-0) and flex-1 (not
-    // min-h-full) are required for a flush sticky header/footer.
+    // -m-6 + flex-1 flex-col: same pattern as InvoicesList.tsx.
     <div className="-m-6 flex-1 flex flex-col min-h-0">
-      <div className="sticky -top-6 z-10 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-6 py-3 dark:bg-gray-950">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <FileBadge size={20} className="text-brand" /> List Of Quotations
-        </h2>
-        <Link to={ROUTES.quotationCreate} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-          <Plus size={14} /> New Proposal
-        </Link>
-      </div>
-
-      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
+      <BannerNote>Commercial proposals with validity dates and signature status.</BannerNote>
+      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-[16px] py-4">
         {customerId && (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-brand/30 bg-brand/5 px-4 py-2 text-sm">
             <span className="text-text!">
@@ -152,150 +138,49 @@ export function QuotationsList({ summary }: { summary: QuotationsSummary }) {
             </button>
           </div>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <Card className="!p-3 !flex-row items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">Total Proposals</p>
-              <p className="text-xl font-bold text-text! mt-1">{summary.totalProposals}</p>
-              <p className="text-xs text-text-faint mt-0.5">All proposal records</p>
-            </div>
-            <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${ICON_STYLES.blue}`}>
-              <FileText size={20} />
-            </span>
-          </Card>
-          <Card className="!p-3 !flex-row items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">Proposals This Month</p>
-              <p className="text-xl font-bold text-text! mt-1">{summary.proposalsThisMonth}</p>
-              <p className="text-xs text-text-faint mt-0.5">Created this month</p>
-            </div>
-            <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${ICON_STYLES.cyan}`}>
-              <CalendarPlus size={20} />
-            </span>
-          </Card>
-          <Card className="!p-3 !flex-row items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">Total Proposal Amount</p>
-              <p className="text-xl font-bold text-text! mt-1">{fmtZMW(summary.totalProposalAmount)}</p>
-              <p className="text-xs text-text-faint mt-0.5">Total proposal value</p>
-            </div>
-            <span className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center ${ICON_STYLES.green}`}>
-              <DollarSign size={20} />
-            </span>
-          </Card>
-          <TwoValueStatCard label="Proposal Status" primary={summary.validatedCount} primaryLabel="Validated" secondary={summary.draftCount} secondaryLabel="Drafts" icon={ListChecks} color="indigo" />
-        </div>
+        <ListKpiRow count={4}>
+          <ListKpiCard label="Customers" value={formatNumber(cards.customers)} caption="third-parties in this view" />
+          <ListKpiCard label="Proposals" value={formatNumber(shown.length)} caption={`Draft: ${cards.draft} · Open: ${cards.open}`} />
+          <ListKpiCard label="Total TTC" value={fmtZMW(cards.ttc)} caption="filtered set" />
+          <ListKpiCard label="Signed / Billed" value={`${formatNumber(cards.signed)} / ${formatNumber(cards.billed)}`} caption="won proposals" tone="ok" />
+        </ListKpiRow>
 
-        <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-          <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
-            <select
-              value={perPage}
-              onChange={(e) => handlePerPageChange(Number(e.target.value))}
-              className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <div className="relative w-48">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
-              />
-            </div>
-            <TableExportButtons title="List Of Quotations" getExportData={getExportData} />
-            <DateRangeButton state={dateRange} />
-          </div>
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
-            <thead className="sticky top-0 z-10">
-              <TheadRow>
-                {COLUMNS.map((col) => (
-                  <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort}>
-                    {col.label}
-                  </Th>
-                ))}
-              </TheadRow>
-            </thead>
-            <tbody>
-              {summary.quotations.length === 0 ? (
-                <tr>
-                  <td className="px-4 py-4 text-text-faint italic" colSpan={COLUMN_LABELS.length}>
-                    No Data Available In Table
-                  </td>
-                </tr>
-              ) : filteredQuotations.length === 0 ? (
-                <tr>
-                  <td className="px-4 py-4 text-text-faint italic" colSpan={COLUMN_LABELS.length}>
-                    No quotations match "{search}".
-                  </td>
-                </tr>
-              ) : (
-                pageQuotations.map((q) => (
-                  <tr key={q.ref} className="border-b border-border">
-                    <td className="px-4 py-3 text-brand">
-                      <span className="flex items-center gap-1.5">
-                        {q.id ? (
-                          <Link to={ROUTES.quotationDetail.replace(':id', String(q.id))} className="hover:underline">
-                            {q.ref}
-                          </Link>
-                        ) : (
-                          q.ref
-                        )}
-                        {/* Real signals carried by the reference cell on the legacy page itself
-                            (img_warning()/getDocumentsLink()) — not decorative. */}
-                        {q.isLate && (
-                          <span title="Late — validity date has passed while this quotation is still open" className="shrink-0">
-                            <TriangleAlert size={13} className="text-warning" />
-                          </span>
-                        )}
-                        {q.documentUrl && (
-                          <a
-                            href={stripBackendPrefix(q.documentUrl)}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Download the generated PDF for this quotation"
-                            className="text-text-faint hover:text-brand shrink-0"
-                          >
-                            <FileDown size={13} />
-                          </a>
-                        )}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-text-muted">{q.refCustomer}</td>
-                    <td className="px-4 py-3 text-text-muted">{q.projectRef}</td>
-                    <td className="px-4 py-3 text-text!">
-                      {q.socid ? (
-                        <Link to={`${ROUTES.customerDetail.replace(':id', String(q.socid))}?tab=customer`} className="hover:underline">
-                          {q.thirdParty}
-                        </Link>
-                      ) : (
-                        q.thirdParty
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-text-muted">{q.city}</td>
-                    <td className="px-4 py-3 text-text-muted">{q.zipCode}</td>
-                    <td className="px-4 py-3 text-text-muted whitespace-nowrap">{q.date}</td>
-                    <td className="px-4 py-3 text-text-muted whitespace-nowrap">{q.endDate}</td>
-                    <td className="px-4 py-3 text-text! text-right tabular-nums">{formatMoney(q.amountExclTax)} ZMW</td>
-                    <td className="px-4 py-3 text-text-muted">{q.author}</td>
-                    <td className="px-4 py-3 text-text-muted">{q.salesRep}</td>
-                    <td className="px-4 py-3 text-text-muted">{q.status}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-          </div>
-        </Card>
+        <DataTable
+          mode="client"
+          columns={columns}
+          rows={rows}
+          getRowId={(q) => String(q.id || q.ref)}
+          initialQuery={{ sort: 'date', dir: 'desc' }}
+          searchPlaceholder="Search ref, customer ref, third-party, amount…"
+          searchMatch={(q, text) => matchesSearch(q, text)}
+          onSearch={setSearch}
+          resetKey={`${status}|${dateFrom}|${dateTo}|${customerId ?? ''}`}
+          emptyTitle="No proposals"
+          emptyText="Adjust the filters or create a new proposal."
+          leading={<StatusTabs tabs={STATUS_TABS} value={status} onChange={setStatus} />}
+          filters={<ListDateRange fromLabel="Proposal date from" toLabel="Proposal date to" from={dateFrom} to={dateTo} onFrom={setDateFrom} onTo={setDateTo} />}
+          canClear={Boolean(status || dateFrom || dateTo)}
+          onClear={() => {
+            setStatus('')
+            setDateFrom('')
+            setDateTo('')
+          }}
+          exportTitle="List of Quotations"
+          exportData={(list) => ({
+            headers: ['Ref', 'Ref. Customer', 'Project', 'Third-party', 'City', 'Zip Code', 'Date', 'End Validity', 'Amount (excl. tax)', 'Author', 'Sales Rep.', 'Status'],
+            rows: list.map((q) => [q.ref, q.refCustomer, q.projectRef, q.thirdParty, q.city, q.zipCode, q.date, q.endDate, formatMoney(q.amountExclTax), q.author, q.salesRep, q.status]),
+          })}
+          footerRow={(list) => (
+            <tr className="border-t border-border bg-surface font-bold text-text!">
+              <th colSpan={8} className="px-4 py-3 text-right">
+                Filtered totals ({formatNumber(list.length)} proposals)
+              </th>
+              <th className="px-4 py-3 text-right tabular-nums">{formatMoney(list.reduce((sum, q) => sum + q.amountExclTax, 0))}</th>
+              <th colSpan={3} />
+            </tr>
+          )}
+        />
       </div>
-      <ListPagination page={page} perPage={perPage} total={filteredQuotations.length} onPageChange={setPage} edgeToEdge />
     </div>
   )
 }

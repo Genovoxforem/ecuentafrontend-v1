@@ -2,7 +2,8 @@
 // REST API exists" data sources (General Ledger/Journals, Warehouse stats —
 // see each feature's own *HtmlParser.ts for the page-specific markup notes).
 // Same-origin, relying on the DOLSESSID cookie establishLegacySession sets
-// at login (see features/auth/legacySession.ts).
+// at login (see features/auth/legacySession.ts). Each read first waits for that login if it is still running.
+import { waitForLegacySession } from '../features/auth/legacySession'
 
 export const NOT_SIGNED_IN_MESSAGE =
   'Not signed into the legacy backend. This data has no REST API and reads the real Dolibarr page directly — log out and back in to refresh that session, then retry.'
@@ -23,6 +24,7 @@ export function looksLikeLegacyLoginPageText(html: string): boolean {
 // this gives fetchLegacyDocument the same check.
 export async function fetchLegacyDocument(path: string, params?: URLSearchParams): Promise<Document> {
   const url = params ? `${path}?${params.toString()}` : path
+  await waitForLegacySession()
   const res = await fetch(url, { credentials: 'same-origin' })
   if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
   const html = await res.text()
@@ -35,6 +37,7 @@ export async function fetchLegacyDocument(path: string, params?: URLSearchParams
 // pages — see banking.queries.ts, loans.queries.ts) — checks for the login
 // page via looksLikeLegacyLoginPageText instead of a DOM query.
 export async function fetchLegacyText(url: string, init?: RequestInit): Promise<string> {
+  await waitForLegacySession()
   const res = await fetch(url, { credentials: 'same-origin', ...init })
   if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
   const text = await res.text()

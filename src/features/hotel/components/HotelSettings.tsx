@@ -330,7 +330,7 @@ function FeaturesSection() {
         <div className="space-y-4">
           {Array.from(grouped.entries()).map(([type, items]) => (
             <div key={type}>
-              <p className="text-[10px] font-semibold text-text-faint uppercase tracking-wide mb-1.5">{FEATURE_TYPE_LABEL[type] ?? type}</p>
+              <p className="text-xs font-semibold text-text-faint uppercase tracking-wide mb-1.5">{FEATURE_TYPE_LABEL[type] ?? type}</p>
               <div className="divide-y divide-border">
                 {(items ?? []).map((f) => (
                   <div key={f.id} className="flex items-center justify-between py-2 text-sm">

@@ -30,10 +30,37 @@
 //
 // Never throws — the legacy session is optional. Every consumer already
 // falls back gracefully when it's missing (see getReportsInRange).
+import { isCrossOriginDeployment } from '../../api/backends'
+
 const LOGIN_PATH = '/index.php'
 const TOKEN_FIELD_RE = /name=["']token["']\s+value=["']([^"']*)["']/i
 
-export async function establishLegacySession(login: string, password: string): Promise<void> {
+// Since 4 Dec 2026 (BUG-113) sign-in no longer starts this: the password is not sent to the classic login page. It runs only when a page that
+// still reads a classic page asks the user for the password (LegacyReconnectForm). Classic reads wait for a running one (waitForLegacySession,
+// called by fetchLegacyDocument / fetchLegacyText and the default axios instance's non-API calls); with none running they go at once.
+let pending: Promise<void> | null = null
+const LEGACY_WAIT_CAP_MS = 8000
+
+/** Resolves when the classic login started at sign-in has finished (at once if none is running), never later than 8 s. */
+export function waitForLegacySession(): Promise<void> {
+  if (!pending) return Promise.resolve()
+  return Promise.race([pending, new Promise<void>((resolve) => window.setTimeout(resolve, LEGACY_WAIT_CAP_MS))])
+}
+
+export function establishLegacySession(login: string, password: string): Promise<void> {
+  const run = doLegacyLogin(login, password).finally(() => {
+    if (pending === run) pending = null
+  })
+  pending = run
+  return run
+}
+
+async function doLegacyLogin(login: string, password: string): Promise<void> {
+  // On cross-origin deployments (e.g. cPanel frontend domain), skip legacy session bootstrap
+  // because index.php does not provide CORS headers and browsers do not store cross-origin cookies.
+  if (isCrossOriginDeployment()) {
+    return
+  }
   try {
     const pageResponse = await fetch(LOGIN_PATH, { credentials: 'same-origin' })
     const html = await pageResponse.text()

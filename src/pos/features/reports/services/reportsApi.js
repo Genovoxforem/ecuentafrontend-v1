@@ -1,6 +1,6 @@
 import { get } from "../../../services/axios";
-import { getApiBaseUrl, isSameOriginBackend, buildRequestUrl, dynamicProxyHeaders } from "../../../services/apiConfig";
 import { cacheInvoicesList, getCachedInvoicesList } from "../../../services/posCache";
+import { fetchPosHistory, summarizePayments } from "./posHistory.data";
 
 // api/pos/reports/index.php (a POS-scoped, payment-method-aware endpoint) isn't
 // deployed on the live server, and this project can't push backend changes
@@ -11,119 +11,14 @@ import { cacheInvoicesList, getCachedInvoicesList } from "../../../services/posC
 const ENDPOINT = "/api/invoices/index.php";
 const PAGE_SIZE = 200;
 
-// ISO "YYYY-MM-DD" -> legacy's expected "MM/DD/YYYY" (matches this instance's
-// configured FormatDateShortInput, see langs/en_US/main.lang).
-const toLegacyDate = (iso) => {
-    const [y, m, d] = iso.split("-");
-    return `${m}/${d}/${y}`;
-};
 
-// Same-origin only: takeposnew's own reports_data.php, session-cookie
-// authenticated via the DOLSESSID established by authService.jsx's
-// establishLegacySession at login. Unlike api/invoices/index.php this is
-// properly POS/terminal-scoped server-side (module_source='takepos' AND
-// pos_source=$_SESSION['takeposterminal']), already includes payment_type/
-// change/author per row, and its "pending" accounts for credit notes and
-// deposits used against the invoice (api/invoices/index.php's doesn't). Only
-// reachable when the configured backend is same-origin (see apiConfig.js's
-// isSameOriginBackend) — no CORS headers on this file, cookie-only auth.
-const fetchLegacyReports = async ({ startDate, endDate, search }) => {
-    const params = new URLSearchParams({
-        start_date: toLegacyDate(startDate),
-        end_date: toLegacyDate(endDate),
-    });
-    if (search) params.set("search", search);
 
-    const response = await fetch(buildRequestUrl(`/takeposnew/api/reports_data.php?${params}`), {
-        credentials: "same-origin",
-        headers: dynamicProxyHeaders(),
-    });
-    let data;
-    try {
-        data = await response.json();
-    } catch {
-        // Most commonly means the session cookie wasn't actually sent/valid —
-        // Dolibarr's login page HTML came back instead of JSON. See
-        // [[pos_standalone_demo_proxy]] for why this specific failure mode is
-        // what made "Author missing in Reports" so hard to diagnose blind.
-        throw new Error(`reports_data.php returned non-JSON (status ${response.status}) — likely no valid session cookie was sent`);
-    }
-    if (!data.success) throw new Error(data.error || "Failed to load reports");
+// The history rows come from JSON (compta/facture/fapi/list.php, compta/paiement/fapi/list.php, credit_notes.php): see posHistory.data.ts. The classic
+// takeposnew/api/reports_data.php this used to read answers the login page to an API key, so it only worked on a same-origin deployment with a PHP session.
+// terminal (optional): only the invoices sold on that POS terminal, as the classic report did.
+export const getReportsInRange = ({ startDate, endDate, search, terminal }) => fetchPosHistory({ startDate, endDate, search, terminal });
 
-    return {
-        entries: data.entries.map((e) => ({
-            id: e.id,
-            ref: e.ref,
-            date: e.date,
-            customer: e.customer || "-",
-            paymentType: e.payment_type || "Not Specified",
-            total_ht: (Number(e.total_ht) || 0),
-            total_tva: (Number(e.total_tva) || 0),
-            total_ttc: (Number(e.total_ttc) || 0),
-            pending: (Number(e.pending) || 0),
-            change: (Number(e.change) || 0),
-            received: (Number(e.received) || 0),
-            author: e.author || "-",
-            currency: e.currency || "ZMW",
-            status: e.status,
-        })),
-        totals: data.totals,
-    };
-};
-
-// Tries the real takeposnew report endpoint first (same-origin backend
-// only); falls back to the api/invoices/index.php-based path below on any
-// failure — e.g. establishLegacySession never succeeded for this login, or
-// the legacy session expired independently of the JWT one. Keeps Reports
-// working either way instead of hard-depending on the legacy session.
-export const getReportsInRange = async ({ startDate, endDate, search }) => {
-    if (!isSameOriginBackend()) {
-        console.info(`[legacy-reports] skipped — isSameOriginBackend() is false (getApiBaseUrl="${getApiBaseUrl()}"). Falling back to api/invoices/index.php (no Author/Payment Type/Change on this server).`);
-        return null;
-    }
-    try {
-        const result = await fetchLegacyReports({ startDate, endDate, search });
-        console.info(`[legacy-reports] reports_data.php succeeded — ${result.entries.length} entries with real Author/Payment Type.`);
-        return result;
-    } catch (err) {
-        console.warn("[legacy-reports] reports_data.php failed, falling back to api/invoices/index.php:", err.message);
-        return null;
-    }
-};
-
-// Same-origin only: takeposnew's own payment_summary.php — totals grouped by
-// payment method, for the summary cards legacy shows above its reports
-// table. Deliberately called with NO params: legacy's own UI does the same
-// (pos-reports.js's loadPaymentSummary() never sends `daterange`), so
-// despite the endpoint technically accepting a `daterange` param, this
-// always reflects the *current month* regardless of whatever range is
-// selected in the entries table below. Known legacy quirk, intentionally
-// replicated here rather than "fixed". Returns null on failure so the
-// caller falls through to summarizeInvoicePayments below.
-const fetchLegacyPaymentSummary = async () => {
-    try {
-        const response = await fetch(buildRequestUrl("/takeposnew/api/payment_summary.php"), {
-            credentials: "same-origin",
-            headers: dynamicProxyHeaders(),
-        });
-        const data = await response.json();
-        if (!data.success) return null;
-        return {
-            payments: (data.payments || []).map((p) => ({
-                code: p.code || "",
-                label: p.label || "Not Specified",
-                amount: Number(p.amount) || 0,
-                count: Number(p.count) || 0,
-            })),
-            total: Number(data.total) || 0,
-            totalCount: Number(data.total_count) || 0,
-        };
-    } catch {
-        return null;
-    }
-};
-
-// Universal fallback for when the same-origin legacy path above isn't
+// Fallback for rows that carry no payments of their own (the api/invoices list below), used when the JSON history above isn't
 // available (the normal case): builds the aggregate client-side instead
 // (no backend changes from this project), from whichever per-invoice
 // endpoint is working on the configured server. Tries
@@ -189,12 +84,11 @@ const summarizeInvoicePayments = async (invoices) => {
     return { payments: Array.from(byMethod.values()), total, totalCount };
 };
 
-export const getPaymentSummary = async (invoices) => {
-    if (isSameOriginBackend()) {
-        const legacy = await fetchLegacyPaymentSummary();
-        if (legacy) return legacy;
-    }
-    return summarizeInvoicePayments(invoices);
+// Rows from getReportsInRange carry their payments: the cards are what those payments settle, by payment type (summarizePayments). Rows from the
+// api/invoices list carry none, so those fall back to asking each invoice (summarizeInvoicePayments).
+export const getPaymentSummary = async (entries) => {
+    if (entries && entries.length > 0 && entries.every((e) => Array.isArray(e.payments))) return summarizePayments(entries);
+    return summarizeInvoicePayments(entries);
 };
 
 const fetchInvoicesPage = ({ startDate, endDate, limit, offset }) =>

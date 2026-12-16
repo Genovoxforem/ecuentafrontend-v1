@@ -80,6 +80,12 @@ export interface NewContactInput {
   civility?: string
   birthday?: string
   socialNetworks?: Record<string, string>
+  // The classic New contact form's Status (1 Enabled, 0 Disabled) and its two notes, sent only when they differ from the blank / Enabled default.
+  status?: number
+  notePublic?: string
+  notePrivate?: string
+  // ids of the contact tags chosen (categories/fapi/list.php?type=contact)
+  categoryIds?: number[]
 }
 
 /**
@@ -110,6 +116,10 @@ export function useCreateContact() {
         socid: input.companyId ? Number(input.companyId) : undefined,
         ...(input.civility ? { civility_code: input.civility } : {}),
         ...(input.birthday ? { birthday: input.birthday } : {}),
+        ...(input.status === 0 ? { status: 0 } : {}),
+        ...(input.notePublic?.trim() ? { note_public: input.notePublic.trim() } : {}),
+        ...(input.notePrivate?.trim() ? { note_private: input.notePrivate.trim() } : {}),
+        ...(input.categoryIds?.length ? { categories: input.categoryIds } : {}),
       }
       // Only the handles that were typed are sent (an empty one would be stored as an empty handle).
       const handles = Object.fromEntries(Object.entries(input.socialNetworks ?? {}).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, v.trim()]))

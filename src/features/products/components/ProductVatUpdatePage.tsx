@@ -36,7 +36,7 @@ export function ProductVatUpdatePage() {
   const chosen = target === '' ? null : rates[Number(target)]
   const old = oldRate === '' ? null : rates[Number(oldRate)]
   const currentKey = `${oldRate}|${target}`
-  const rateText = (r: { rate: number; code: string; note: string }) => `${r.rate}% (${r.code}) — ${r.note}`
+  const rateText = (r: { rate: number; code: string }) => `${r.rate}% (${r.code})`
 
   // The classic tool picks products by the old rate AND the old VAT code (load_tva
   // lists every rate/code pair). bulk_vat.php filters on the rate only, so the
@@ -111,10 +111,10 @@ export function ProductVatUpdatePage() {
               </thead>
               <tbody>
                 <tr className="border-b border-border">
-                  <td className="px-4 py-2.5 text-text!">Old VAT Rate</td>
+                  <td className="px-4 py-2.5 text-text!">Old VAT rate</td>
                   <td className="px-4 py-2">
                     <select value={oldRate} onChange={(e) => setOldRate(e.target.value)} className={selectCls}>
-                      <option value="">Select a rate</option>
+                      <option value="">Select Tax Category</option>
                       {rates.map((r, i) => (
                         <option key={`${r.rate}-${r.code}`} value={i}>
                           {rateText(r)}
@@ -124,10 +124,10 @@ export function ProductVatUpdatePage() {
                   </td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-2.5 text-text!">New VAT Rate</td>
+                  <td className="px-4 py-2.5 text-text!">New VAT rate</td>
                   <td className="px-4 py-2">
                     <select value={target} onChange={(e) => setTarget(e.target.value)} className={selectCls}>
-                      <option value="">Select a rate</option>
+                      <option value="">Select Tax Category</option>
                       {rates.map((r, i) => (
                         <option key={`${r.rate}-${r.code}`} value={i}>
                           {rateText(r)}
@@ -205,6 +205,21 @@ export function ProductVatUpdatePage() {
           )}
         </>
       )}
+
+      {/* The classic page posts this as a form; product/fapi has no JSON call for it, so the button is off. */}
+      <Card className="!h-auto space-y-2">
+        <h3 className="text-sm font-semibold text-text!">VAT consistency sync</h3>
+        <p className="text-sm text-text-muted">
+          For every product, align the VAT rate and VAT code stored on the current <code>llx_product_price</code> rows (per price level) and on all <code>llx_product_fournisseur_price</code> rows with the product's own{' '}
+          <code>tva_tx</code> / <code>default_vat_code</code>. Rows already matching are skipped; HT/TTC pairs are recomputed where the rate changes.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" disabled className="rounded-md border border-brand px-4 py-2 text-sm font-medium text-brand disabled:cursor-not-allowed disabled:opacity-50">
+            Sync product_price &amp; supplier prices with product VAT
+          </button>
+          <span className="text-xs text-text-faint">Not available here yet: the server has no JSON call for this sync.</span>
+        </div>
+      </Card>
     </div>
   )
 }

@@ -284,7 +284,9 @@ function ContractCreateFormBody({ fixedCustomerId, backTo, initialLines }: Contr
 
   return (
     <StickyFormShell
-      wizard={[{title:'Contract Details',subtitle:'Customer, dates & notes'},{title:'Items & Totals',subtitle:'Add products/services'}]}
+      // contrat/index_v2.php is a step page on the live server too (newecuenta 10 Dec 2026): "Contract basics" (Customer & terms), "Services"
+      // (Contract lines) and "Review and complete" (Confirm & create); the third step has not been opened there, so it is not copied.
+      wizard={[{ title: 'Contract basics', subtitle: 'Customer & terms' }, { title: 'Services', subtitle: 'Contract lines' }]}
       header={<></>}
       footerLeft={
         <Link to={listLink} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">

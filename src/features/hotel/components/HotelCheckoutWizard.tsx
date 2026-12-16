@@ -274,7 +274,7 @@ export function HotelCheckoutWizard({ booking, guest, onClose, onDone }: { booki
                       <span className="text-text!">K{Number(receipt.amount).toLocaleString()}</span>
                     </div>
                   </div>
-                  <p className="text-[11px] text-text-faint">Total collected to date: K{Number(receipt.collected).toLocaleString()}</p>
+                  <p className="text-sm text-text-faint">Total collected to date: K{Number(receipt.collected).toLocaleString()}</p>
                 </div>
               )}
             </div>
@@ -375,7 +375,7 @@ function RoomChargePanel({ booking, token, onChanged }: { booking: string; token
           </div>
         )}
       </div>
-      <p className="text-[11px] text-text-faint">— or add a free item —</p>
+      <p className="text-sm text-text-faint">— or add a free item —</p>
       <div className="grid grid-cols-[2fr_1fr_auto] gap-2">
         <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Item name" className={fieldCls} />
         <input type="number" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Price" className={fieldCls} />

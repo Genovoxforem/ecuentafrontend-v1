@@ -2,7 +2,7 @@ import type { IconColor } from './components/dashboard/DashboardKit'
 
 // Deterministic per-name color + initials, purely decorative (same idea as
 // the avatar-circle badges already used for third-party/user cells scraped
-// elsewhere in this app, e.g. taskActivityParser.ts's real rows) — a stable
+// elsewhere in this app, e.g. the activities rows) — a stable
 // hash over the name picks one of a small fixed palette so the same person
 // always gets the same color across renders/pages. Shared by every list
 // page that shows a per-employee/per-customer avatar chip instead of a real

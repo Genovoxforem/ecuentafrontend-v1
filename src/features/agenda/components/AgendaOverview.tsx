@@ -42,7 +42,7 @@ function EventChip({ ev, onOpen }: { ev: CalendarEvent; onOpen: (id: number) => 
       type="button"
       onClick={() => onOpen(ev.id)}
       title={`${ev.typeLabel}${ev.location ? ' · ' + ev.location : ''}`}
-      className="flex w-full items-start gap-1.5 rounded-md bg-surface px-1.5 py-1 text-left text-[11px] leading-tight hover:bg-surface-hover"
+      className="flex w-full items-start gap-1.5 rounded-md bg-surface px-1.5 py-1 text-left text-sm leading-tight hover:bg-surface-hover"
     >
       <span className="mt-1 w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: ev.typeColor }} />
       <span className="min-w-0">
@@ -73,7 +73,7 @@ function MiniCalendar({ month, onSelect }: { month: Date; onSelect: (d: Date) =>
           <ChevronRight size={14} />
         </button>
       </div>
-      <div className="grid grid-cols-7 gap-0.5 text-center text-[10px] text-text-faint font-medium mb-1">
+      <div className="grid grid-cols-7 gap-0.5 text-center text-xs text-text-faint font-medium mb-1">
         {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d) => (
           <span key={d}>{d}</span>
         ))}
@@ -166,7 +166,7 @@ function TypeFilterDropdown({
                 <span className="truncate text-text!">{t.label}</span>
               </button>
             )
-          })}
+          })}  
         </div>
       )}
     </div>
@@ -288,7 +288,12 @@ export function AgendaOverview() {
   }
 
   const backendMode = VIEW_TO_BACKEND_MODE[view]
-  const actionCodes = activeTypes ? Array.from(activeTypes) : undefined
+  // With every type switched on (the default) the server needs no type filter: "all codes" and "no filter" answer the same events (31 = 31 on newecuenta,
+  // GET 7 Dec 2026). Sending none lets the first read start at once instead of after the filter options have arrived.
+  const allTypesOn = !activeTypes || !options?.types || options.types.every((t) => activeTypes.has(t.code))
+  const actionCodes = activeTypes && !allTypesOn ? Array.from(activeTypes) : undefined
+  // The first read waits for the signed-in user (the default owner): reading before it asked the server for the same month twice with a different owner.
+  const eventsReady = ownerId !== undefined || !user?.id
   const { data: events, isFetching, refetch } = useCalendarEvents({
     mode: backendMode,
     year: anchor.getFullYear(),
@@ -304,7 +309,7 @@ export function AgendaOverview() {
     resourceId,
     showBirthday,
     checkHoliday,
-  })
+  }, eventsReady)
   const fetchedEvents = useMemo(() => events ?? [], [events])
 
   // Client-side text filter over the already-fetched real events — the
@@ -702,7 +707,7 @@ export function AgendaOverview() {
                     const dayEvents = eventsOn(d)
                     return (
                       <div key={d.toISOString()} className="min-h-32 border-r border-border p-2 space-y-1.5">
-                        {dayEvents.length === 0 ? <p className="text-[11px] text-text-faint italic">—</p> : dayEvents.map((ev) => <EventChip key={ev.id} ev={ev} onOpen={setViewEventId} />)}
+                        {dayEvents.length === 0 ? <p className="text-sm text-text-faint italic">—</p> : dayEvents.map((ev) => <EventChip key={ev.id} ev={ev} onOpen={setViewEventId} />)}
                       </div>
                     )
                   })}
@@ -758,7 +763,7 @@ export function AgendaOverview() {
                           <td className="px-4 py-3 text-text-muted whitespace-nowrap">
                             {ev.userOwner ? (
                               <span className="flex items-center gap-1.5">
-                                <Avatar name={ev.userOwner} size={18} className="text-[9px]" /> {ev.userOwner}
+                                <Avatar name={ev.userOwner} size={18} className="text-xs" /> {ev.userOwner}
                               </span>
                             ) : (
                               '—'
@@ -777,14 +782,14 @@ export function AgendaOverview() {
                           <td className="px-4 py-3 text-text-muted whitespace-nowrap">
                             {ev.thirdpartyName ? (
                               <span className="flex items-center gap-1.5">
-                                <Avatar name={ev.thirdpartyName} size={18} className="text-[9px]" color="bg-teal-500" /> {ev.thirdpartyName}
+                                <Avatar name={ev.thirdpartyName} size={18} className="text-xs" color="bg-teal-500" /> {ev.thirdpartyName}
                               </span>
                             ) : (
                               '—'
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            <span className="inline-flex items-center justify-center px-2 py-0.5 rounded text-[11px] font-semibold bg-neutral-bg text-neutral-fg whitespace-nowrap">
+                            <span className="inline-flex items-center justify-center px-2 py-0.5 rounded text-sm font-semibold bg-neutral-bg text-neutral-fg whitespace-nowrap">
                               {ev.statusLabel || 'NA'}
                             </span>
                           </td>

@@ -21,7 +21,6 @@ const BACKEND_OWNED_PATHS = [
   '/viewimage.php',
   '/notification_count_ajax.php',
   '/notification_ajax_modern.php',
-  '/ticket_chat_ajax.php',
   '/accountancy',
   '/product',
   '/variants',
@@ -58,10 +57,22 @@ const BACKEND_OWNED_PATHS = [
   '/kitchen',
   '/adherents',
   '/asset',
+  // JSON APIs the app calls under their own top-level directory (<dir>/fapi/*.php). Missing from this list, the production rewrite rule answered them with
+  // index.html (a 200 that is not JSON), so those screens failed and were retried.
+  '/imports',
+  '/exports',
+  '/mainDashboard',
+  '/userdashboard',
+  '/recruitment',
+  '/knowledgemanagement',
   // The previous asset module's own pages (asset_old/list.php, type.php, listcategory.php): what the new pages' "Classic view" button opens.
   '/asset_old',
   // Installment Sales (installment/*.php and installment/api/*.php); the app's own pages are /installments/..., a different segment.
   '/installment',
+  // Lead Management (leads/index.php, leads/*_ajax.php, leads/js/*); the app's own pages are /lead-management/..., a different segment.
+  '/leads',
+  // ReturnOrders (retunorder/card.php and retunorder/fapi/list.php — the backend's own spelling); the app's page is /warehouses/receptions/credit-notes.
+  '/retunorder',
 ] as const
 
 // Production deploys this build's dist/ output onto the backend's own
@@ -131,6 +142,15 @@ function htaccessPlugin(): Plugin {
     Header set Cache-Control "no-cache"
   </If>
 </IfModule>
+
+# No other site may show the app inside a frame (BUG-89). Only on the app's own page (every in-app route is served by index.html), so
+# the backend's PHP pages keep their own headers. nosniff, Referrer-Policy and HSTS are not set here: the host already sends them.
+<IfModule mod_headers.c>
+  <FilesMatch "^index\\.html$">
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Content-Security-Policy "frame-ancestors 'self'"
+  </FilesMatch>
+</IfModule>
 `
       const outDir = path.resolve(import.meta.dirname, 'dist')
       fs.writeFileSync(path.join(outDir, '.htaccess'), htaccess)
@@ -170,95 +190,8 @@ function proxyConfig(target: string): ProxyOptions {
   }
 }
 
-// https://vite.dev/config/
-export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-    htaccessPlugin(),
-    // Generates dist/stats.html on every build — open it in a browser to
-    // see a treemap of every chunk and its modules. Only runs in build
-    // mode (dev server ignores it).
-    visualizer({
-      filename: 'dist/stats.html',
-      gzipSize: true,
-      brotliSize: true,
-      template: 'treemap',
-    }),
-  ],
-  resolve: {
-    alias: {
-      '@': path.resolve(import.meta.dirname, './src'),
-    },
-    // One copy of React for every dependency: two copies in a dev tab show up as "Cannot read properties of null (reading 'useContext')"
-    // (seen on /asycuda-purchase-invoice, 16 Nov 2026, after Vite re-bundled its dependencies while the tab was open).
-    dedupe: ['react', 'react-dom'],
-  },
-  // Every runtime dependency is bundled when the dev server starts, so a page visited later cannot trigger a re-bundle (and a reload) in the middle of a session.
-  optimizeDeps: {
-    include: [
-      'react',
-      'react-dom',
-      'react-dom/client',
-      'react/jsx-runtime',
-      'react/jsx-dev-runtime',
-      'react-router-dom',
-      '@tanstack/react-query',
-      '@tanstack/react-query-devtools',
-      'axios',
-      'zustand',
-      'zustand/middleware',
-      'lucide-react',
-      '@phosphor-icons/react',
-      'recharts',
-      'exceljs',
-      'jsbarcode',
-      'qrcode',
-    ],
-  },
-  build: {
-    rollupOptions: {
-      output: {
-        // Splits heavy vendor libraries into their own chunks so they're
-        // loaded once and cached across route navigations, instead of being
-        // bundled into whichever route chunk first imports them. recharts
-        // (~57 KB) is only needed on dashboard/statistics pages, exceljs
-        // (~250 KB) only on export pages, qrcode+jsbarcode only on
-        // product/barcode pages. Without this, a user visiting /customers
-        // could download exceljs bundled into a shared chunk they never use.
-        //
-        // Rolldown (this project's bundler as of Vite 8) dropped Rollup's
-        // object-form manualChunks — codeSplitting.groups is its replacement.
-        codeSplitting: {
-          groups: [
-            // React gets its own chunk, ahead of the charts group. Left out, rolldown placed React inside vendor-charts (it is a
-            // shared dependency of recharts), so the whole 420 KB charts chunk was part of the first load of every page.
-            { name: 'vendor-react', test: /node_modules\/(react|react-dom|scheduler|react-is)\//, priority: 20 },
-            { name: 'vendor-charts', test: /node_modules\/recharts/ },
-            { name: 'vendor-excel', test: /node_modules\/exceljs/ },
-            { name: 'vendor-barcode', test: /node_modules\/(jsbarcode|qrcode)/ },
-            // One chunk for the icons: left alone, every lucide icon became its own tiny file and index.html preloaded 116 of them
-            // (126 of the 142 preloaded files were under 2.5 KB), a request each before the first page could draw.
-            { name: 'vendor-icons', test: /node_modules\/lucide-react/ },
-          ],
-        },
-      },
-    },
-  },
-  server: {
-    // Local dev only: forwards the app's relative "/api" and "/custom/*"
-    // calls to the backend configured via VITE_BACKEND_URL in .env.local
-    // (see .env.example) — that's the one place to change to
-    // switch backends now. Requests stay same-origin from the browser's
-    // point of view (it only ever talks to this dev server), so this is
-    // also what avoids CORS.
-    //
-    // "/takeposnew" and "/takepos" are POS's own legacy, session-cookie-based
-    // endpoints (src/pos/features/tables|reports|cart/services/*.php calls) —
-    // they need the same same-origin treatment as /api, or the DOLSESSID
-    // cookie Dolibarr sets on them never gets sent back.
-    proxy: {
-      '/api': proxyConfig(BACKEND_URL),
+const devProxy: Record<string, ProxyOptions> = {
+  '/api': proxyConfig(BACKEND_URL),
       // Regex, not a plain string: Vite/http-proxy-middleware matches plain
       // string keys by simple prefix, so a bare '/custom' also swallowed the
       // app's own /customers, /customers/create, /customers/:id,
@@ -293,11 +226,10 @@ export default defineConfig({
       // Company logo (viewimage.php?modulepart=mycompany) — the navbar fetches it
       // to cache it, which needs it same-origin.
       '^/viewimage\\.php(\\?|$)': proxyConfig(BACKEND_URL),
-      // The navbar bell's own endpoints (notification count + list + dismiss, and
-      // the ticket chat list) — root-level PHP files, same as index.php above.
+      // The navbar bell's own endpoints (notification count + list + dismiss) —
+      // root-level PHP files, same as index.php above.
       '^/notification_count_ajax\\.php(\\?|$)': proxyConfig(BACKEND_URL),
       '^/notification_ajax_modern\\.php(\\?|$)': proxyConfig(BACKEND_URL),
-      '^/ticket_chat_ajax\\.php(\\?|$)': proxyConfig(BACKEND_URL),
       // Legacy accounting/bookkeeping reports (Ledger, Journals) have no
       // REST API — generalLedger.queries.ts fetches these PHP-rendered pages
       // directly (same-origin, DOLSESSID-cookie-authenticated via
@@ -319,10 +251,20 @@ export default defineConfig({
       // downloads. No React route starts with /imports, so a plain prefix
       // is safe.
       '^/imports(/|$)': proxyConfig(BACKEND_URL),
+      // The classic Export assistant pages (exports/index.php, exports/export.php), read for the Setup > Export Assistant screens. No React route starts with /exports.
+      '^/exports(/|$)': proxyConfig(BACKEND_URL),
+      // JSON APIs under their own directory (see BACKEND_OWNED_PATHS): the Daily Summary drawer, the user dashboard cards, the HRM boxes and the knowledge base.
+      // None of them has a React route of its own at that path.
+      '^/mainDashboard(/|$)': proxyConfig(BACKEND_URL),
+      '^/userdashboard(/|$)': proxyConfig(BACKEND_URL),
+      '^/recruitment(/|$)': proxyConfig(BACKEND_URL),
+      '^/knowledgemanagement(/|$)': proxyConfig(BACKEND_URL),
       // Stripe's JSON API (/stripe/fapi/transactions.php, payouts.php). No React route starts with /stripe.
       '^/stripe(/|$)': proxyConfig(BACKEND_URL),
       // The ECM / document area's JSON API (/ecm/fapi/*). No React route starts with /ecm.
       '^/ecm(/|$)': proxyConfig(BACKEND_URL),
+      // ReturnOrders' JSON API (/retunorder/fapi/list.php — the backend's spelling). No React route starts with /retunorder.
+      '^/retunorder(/|$)': proxyConfig(BACKEND_URL),
       // Projects/Leads module (projet/*.php) and its tag/category creation
       // (categories/card.php?type=6) and vendor-proposal statistics
       // (comm/propal/stats/*) — same no-REST-API scrape pattern, see
@@ -439,6 +381,7 @@ export default defineConfig({
       '^/asset(/|$)': proxyConfig(BACKEND_URL),
       '^/asset_old(/|$)': proxyConfig(BACKEND_URL),
       '^/installment(/|$)': proxyConfig(BACKEND_URL),
+      '^/leads(/|$)': proxyConfig(BACKEND_URL),
       // Real Purchase Invoice / Landed Cost Invoice / User dropdown options
       // for the Landed Cost create page (expensereport/landedcostbilled.php)
       // — see warehouseHtmlParser.ts's parseLandedCostFormOptions.
@@ -472,6 +415,73 @@ export default defineConfig({
       // /hotel/..., plus bookingDashboard at /hotel-dashboard), so a plain
       // prefix is safe, but anchored anyway to match the rest of this list.
       '^/booking(/|$)': proxyConfig(BACKEND_URL),
+}
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [
+    react(),
+    tailwindcss(),
+    htaccessPlugin(),
+    // Generates dist/stats.html on every build — open it in a browser to
+    // see a treemap of every chunk and its modules. Only runs in build
+    // mode (dev server ignores it).
+    visualizer({
+      filename: 'dist/stats.html',
+      gzipSize: true,
+      brotliSize: true,
+      template: 'treemap',
+    }),
+  ],
+  resolve: {
+    alias: {
+      '@': path.resolve(import.meta.dirname, './src'),
     },
+    // One copy of React for every dependency: two copies in a dev tab show up as "Cannot read properties of null (reading 'useContext')"
+    // (seen on /asycuda-purchase-invoice, 16 Nov 2026, after Vite re-bundled its dependencies while the tab was open).
+    dedupe: ['react', 'react-dom'],
+  },
+  // Every runtime dependency is bundled when the dev server starts, so a page visited later cannot trigger a re-bundle (and a reload) in the middle of a session.
+  optimizeDeps: {
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'react/jsx-runtime',
+      'react/jsx-dev-runtime',
+      'react-router-dom',
+      '@tanstack/react-query',
+      '@tanstack/react-query-devtools',
+      'axios',
+      'zustand',
+      'zustand/middleware',
+      'lucide-react',
+      '@phosphor-icons/react',
+      'recharts',
+      'exceljs',
+      'jsbarcode',
+      'qrcode',
+    ],
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-react', test: /node_modules\/(react|react-dom|scheduler|react-is)\//, priority: 20 },
+            { name: 'vendor-charts', test: /node_modules\/recharts/ },
+            { name: 'vendor-excel', test: /node_modules\/exceljs/ },
+            { name: 'vendor-barcode', test: /node_modules\/(jsbarcode|qrcode)/ },
+            { name: 'vendor-icons', test: /node_modules\/lucide-react/ },
+          ],
+        },
+      },
+    },
+  },
+  server: {
+    proxy: devProxy,
+  },
+  preview: {
+    proxy: devProxy,
   },
 })

@@ -227,12 +227,22 @@ export const loadLoans = async (p: Record<string, string>) => mapLoans(await fap
 export interface FapiDonations {
   items: Array<{ id: number; ref: string; date: string | null; amount: number; company: string; name: string; status_label: string; payment_mode: { label: string } | null; project_ref: string | null }>
   totals: { count: number; amount: number; currency: string }
+  status_labels?: Record<string, string>
 }
+
+// The status select of the live don/list.php (Draft promise / Validated promise / Donation received / Canceled); don/fapi/list.php takes it as status= (echoed in filters.status, 14 Dec 2026).
+const DONATION_STATUS: { value: string; label: string }[] = [
+  { value: '', label: '' },
+  { value: '0', label: 'Draft promise' },
+  { value: '1', label: 'Validated promise' },
+  { value: '2', label: 'Donation received' },
+  { value: '-1', label: 'Canceled' },
+]
 
 export function mapDonations(d: FapiDonations, params: Record<string, string> = {}): LegacyTable {
   return {
     headers: ['Ref', 'Company', 'Name', 'Date', 'Payment type', 'Project', 'Amount', 'Status'],
-    filters: [textFilter('search', params), textFilter('company', params), textFilter('name', params), null, null, null, textFilter('amount', params), null],
+    filters: [textFilter('search', params), textFilter('company', params), textFilter('name', params), null, null, null, textFilter('amount', params), { name: 'status', kind: 'select', value: params.status ?? '', options: DONATION_STATUS }],
     rows: d.items.map((x) => [cell(x.ref), cell(x.company), cell(x.name), cell(x.date), cell(x.payment_mode?.label), cell(x.project_ref), cell(money(x.amount)), cell(x.status_label)]),
     totals: d.items.length ? [[cell('Total'), cell(''), cell(''), cell(''), cell(''), cell(''), cell(money(d.totals.amount)), cell('')]] : [],
     fields: {},
@@ -240,4 +250,4 @@ export function mapDonations(d: FapiDonations, params: Record<string, string> = 
 }
 
 export const loadDonations = async (p: Record<string, string>) =>
-  mapDonations(await fapiGet<FapiDonations>('/don/fapi/list.php', { ...pageParams(p, 1), search: p.search, company: p.company, name: p.name, amount: p.amount }), p)
+  mapDonations(await fapiGet<FapiDonations>('/don/fapi/list.php', { ...pageParams(p, 1), search: p.search, company: p.company, name: p.name, amount: p.amount, status: p.status || undefined }), p)

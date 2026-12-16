@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Flag, Loader2, Search } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { Avatar } from '../../../shared/components/Avatar'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { ListPagination } from '../../../shared/components/ListPagination'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
 import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
@@ -14,7 +16,7 @@ const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg tex
 const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
 const COLUMN_LABELS = ['Ref.Payment', 'Date', 'Third-Party', 'Type', 'Number', 'Bank Entry', 'Account', 'Amount']
 
-type SortKey = 'ref' | 'paymentDate' | 'customerName' | 'paymentTypeLabel' | 'paymentReference' | 'bankEntryId' | 'accountName' | 'amount'
+type SortKey = 'ref' | 'paymentDate' | 'customerName' | 'paymentTypeLabel' | 'numPayment' | 'bankEntryId' | 'accountRef' | 'amount'
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 // The classic page opens on the whole current month (10/01/2026 - 10/31/2026), not month-to-date.
@@ -35,7 +37,7 @@ const fmtDate = (v: string) => {
 function matchesSearch(r: PaymentRow, query: string) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [r.ref, r.customerName ?? '', r.paymentTypeLabel ?? '', r.paymentReference ?? '', r.accountName ?? '', String(r.bankEntryId ?? '')].some((field) => field.toLowerCase().includes(q))
+  return [r.ref, r.customerName ?? '', r.paymentTypeLabel ?? '', r.numPayment ?? '', r.accountRef ?? '', r.accountName ?? '', String(r.bankEntryId ?? '')].some((field) => field.toLowerCase().includes(q))
 }
 
 function sortValue(r: PaymentRow, key: SortKey): string | number {
@@ -48,12 +50,12 @@ function sortValue(r: PaymentRow, key: SortKey): string | number {
       return r.customerName ?? ''
     case 'paymentTypeLabel':
       return r.paymentTypeLabel ?? ''
-    case 'paymentReference':
-      return r.paymentReference ?? ''
+    case 'numPayment':
+      return r.numPayment ?? ''
     case 'bankEntryId':
       return r.bankEntryId ?? 0
-    case 'accountName':
-      return r.accountName ?? ''
+    case 'accountRef':
+      return r.accountRef ?? r.accountName ?? ''
     case 'amount':
       return r.amount
   }
@@ -90,7 +92,7 @@ export function PaymentsListPage() {
   }
 
   function getExportData() {
-    const exportRows = sorted.map((r) => [r.ref, fmtDate(r.paymentDate), r.customerName || '-', r.paymentTypeLabel || '-', r.paymentReference || '-', r.bankEntryId ? String(r.bankEntryId) : '-', r.accountName || '-', formatMoney(r.amount)])
+    const exportRows = sorted.map((r) => [r.ref, fmtDate(r.paymentDate), r.customerName || '-', r.paymentTypeLabel || '-', r.numPayment || '-', r.bankEntryId ? String(r.bankEntryId) : '-', r.accountRef || r.accountName || '-', formatMoney(r.amount)])
     return { headers: COLUMN_LABELS, rows: exportRows }
   }
 
@@ -107,7 +109,12 @@ export function PaymentsListPage() {
 
   return (
     <div className="-m-6 flex-1 flex flex-col min-h-0">
+      <BannerNote>Payments received from customers in the period, with the bank account they went to.</BannerNote>
       <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
+        {/* the live page's line under the period form */}
+        <p className="text-sm text-text-muted">
+          For the period of <span className="text-brand">{applied.from}</span> To <span className="text-brand">{applied.to}</span>
+        </p>
         <Card className="!p-0 overflow-hidden flex-1 min-h-0">
           <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
           <div>
@@ -168,13 +175,13 @@ export function PaymentsListPage() {
                   <Th sortKey="paymentTypeLabel" sort={sort} onSort={toggleSort}>
                     Type
                   </Th>
-                  <Th sortKey="paymentReference" sort={sort} onSort={toggleSort}>
+                  <Th sortKey="numPayment" sort={sort} onSort={toggleSort}>
                     Number
                   </Th>
                   <Th sortKey="bankEntryId" sort={sort} onSort={toggleSort}>
                     Bank Entry
                   </Th>
-                  <Th sortKey="accountName" sort={sort} onSort={toggleSort}>
+                  <Th sortKey="accountRef" sort={sort} onSort={toggleSort}>
                     Account
                   </Th>
                   <Th sortKey="amount" sort={sort} onSort={toggleSort} align="right">
@@ -207,7 +214,8 @@ export function PaymentsListPage() {
                         <td className="px-4 py-3 text-text-muted whitespace-nowrap">{fmtDate(r.paymentDate)}</td>
                         <td className="px-4 py-3">
                           {r.socid ? (
-                            <Link to={ROUTES.customerDetail.replace(':id', String(r.socid))} className="text-brand hover:underline">
+                            <Link to={ROUTES.customerDetail.replace(':id', String(r.socid))} className="inline-flex items-center gap-1.5 text-brand hover:underline">
+                              <Avatar name={r.customerName || '-'} size={22} className="text-xs" />
                               {r.customerName || '-'}
                             </Link>
                           ) : (
@@ -215,7 +223,7 @@ export function PaymentsListPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-text-muted">{r.paymentTypeLabel || '-'}</td>
-                        <td className="px-4 py-3 text-text-muted">{r.paymentReference || '-'}</td>
+                        <td className="px-4 py-3 text-text-muted">{/* num_payment; the live list adds "(…)" after it, which the JSON does not carry */}{r.numPayment || '-'}</td>
                         <td className="px-4 py-3">
                           {r.bankEntryId ? (
                             <Link to={ROUTES.bankingEntryDetail.replace(':id', String(r.bankEntryId))} className="text-brand hover:underline">
@@ -228,10 +236,10 @@ export function PaymentsListPage() {
                         <td className="px-4 py-3">
                           {r.accountId ? (
                             <Link to={ROUTES.bankingAccountDetail.replace(':id', String(r.accountId))} className="text-brand hover:underline">
-                              {r.accountName}
+                              {r.accountRef || r.accountName}
                             </Link>
                           ) : (
-                            <span className="text-text-faint">{r.accountName || '-'}</span>
+                            <span className="text-text-faint">{r.accountRef || r.accountName || '-'}</span>
                           )}
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums text-text!">{formatMoney(r.amount)}</td>

@@ -58,9 +58,7 @@ function sortValue(row: UnuploadedProductRow, key: SortKey): string | number {
   }
 }
 
-// POST product/allproducts_ajax.php?zrastatus=unupload data (see
-// zraLists.queries.ts) — llx_product WHERE p.zracode != '000' OR p.zracode
-// IS NULL, matching the "Un-uploaded Products/services" page. "Upload Products" sends the ticked rows to ZRA through product/fapi/zra.php?action=register_many
+// product/fapi/list.php?zrastatus=unupload rows (see zraLists.queries.ts), the same products the classic "Un-uploaded Products/services" page lists. "Upload Products" sends the ticked rows to ZRA through product/fapi/zra.php?action=register_many
 // (a preview first, then the confirmed upload; see UploadProductsDialog).
 export function UnuploadProductsList() {
   const [page, setPage] = useState(1)

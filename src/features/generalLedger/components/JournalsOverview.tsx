@@ -146,7 +146,7 @@ function FilterCell({ spec, values, list, onChange }: { spec: FilterSpec | undef
       <div className="space-y-1">
         <input value={v(spec.name)} onChange={(e) => onChange(spec.name, e.target.value)} className={inputCls} aria-label={`Filter ${spec.name}`} />
         {spec.extra === 'notReconciled' && (
-          <label className="flex items-center gap-1 whitespace-nowrap text-[11px] text-text-muted">
+          <label className="flex items-center gap-1 whitespace-nowrap text-sm text-text-muted">
             <input type="checkbox" checked={v('search_not_reconciled') === 'notreconciled'} onChange={(e) => onChange('search_not_reconciled', e.target.checked ? 'notreconciled' : '')} /> Not reconciled
           </label>
         )}
@@ -176,7 +176,7 @@ function FilterCell({ spec, values, list, onChange }: { spec: FilterSpec | undef
     <div className="space-y-1 min-w-44">
       {spec.names.map((name, i) => (
         <div key={name} className="flex items-center gap-1">
-          <span className="w-7 shrink-0 text-[10px] font-normal text-text-faint">{i === 0 ? 'From' : 'to'}</span>
+          <span className="w-7 shrink-0 text-xs font-normal text-text-faint">{i === 0 ? 'From' : 'to'}</span>
           <SearchableSelect value={v(name)} onChange={(x) => onChange(name, x)} options={options} placeholder="—" className="min-w-0 flex-1" />
         </div>
       ))}
@@ -302,7 +302,7 @@ export function JournalsOverview() {
               .filter((c) => FILTER_SPECS[c.key])
               .map((c) => (
                 <div key={c.key} className="min-w-24 flex-1 basis-24 max-w-56">
-                  <p className="mb-1 truncate text-[11px] font-medium text-text-muted">{c.label}</p>
+                  <p className="mb-1 truncate text-sm font-medium text-text-muted">{c.label}</p>
                   <FilterCell spec={FILTER_SPECS[c.key]} values={values} list={list} onChange={set} />
                 </div>
               ))}
@@ -318,7 +318,8 @@ export function JournalsOverview() {
         )}
       </div>
 
-      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
+      {/* keyed: once the list is in, this area is drawn anew under the taller header instead of the loading card sliding down */}
+      <div key={list ? 'list' : 'loading'} className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
         {notice && <div className="rounded-lg border border-success/40 bg-success-bg/50 px-4 py-3 text-sm text-success-fg">{notice}</div>}
         {problem && (
           <div role="alert" className="whitespace-pre-line rounded-lg border border-danger/40 bg-danger-bg/50 px-4 py-3 text-sm text-danger">

@@ -4,7 +4,7 @@ import { LayoutGrid, Plus, X, Loader2, Search, ChevronDown, ChevronRight } from 
 import type { NavItem, NavLeafItem } from '../../../features/navTypes'
 import { useAppMenu } from '../../nav/appMenu.queries'
 import { buildNavSections } from '../../nav/buildNavSections'
-import { PATH_SOURCE_SECTIONS, EMPTY_SECTION_HOME_PATH, MENU_UNAVAILABLE_SECTIONS } from '../../nav/pathSourceSections'
+import { PATH_SOURCE_SECTIONS, EMPTY_SECTION_HOME_PATH, MENU_UNAVAILABLE_SECTIONS, emptySectionHolds } from '../../nav/pathSourceSections'
 import { prefetchRoute } from '../../../app/routePrefetch'
 import { useTheme } from '../../../context/ThemeContext'
 import { getNavItemIcon, getNavItemIconTileClass } from '../../nav/getNavItemIcon'
@@ -100,7 +100,7 @@ function SidebarLeaf({ item, depth, navigate, location, blueMetal }: { item: Nav
           ? `group w-full min-h-8 flex items-center gap-2.5 text-left ${blueMetal && isImportantAsycudaImport ? 'py-2.5 pr-3.5' : 'py-2 pr-3'} rounded-md text-sm leading-5 transition-colors ${
               isCurrent ? 'bg-brand/12 text-brand font-semibold shadow-sm ring-1 ring-brand/20' : isLink ? 'text-text-muted hover:text-brand hover:bg-brand/8 cursor-pointer' : 'text-text-faint cursor-default'
             }`
-          : `w-full flex items-start gap-2 text-left py-2 pr-3 rounded-md text-[13px] leading-4 transition-colors ${
+          : `w-full flex items-start gap-2 text-left py-2 pr-3 rounded-md text-base leading-4 transition-colors ${
               isCurrent ? 'text-brand font-semibold' : isLink ? 'text-text-muted hover:text-brand hover:bg-brand/5 cursor-pointer' : 'text-text-faint cursor-default'
             }`
       }
@@ -219,8 +219,8 @@ function SidebarNavItem({
           style={{ paddingLeft: `${depth * 1 + 0.5}rem` }}
           className={
             blueMetal
-              ? `flex-1 min-w-0 flex items-center gap-2 text-left py-2 rounded-md transition-colors ${depth === 0 ? 'text-[11px] font-bold uppercase tracking-wide' : 'text-sm font-semibold'} ${isActive ? 'bg-brand/12 text-brand shadow-sm ring-1 ring-brand/20' : 'text-text-muted hover:bg-brand/8 hover:text-brand'}`
-              : `flex-1 min-w-0 text-left py-2 rounded-md text-[13px] font-semibold transition-colors ${isCurrent ? 'text-brand' : 'text-text-muted hover:text-text'}`
+              ? `flex-1 min-w-0 flex items-center gap-2 text-left py-2 rounded-md transition-colors ${depth === 0 ? 'text-sm font-bold uppercase tracking-wide' : 'text-sm font-semibold'} ${isActive ? 'bg-brand/12 text-brand shadow-sm ring-1 ring-brand/20' : 'text-text-muted hover:bg-brand/8 hover:text-brand'}`
+              : `flex-1 min-w-0 text-left py-2 rounded-md text-base font-semibold transition-colors ${isCurrent ? 'text-brand' : 'text-text-muted hover:text-text'}`
           }
         >
           {blueMetal && (
@@ -310,7 +310,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
   const visibleItems = useMemo(() => filterNavItems(active.items, blueMetal ? menuSearch : ''), [active.items, blueMetal, menuSearch])
   // The one menu that is current when several list the same page; the other menus' panels show no highlight for it (see pickCurrentSection).
   const currentSectionKey = useMemo(
-    () => pickCurrentSection(SECTIONS.filter((section) => reportsMenuHolds(section.key, location.pathname) || section.items.some((item) => itemContainsPath(item, location))))?.key,
+    () => pickCurrentSection(SECTIONS.filter((section) => reportsMenuHolds(section.key, location.pathname) || emptySectionHolds(section, location.pathname) || section.items.some((item) => itemContainsPath(item, location))))?.key,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [SECTIONS, location.pathname, location.search],
   )
@@ -330,7 +330,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
     // Several menus can list the same page (a report entry and the ledger page it opens, a heading and its own first child…). The menu the user is in
     // keeps the page, and when the page was reached from another menu that menu is the one shown; only a page reached by its address falls to the
     // first menu that holds it. Without this the panel jumped to another menu and two menus looked current.
-    const holding = SECTIONS.filter((section) => reportsMenuHolds(section.key, location.pathname) || section.items.some((item) => itemContainsPath(item, location)))
+    const holding = SECTIONS.filter((section) => reportsMenuHolds(section.key, location.pathname) || emptySectionHolds(section, location.pathname) || section.items.some((item) => itemContainsPath(item, location)))
     if (holding.length > 0) {
       setActiveKey((prev) => (holding.some((s) => s.key === prev) ? prev : (pickCurrentSection(holding) ?? holding[0]).key))
       return
@@ -345,6 +345,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
       // An asset's own card (/fixed-assets/view/:id) is opened from the asset lists and belongs to Fixed Asset.
       (location.pathname.startsWith('/fixed-assets/') ? SECTIONS.find((section) => section.key === 'fixed-asset') : undefined) ??
       (location.pathname.startsWith('/installments/') ? SECTIONS.find((section) => section.key === 'installment') : undefined) ??
+      (location.pathname.startsWith('/lead-management/') ? SECTIONS.find((section) => section.key === 'leads') : undefined) ??
       // Payroll V2's own tab screens (Templates, Shifts, Settings…) have no menu entry; they belong with its Dashboard.
       (location.pathname.startsWith(`${ROUTES.payrollV2Dashboard}/`)
         ? SECTIONS.find((section) => section.items.some((item) => itemContainsPath(item, { ...location, pathname: ROUTES.payrollV2Dashboard, search: '' })))
@@ -426,7 +427,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
                   if (!open && onOpen) onOpen()
                   if (section.items.length === 0 && EMPTY_SECTION_HOME_PATH[section.key]) navigate(EMPTY_SECTION_HOME_PATH[section.key])
                 }}
-                className={`cursor-pointer group/rail flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-[10px] leading-3 transition-colors ${
+                className={`cursor-pointer group/rail flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-xs leading-3 transition-colors ${
                   isActive ? 'text-brand' : 'text-text-faint hover:text-brand'
                 }`}
               >
@@ -451,7 +452,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
       </aside>
 
       <div
-        className={`h-full flex flex-col bg-surface border border-border overflow-y-auto scroll-smooth [scrollbar-width:none] transition-[width] duration-300 ease-in-out translate-x-0 z-[1] rounded-tl-2xl ${
+        className={`h-full flex flex-col bg-surface overflow-y-auto scroll-smooth [scrollbar-width:none] transition-[width] duration-300 ease-in-out translate-x-0 z-[1] ${
           expanded ? 'relative w-[230px] flex-1' : `absolute ${RAIL_WIDTH_OFFSET_CLASS} top-0 w-0 !border-transparent invisible`
         }`}
         onMouseEnter={() => !open && setHovering(true)}
@@ -460,7 +461,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
         <div className="soft-scrollbar w-64 h-full overflow-y-auto overflow-x-hidden px-4 pb-5">
           <div className={`sticky top-0 z-10 bg-surface ${blueMetal ? 'px-2 pt-4' : 'pt-4'}`}>
             <h2 className="mb-3 px-1 text-sm font-bold tracking-[0.18em] text-text-muted">MENU</h2>
-            <div className="flex items-center gap-3 border-b border-border pb-3">
+            <div className="flex items-center gap-3">
               {blueMetal ? (
                 <>
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-brand/30 bg-brand/10 text-brand shadow-sm">
@@ -468,7 +469,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
                   </span>
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate text-base font-bold text-text">{active.label}</h2>
-                    <p className="truncate text-[11px] text-text-faint">{sectionSubtitle(active.key)}</p>
+                    <p className="truncate text-sm text-text-faint">{sectionSubtitle(active.key)}</p>
                   </div>
                 </>
               ) : (
@@ -492,7 +493,8 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
             </label>
           )}
           <div className="space-y-0.5">
-            {active.items.length === 0 && <p className="px-2 py-2 text-xs italic text-text-muted">Nothing here yet.</p>}
+            {/* A section whose live menu has no rows but is a page of its own (Members) shows an empty panel, as the classic menu does. */}
+            {active.items.length === 0 && !EMPTY_SECTION_HOME_PATH[active.key] && <p className="px-2 py-2 text-xs italic text-text-muted">Nothing here yet.</p>}
             {active.items.length > 0 && visibleItems.length === 0 && <p className="px-2 py-2 text-xs text-text-faint">No matching menu items.</p>}
             <NavSectionKey.Provider value={active.key}>
             <CurrentNavItem.Provider value={currentItem}>

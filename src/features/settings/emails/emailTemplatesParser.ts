@@ -63,14 +63,6 @@ function selectOptions(scope: ParentNode, name: string): EmailTemplateOption[] |
     .filter((o) => o.value !== '')
 }
 
-function controlValue(el: Element | null | undefined): string {
-  if (!el) return ''
-  // A select with no `selected` option submits its first one, as a browser would.
-  if (el instanceof HTMLSelectElement) return (el.selectedOptions[0]?.getAttribute('value') ?? '').trim()
-  if (el instanceof HTMLTextAreaElement) return el.textContent ?? ''
-  return el.getAttribute('value') ?? ''
-}
-
 export function parseEmailTemplatesPage(doc: Document): EmailTemplatesPage {
   const addForm = doc.querySelector('input[name="actionadd"]')?.closest('form')
   const token = addForm?.querySelector<HTMLInputElement>('input[name="token"]')?.getAttribute('value') ?? ''
@@ -103,24 +95,5 @@ export function parseEmailTemplatesPage(doc: Document): EmailTemplatesPage {
     privateOptions: selectOptions(addForm, 'private') ?? [],
     languageOptions: selectOptions(addForm, 'langcode'),
     attachDefault: addForm.querySelector('input[name="joinfiles"]')?.getAttribute('value') ?? '1',
-  }
-}
-
-export function parseEmailTemplateEdit(doc: Document, rowId: string): EmailTemplateEdit {
-  const row = doc.querySelector(`tr#rowid-${rowId}`)
-  if (!row || !doc.querySelector(`[name="topic-${rowId}"]`)) throw new Error('This email template could not be read for editing.')
-  const inRow = (name: string) => controlValue(row.querySelector(`[name="${name}"]`))
-  const byName = (name: string) => controlValue(doc.querySelector(`[name="${name}"]`))
-  return {
-    rowId,
-    label: inRow('label'),
-    language: inRow('langcode'),
-    type: inRow('type_template'),
-    owner: inRow('fk_user'),
-    isPrivate: inRow('private'),
-    position: inRow('position'),
-    subject: byName(`topic-${rowId}`),
-    attachFiles: byName(`joinfiles-${rowId}`),
-    content: byName(`content-${rowId}`),
   }
 }

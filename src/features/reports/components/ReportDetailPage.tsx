@@ -20,7 +20,8 @@ import {
   ProposalListView,
   SalesOrderListClassicView,
 } from './ReceivablesReportViews'
-import { PayablesListView, PurchaseOrderListView, VendorBalanceView, VendorReportClassicView } from './PayablesReportViews'
+import { ProfitPerProductView } from './ProfitPerProductView'
+import { PayablesListView,PurchaseOrderListView, VendorBalanceView, VendorReportClassicView } from './PayablesReportViews'
 import { ClassicReportView } from './ClassicReportRoute'
 import { ReportScreenView } from './ReportScreenView'
 import { ReportNotAvailable } from './ReportNotAvailable'
@@ -28,7 +29,10 @@ import { REPORT_SCREENS } from '../reportScreens'
 import { ActivityLogView } from './ActivityLogView'
 import { BankEntriesReportView, BankSummaryReportView } from './BankReportViews'
 import { LoansReportView } from './LoansReportView'
+import { CreditNoteListView, RefundHistoryView } from './RefundReportViews'
+import { TrialBalanceView } from './TrialBalanceView'
 import { TillSalesReportView, TillSessionsReportView } from './TillClassicViews'
+import { TerminalStockReportView } from './TerminalStockReportView'
 import { AccountBalancePage } from '../../generalLedger/components/AccountBalancePage'
 import { ReportingAreaPage } from '../../generalLedger/components/ReportingAreaPage'
 import { hasInlinePage, InlineModulePage } from './InlineModulePages'
@@ -86,6 +90,10 @@ export function ReportDetailPage() {
     )
   }
   if (found.report.real === 'sales-orders') return <SalesOrderListClassicView />
+  // the refunds of the credit notes: the payments with a negative amount (compta/paiement/fapi/list.php) and credit_notes.php
+  if (found.report.real === 'credit-note-list') return <CreditNoteListView />
+  if (found.report.real === 'refund-history') return <RefundHistoryView />
+  if (found.report.real === 'trial-balance') return <TrialBalanceView />
   // activity_log.php (#391), party_report.php (#390), vendor_aging.php (#388)
   if (found.report.real === 'activity-log') return <ActivityLogView title={found.report.label} />
   if (found.report.real === 'vendor-aging-invoices') return <AgingByInvoiceView title={found.report.label} party="Vendor" />
@@ -94,6 +102,8 @@ export function ReportDetailPage() {
   if (found.report.real === 'purchase-orders') return <PurchaseOrderListView />
   if (found.report.real === 'vendor-report-classic') return <VendorReportClassicView />
   if (found.report.real === 'vendor-balance') return <VendorBalanceView />
+  if (found.report.real === 'profit-per-product') return <ProfitPerProductView />
+  if (found.report.real === 'profit-per-service') return <ProfitPerProductView kind="service" />
   if (found.report.real === 'vendor-credit-notes') return <PayablesListView kind="creditNotes" title={found.report.label} />
   if (found.report.real === 'vendor-credit-note-aging') return <PayablesListView kind="creditNoteAging" title={found.report.label} />
   if (found.report.real === 'vendor-refund-history') return <PayablesListView kind="refundHistory" title={found.report.label} />
@@ -103,6 +113,7 @@ export function ReportDetailPage() {
   if (found.report.real === 'loans-report') return <LoansReportView />
   if (found.report.real === 'till-sales') return <TillSalesReportView />
   if (found.report.real === 'till-sessions') return <TillSessionsReportView />
+  if (found.report.real === 'classic:terminal-stock') return <TerminalStockReportView />
   // the pages read from the classic page (classicReports.data.ts)
   if (found.report.real?.startsWith('classic:')) return <ClassicReportView reportKey={found.report.real.slice('classic:'.length)} />
   // the same data as a page this app already has

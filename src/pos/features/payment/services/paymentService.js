@@ -1,19 +1,27 @@
-import { post } from "../../../services/axios";
-import { getApiBaseUrl, isSameOriginBackend, buildRequestUrl, dynamicProxyHeaders } from "../../../services/apiConfig";
+import { fapiGet, fapiPost } from "../../../../api/fapiEnvelope";
+import { loadBankAccountOptions, loadPaymentTypeOptions } from "../../../../api/paymentLists";
 
 
-export const submitPayment = (payload) => post("/api/pos/payment/index.php", payload);
+// takepos/fapi/payment.php (API #538, 5 Dec 2026) replaces /api/pos/payment/: the same input names and the same answer keys (invoice_id, invoice_ref,
+// remain_to_pay, pos_change, is_paid, ...) inside the fapi envelope. The callers read { success, invoice_id, invoice_ref }, so the data block is handed on
+// flat with success: true; a refusal (422 / 409 / 503 with ZRA unreachable) throws an Error carrying the server's own message. The wait is 2 minutes, not
+// the 15 s default: a new sale is validated and sent to ZRA inside this call.
+export const submitPayment = async (payload) => ({ success: true, ...(await fapiPost("/takepos/fapi/payment.php", payload, undefined, 120000)) });
 
 
+// Both lists come from the POS's own key-authenticated takepos/fapi/bank_accounts.php and payment_types.php (API #528 / #529, 4 Dec 2026),
+// which replace the session APIs /api/bank_accounts.php and /api/payment_types.php (same rows and order as the classic, compared live on
+// newecuenta). They are given in the shape this screen already reads (payment type id = the c_paiement row id, code = the payment code; bank
+// account text = its label). compta/bank/various_payment/fapi/meta.php stays the fallback.
 export const fetchBankAccounts = async () => {
-    if (!isSameOriginBackend()) return [];
     try {
-        const response = await fetch(buildRequestUrl("/api/bank_accounts.php"), {
-            credentials: "same-origin",
-            headers: { ...dynamicProxyHeaders() },
-        });
-        const data = await response.json();
-        return data.success ? data.results : [];
+        const d = await fapiGet("/takepos/fapi/bank_accounts.php");
+        return (d.items ?? []).map((b) => ({ id: b.id, text: b.label || b.ref, label: b.label || b.ref }));
+    } catch {
+        // fall back to meta.php below
+    }
+    try {
+        return await loadBankAccountOptions();
     } catch {
         return [];
     }
@@ -21,35 +29,19 @@ export const fetchBankAccounts = async () => {
 
 
 export const fetchPaymentTypes = async () => {
-    if (!isSameOriginBackend()) return [];
     try {
-        const response = await fetch(buildRequestUrl("/api/payment_types.php"), {
-            credentials: "same-origin",
-            headers: { ...dynamicProxyHeaders() },
-        });
-        const data = await response.json();
-        return data.success ? data.results : [];
+        const d = await fapiGet("/takepos/fapi/payment_types.php");
+        return (d.items ?? []).map((p) => ({ id: String(p.rowid ?? p.id), text: p.text, code: p.code ?? p.id }));
+    } catch {
+        // fall back to meta.php below
+    }
+    try {
+        return await loadPaymentTypeOptions();
     } catch {
         return [];
     }
 };
 
-
-const knownUnavailable = new Map();
-const DRAFT_ENDPOINT_MISSING_MESSAGE = "This feature isn't available on the currently configured server.";
-
-export const saveDraftInvoice = async (payload) => {
-    const backend = getApiBaseUrl();
-    if (knownUnavailable.get(backend)) {
-        throw new Error(DRAFT_ENDPOINT_MISSING_MESSAGE);
-    }
-    try {
-        return await post("/api/pos/draft/index.php", payload);
-    } catch (err) {
-        if (err.message === DRAFT_ENDPOINT_MISSING_MESSAGE) knownUnavailable.set(backend, true);
-        throw err;
-    }
-};
 
 export const TAX_RATE = 0.16;
 

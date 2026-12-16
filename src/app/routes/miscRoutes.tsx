@@ -17,6 +17,7 @@ const MemberTypesModule = lazy(() => import('../../modules/members/MemberPagesMo
 const MemberSubscriptionsModule = lazy(() => import('../../modules/members/MemberPagesModules').then((m) => ({ default: m.MemberSubscriptionsModule })))
 const MemberStatisticsModule = lazy(() => import('../../modules/members/MemberPagesModules').then((m) => ({ default: m.MemberStatisticsModule })))
 const MemberCardsModule = lazy(() => import('../../modules/members/MemberCardsModule').then((m) => ({ default: m.MemberCardsModule })))
+const MemberTagsModule = lazy(() => import('../../modules/members/MemberTagsModule').then((m) => ({ default: m.MemberTagsModule })))
 const ReportDetailModule = lazy(() => import('../../modules/reports/ReportDetailModule').then((m) => ({ default: m.ReportDetailModule })))
 const ReportsModule = lazy(() => import('../../modules/reports/ReportsModule').then((m) => ({ default: m.ReportsModule })))
 const StockMovementsModule = lazy(() => import('../../modules/stockMovements/StockMovementsModule').then((m) => ({ default: m.StockMovementsModule })))
@@ -181,6 +182,14 @@ export function miscRoutes() {
         element={
           <RouteBoundary>
             <MemberCardsModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.memberTags}
+        element={
+          <RouteBoundary>
+            <MemberTagsModule />
           </RouteBoundary>
         }
       />

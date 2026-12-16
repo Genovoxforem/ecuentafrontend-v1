@@ -6,6 +6,7 @@ import type { ContactRow, ContactFormOptions } from '../salesOrders/orderExtraTa
 import { fetchInvoiceAgenda, type InvoiceAgendaEvent } from '../../api/invoices'
 import { fapi } from '../../api/axios'
 import { requireJson } from '../salesOrders/orderApi'
+import { syncInvoiceZra } from './salesInvoice.queries'
 
 // The invoice page's tabs. The page itself and most tabs read the JSON module
 // compta/sales/api/*.php (see salesInvoice.queries.ts / salesInvoiceTabs.queries.ts);
@@ -155,24 +156,11 @@ export function useChangeInvoiceContact(id: string | undefined) {
   })
 }
 
-// Ajax contract from card.php's own inline fnupdatezrainvoice(ref) script
-// (POST /quicklinks_ajax.php, type=getzraresponseinvoice&cisInvcNo=<ref>;
-// the classic success handler does
-// `window.location.href = '/compta/sales/card.php?facid=' + ref`, so `ref`
-// is this invoice's own facid, not a ZRA-side reference). The function is
-// defined on every invoice's card.php but isn't wired to any visible
-// button on the classic page — refetching the invoice detail query below
-// is this app's equivalent of the classic handler's page reload.
+// The invoice card's ZRA sync: core/fapi/quicklinks.php (syncInvoiceZra, salesInvoice.queries.ts); the invoice detail is read again afterwards.
 export function useSyncZraInvoice(id: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async () => {
-      const body = new URLSearchParams()
-      body.set('type', 'getzraresponseinvoice')
-      body.set('cisInvcNo', id ?? '')
-      const res = await fetch('/quicklinks_ajax.php', { method: 'POST', credentials: 'same-origin', body })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-    },
+    mutationFn: () => syncInvoiceZra(id ?? ''),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices', 'detail', id], exact: true })
     },

@@ -26,6 +26,10 @@ export interface SearchableSelectOption {
 // `overflow-x-auto` (OrderCreateForm's Item Table product picker): the panel really did open
 // and really did contain all the options, just invisibly, clipped away by the table's own
 // scroll container. Portaling to body sidesteps every ancestor's overflow/z-index entirely.
+function valuesMatch(left: string | number | undefined, right: string | number | undefined) {
+  return String(left ?? '') === String(right ?? '')
+}
+
 export function SearchableSelect({
   value,
   onChange,
@@ -34,6 +38,7 @@ export function SearchableSelect({
   onAddNew,
   addNewLabel = 'Add New',
   className = '',
+  panelMinWidth = 0,
 }: {
   value: string
   onChange: (value: string) => void
@@ -42,6 +47,8 @@ export function SearchableSelect({
   onAddNew?: () => void
   addNewLabel?: string
   className?: string
+  // For a picker in a narrow table cell: the list opens at least this wide.
+  panelMinWidth?: number
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -55,7 +62,7 @@ export function SearchableSelect({
   const filtered = query
     ? options.filter((o) => `${o.label} ${o.keywords ?? ''}`.toLowerCase().includes(query.toLowerCase()))
     : options
-  const selected = options.find((o) => o.value === value)
+  const selected = options.find((o) => valuesMatch(o.value, value))
 
   // Outside-click detection has to check both the trigger's own root AND the portaled panel —
   // the panel is no longer a DOM descendant of rootRef once it's rendered into document.body,
@@ -89,7 +96,7 @@ export function SearchableSelect({
     if (!open) return
     function updatePosition() {
       const rect = buttonRef.current?.getBoundingClientRect()
-      if (rect) setPanelPos({ top: rect.bottom + 4, left: rect.left, width: rect.width })
+      if (rect) setPanelPos({ top: rect.bottom + 4, left: rect.left, width: Math.max(rect.width, panelMinWidth) })
     }
     updatePosition()
     window.addEventListener('scroll', updatePosition, true)
@@ -162,11 +169,11 @@ export function SearchableSelect({
                   onMouseEnter={() => setHighlight(i)}
                   onClick={() => selectOption(opt)}
                   className={`flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm ${
-                    opt.value === value ? 'bg-brand text-white' : i === highlight ? 'bg-surface-hover text-text' : 'text-text'
+                    valuesMatch(opt.value, value) ? 'bg-brand text-white' : i === highlight ? 'bg-surface-hover text-text' : 'text-text'
                   }`}
                 >
                   <span>{opt.label}</span>
-                  {opt.description && <span className={`text-xs ${opt.value === value ? 'text-white/80' : 'text-text-faint'}`}>{opt.description}</span>}
+                  {opt.description && <span className={`text-xs ${valuesMatch(opt.value, value) ? 'text-white/80' : 'text-text-faint'}`}>{opt.description}</span>}
                 </button>
               ))}
             </div>

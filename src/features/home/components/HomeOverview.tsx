@@ -37,7 +37,8 @@ import { resolveBackendAsset } from '../../../api/backends'
 import { GlassCard, CardHeader, type StatTone } from './DashboardCards'
 import { WorldMapDecoration } from './WorldMapDecoration'
 import type { HomeDashboard } from '../home.queries'
-import type { DashInvoiceRow, DashKpi, DashPeriod, DashSide, DashTrend } from '../mainDashboardParser'
+import { LAST_ROWS, type DashInvoiceRow, type DashKpi, type DashPeriod, type DashSide, type DashTrend } from '../homeDashboard.data'
+import { fontPx } from '../../../shared/fontScale'
 
 // The home dashboard — the classic home page's widgets (mainDashboard/index.php),
 // in the same order: today's KPI cards, then the Sales/Purchase tab driving the
@@ -73,7 +74,7 @@ const SIDE_TEXT = {
   sales: {
     tab: 'Sales',
     analytics: 'Sales Analytics',
-    last7: 'Last 7 Sales',
+    last7: `Last ${LAST_ROWS} Sales`,
     party: 'Customer',
     countries: 'Sales by Country',
     donutCenter: 'Total Sales',
@@ -84,7 +85,7 @@ const SIDE_TEXT = {
   purchase: {
     tab: 'Purchase',
     analytics: 'Purchase Analytics',
-    last7: 'Last 7 Purchases',
+    last7: `Last ${LAST_ROWS} Purchases`,
     party: 'Supplier',
     countries: 'Purchase by Country',
     donutCenter: 'Total Purchases',
@@ -187,9 +188,9 @@ function KpiTile({ kpi, label, icon: Icon, accent }: { kpi: DashKpi | undefined;
           <Icon size={22} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-text-muted font-medium leading-tight truncate" style={{ fontSize: 11 }}>{kpi?.label || label}</p>
-          <p className="font-bold text-hero-heading truncate leading-tight mt-1" style={{ fontSize: 18 }}>{display}</p>
-          <div className="mt-1 flex items-center gap-1.5 min-w-0" style={{ fontSize: 10.5 }}>
+          <p className="text-text-muted font-medium leading-tight truncate" style={{ fontSize: fontPx('sm') }}>{kpi?.label || label}</p>
+          <p className="font-bold text-hero-heading truncate leading-tight mt-1" style={{ fontSize: fontPx('2xl') }}>{display}</p>
+          <div className="mt-1 flex items-center gap-1.5 min-w-0" style={{ fontSize: fontPx('sm') }}>
             {kpi?.trend && <TrendBadge trend={kpi.trend} />}
             <span className="text-text-faint truncate">{kpi ? kpi.meta : 'Not available'}</span>
           </div>
@@ -279,7 +280,7 @@ function DonutCard({ side, tab, onTab }: { side: DashSide; tab: 'sales' | 'purch
           <div className="w-[8.5rem] h-[8.5rem] relative shrink-0 mx-auto sm:mx-0">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={hasData ? slices : [{ label: 'none', value: 1 }]} dataKey="value" nameKey="label" innerRadius="72%" outerRadius="96%" paddingAngle={hasData ? 2 : 0} stroke="none" isAnimationActive>
+                <Pie data={hasData ? slices : [{ label: 'none', value: 1 }]} dataKey="value" nameKey="label" innerRadius="72%" outerRadius="96%" paddingAngle={hasData ? 2 : 0} stroke="none" isAnimationActive={false}>
                   {(hasData ? slices : [{ label: 'none', value: 1 }]).map((s) => (
                     <Cell key={s.label} fill={hasData ? (DONUT_COLORS[s.label.toLowerCase()] ?? 'var(--color-chart-2)') : 'var(--color-surface-hover)'} />
                   ))}
@@ -288,7 +289,7 @@ function DonutCard({ side, tab, onTab }: { side: DashSide; tab: 'sales' | 'purch
               </PieChart>
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <p className="text-[11px] text-text-muted">{SIDE_TEXT[tab].donutCenter}</p>
+              <p className="text-sm text-text-muted">{SIDE_TEXT[tab].donutCenter}</p>
               <p className="text-xl font-bold text-text tabular-nums">{formatNumber(total)}</p>
             </div>
           </div>
@@ -308,7 +309,7 @@ function DonutCard({ side, tab, onTab }: { side: DashSide; tab: 'sales' | 'purch
             {side.tiles.map((tile) => (
               <div key={tile.label} className="rounded-xl bg-surface-alt/60 px-2 py-2.5 text-center">
                 <p className="text-lg font-bold text-text tabular-nums leading-tight">{formatNumber(tile.value)}</p>
-                <p className="text-[11px] text-text-muted truncate">{tile.label}</p>
+                <p className="text-sm text-text-muted truncate">{tile.label}</p>
               </div>
             ))}
           </div>
@@ -334,6 +335,8 @@ function AnalyticsCard({ side, tab }: { side: DashSide; tab: 'sales' | 'purchase
     orders: series?.orders[i] ?? 0,
     customers: series?.customers[i] ?? 0,
   }))
+  const hasOrders = data.some((point) => point.orders !== 0)
+  const hasCustomers = data.some((point) => point.customers !== 0)
   const currency = side.summary.find((s) => s.currency)?.currency || 'ZMW'
   return (
     <GlassCard
@@ -356,7 +359,7 @@ function AnalyticsCard({ side, tab }: { side: DashSide; tab: 'sales' | 'purchase
         </div>
       }
     >
-      <div className="flex flex-wrap gap-x-6 gap-y-3 mb-3">
+      <div className="flex flex-wrap gap-x-[1.5rem] gap-y-3 mb-3">
         {side.summary.map((item, i) => {
           const Icon = SUMMARY_ICONS[i] ?? Users
           return (
@@ -368,7 +371,7 @@ function AnalyticsCard({ side, tab }: { side: DashSide; tab: 'sales' | 'purchase
                 <p className="text-base font-bold text-text! leading-tight truncate">
                   {item.value === null ? '—' : item.currency ? money(item.value, item.currency) : formatNumber(item.value)}
                 </p>
-                <p className="text-[11px] text-text-muted leading-tight flex items-center gap-1.5">
+                <p className="text-sm text-text-muted leading-tight flex items-center gap-1.5">
                   {item.label}
                   {item.trend && <TrendBadge trend={item.trend} />}
                 </p>
@@ -387,11 +390,11 @@ function AnalyticsCard({ side, tab }: { side: DashSide; tab: 'sales' | 'purchase
             cursor={{ fill: 'var(--color-surface-hover)', opacity: 0.4 }}
             content={<ChartTooltip formatter={(v: number, name: string) => (name === names[0] ? money(v, currency) : formatNumber(v))} />}
           />
-          <Legend wrapperStyle={{ fontSize: 12.6, paddingTop: 8 }} iconType="circle" iconSize={8} />
+          <Legend wrapperStyle={{ fontSize: fontPx('base'), paddingTop: 8 }} iconType="circle" iconSize={8} itemSorter={null} />
           <Bar yAxisId="amount" dataKey="income" name={names[0]} fill="var(--color-chart-3)" radius={[3, 3, 0, 0]} maxBarSize={22} />
           <Bar yAxisId="count" dataKey="sales" name={names[1]} fill="var(--color-chart-1)" radius={[3, 3, 0, 0]} maxBarSize={22} />
-          <Area yAxisId="count" type="monotone" dataKey="orders" name={names[2]} stroke="var(--color-text-faint)" fill="var(--color-text-faint)" fillOpacity={0.2} strokeWidth={1} />
-          <Line yAxisId="count" type="monotone" dataKey="customers" name={names[3]} stroke="var(--color-chart-4)" strokeWidth={2} dot={false} />
+          {hasOrders && <Area yAxisId="count" type="monotone" dataKey="orders" name={names[2]} stroke="var(--color-text-faint)" fill="var(--color-text-faint)" fillOpacity={0.2} strokeWidth={1} />}
+          {hasCustomers && <Line yAxisId="count" type="monotone" dataKey="customers" name={names[3]} stroke="var(--color-chart-4)" strokeWidth={2} dot={false} />}
         </ComposedChart>
       </ResponsiveContainer>
     </GlassCard>
@@ -408,7 +411,7 @@ function Last7Card({ rows, tab, currency, title }: { rows: DashInvoiceRow[]; tab
         <div className="overflow-x-auto -mx-2">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-[11px] text-text-faint uppercase tracking-wide border-b border-border">
+              <tr className="text-left text-sm text-text-faint uppercase tracking-wide border-b border-border">
                 <th className="font-medium py-2 px-2">#</th>
                 <th className="font-medium py-2 px-2">Invoice No</th>
                 <th className="font-medium py-2 px-2">{text.party}</th>
@@ -419,7 +422,7 @@ function Last7Card({ rows, tab, currency, title }: { rows: DashInvoiceRow[]; tab
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, i) => {
+              {rows.slice(0, LAST_ROWS).map((row, i) => {
                 const to = resolveLegacyRoute(row.href)
                 return (
                   <tr key={`${row.id ?? row.ref}-${i}`} className="border-b border-border/50 hover:bg-surface-alt transition-colors">
@@ -566,7 +569,11 @@ function attentionIcon(href: string, title: string): LucideIcon {
 
 function AttentionCard({ items }: { items: HomeDashboard['attention'] }) {
   return (
-    <GlassCard className="xl:grow xl:basis-0" header={<CardHeader icon={AlertTriangle} title="Needs Your Attention" tone="warning" />}>
+    <GlassCard
+      className="xl:grow xl:basis-0"
+      header={<CardHeader icon={AlertTriangle} title="Needs Your Attention" tone="warning" />}
+      action={<ViewAll to={ROUTES.invoiceList} />}
+    >
       {items.length === 0 ? (
         <EmptyState icon={CheckCircle2} title="All clear" text="Nothing requires your attention right now." />
       ) : (
@@ -574,7 +581,7 @@ function AttentionCard({ items }: { items: HomeDashboard['attention'] }) {
           {items.map((item) => {
             const tone = ATTENTION_TONES[item.variant] ?? 'brand'
             const Icon = attentionIcon(item.href, item.title)
-            const to = resolveLegacyRoute(item.href)
+            const to = resolveLegacyRoute(item.href) ?? (item.href === ROUTES.zraPendingSales ? item.href : null)
             const body = (
               <>
                 <span className={`shrink-0 w-8 h-8 rounded-xl grid place-items-center ${TONE_CLS[tone]}`}>

@@ -52,6 +52,8 @@ interface FormProps {
   // and returns the message to show. This page reaches no classic page.
   load: () => Promise<LegacyFormData>
   save: (values: Record<string, string>) => Promise<string>
+  // Starting values that replace the form's own (a Clone opens the create form filled from the record it copies)
+  initial?: Record<string, string>
 }
 
 function JsonForm({ data, ...p }: FormProps & { data: LegacyFormData }) {
@@ -68,7 +70,7 @@ function JsonForm({ data, ...p }: FormProps & { data: LegacyFormData }) {
     ? p.fields.filter((f) => data.fields[f.name]).map((cfg) => ({ kind: 'field', cfg }))
     : data.layout.map((i) => (i.kind === 'separator' ? i : { kind: 'field', cfg: { name: i.name, label: i.label, required: i.required } }))
   const configs = items.flatMap((i) => (i.kind === 'field' ? [i.cfg] : []))
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(configs.map((f) => [f.name, data.fields[f.name].value])))
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(configs.map((f) => [f.name, p.initial?.[f.name] ?? data.fields[f.name].value])))
   const [saved, setSaved] = useState<string | null>(null)
   const set = (name: string, v: string) => setValues((s) => ({ ...s, [name]: v }))
 

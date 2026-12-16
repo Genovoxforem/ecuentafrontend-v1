@@ -3,6 +3,7 @@ import { looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE, fetchLegacyDocumen
 import { parseManualShiftAttendanceRows, type ManualShiftEmployeeRow } from './manualShiftAttendanceParser'
 import { parseMarkAttendanceRows, parseAssignShiftOptions, type MarkAttendanceRow, type AbsenceReasonOption, type ShiftOption } from './markAttendanceParser'
 import { stripTags } from '../../utils/text'
+import { fetchAssignShiftOptionsFapi, fetchMarkAttendanceRowsFapi } from './markAttendanceFapi'
 
 // JSON endpoints across payroll/ and payroll/*_ajax.php, read from each
 // classic page's own JS.
@@ -156,6 +157,9 @@ export function useMarkAttendanceRows(date: string, entityType: string, enabled:
   return useQuery({
     queryKey: ['payroll', 'attendance', 'mark', entityType, date],
     queryFn: async (): Promise<{ rows: MarkAttendanceRow[]; reasonOptions: AbsenceReasonOption[] }> => {
+      // payroll/fapi/mark_attendance.php first (markAttendanceFapi.ts); the classic fragment while its answer is not in the documented shape
+      const viaFapi = await fetchMarkAttendanceRowsFapi(date, entityType).catch(() => null)
+      if (viaFapi) return viaFapi
       const params = new URLSearchParams({ enterAttendance: '1', ListofEmployee: 'All', TypesOfEntity: entityType, att_date: date })
       const res = await fetch(`/payroll/mark_attendance_ajax.php?${params.toString()}`, { method: 'POST', credentials: 'same-origin' })
       if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
@@ -179,6 +183,8 @@ export function useAssignShiftOptions() {
   return useQuery({
     queryKey: ['payroll', 'attendance', 'assign-shift-options'],
     queryFn: async (): Promise<ShiftOption[]> => {
+      const viaFapi = await fetchAssignShiftOptionsFapi().catch(() => null)
+      if (viaFapi) return viaFapi
       const doc = await fetchLegacyDocument('/payroll/mark_attendance.php')
       return parseAssignShiftOptions(doc)
     },

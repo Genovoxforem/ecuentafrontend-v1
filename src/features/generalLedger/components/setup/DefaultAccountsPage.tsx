@@ -11,6 +11,9 @@ import type { DefaultAccountOption } from '../../defaultAccounts.types'
 // General Ledger > Setup > Default accounts (accountancy/admin/defaultaccounts.php): the
 // backend's own list of default accounts, with each field's stored account selected. Saving
 // posts every field's current value, as the backend's form does.
+// The API sends this one label as its untranslated key; the live classic page (accountancy/admin/defaultaccounts.php, 14 Dec 2026) shows the wording below (BUG-237).
+const LIVE_LABEL: Record<string, string> = { SALARIES_ACCOUNTING_ACCOUNT_PAYMENT: 'Accounting Account Used For User Third Parties' }
+
 export function DefaultAccountsPage() {
   const { data: page, isLoading, isError, error, refetch } = useDefaultAccounts()
   const update = useUpdateDefaultAccounts()
@@ -122,7 +125,7 @@ export function DefaultAccountsPage() {
                 return (
                   <div key={f.name} className="grid grid-cols-1 md:grid-cols-2 items-center gap-x-6 gap-y-1.5 px-4 py-2.5 border-b border-border last:border-0">
                     <span className={`text-sm ${f.required ? 'text-danger' : 'text-text'}`}>
-                      {f.label}
+                      {LIVE_LABEL[f.label] ?? f.label}
                       {f.required && ' *'}
                     </span>
                     <div className="w-full md:max-w-sm">

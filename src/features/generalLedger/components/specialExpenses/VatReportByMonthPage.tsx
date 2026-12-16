@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { BarChart3, FileSpreadsheet, Printer } from 'lucide-react'
+import { VatPeriodBar, type VatRange } from './VatPeriodBar'
 import { Card } from '../../../../shared/components/dashboard/DashboardKit'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../../products/components/LegacyReportStates'
 import { useVatReportByMonth } from '../../vatReportByMonth.queries'
@@ -42,12 +44,25 @@ const btn = 'flex items-center justify-center h-9 w-9 rounded-md bg-brand text-w
 // vatReportByMonth.types.ts). Read-only; Export downloads the three tables
 // as CSV and Print opens the browser print dialog.
 export function VatReportByMonthPage() {
-  const { data, isLoading, isError, error, refetch } = useVatReportByMonth()
-  if (isLoading) return <LegacyLoadingCard label="Loading tax report…" />
-  if (isError || !data) return <LegacyErrorCard title="Couldn't load the tax report" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
-
+  const [range, setRange] = useState<VatRange | null>(null)
+  const { data, isLoading, isError, error, refetch } = useVatReportByMonth(range)
   return (
     <div className="space-y-4">
+      <VatPeriodBar onChange={setRange} />
+      {isLoading ? (
+        <LegacyLoadingCard label="Loading tax report…" />
+      ) : isError || !data ? (
+        <LegacyErrorCard title="Couldn't load the tax report" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
+      ) : (
+        <VatMonthBody data={data} />
+      )}
+    </div>
+  )
+}
+
+function VatMonthBody({ data }: { data: VatReportByMonth }) {
+  return (
+    <>
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
@@ -156,6 +171,6 @@ export function VatReportByMonthPage() {
           </tbody>
         </table>
       </Card>)}
-    </div>
+    </>
   )
 }

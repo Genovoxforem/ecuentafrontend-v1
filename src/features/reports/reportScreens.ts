@@ -23,7 +23,6 @@ const party = ['Company', 'Zip Code', 'City', 'Country', 'Amount (excl. tax)', '
 
 export const REPORT_SCREENS: Record<string, ReportScreen> = {
   'list-of-expense-reports': { filters: [], columns: [] },
-  'unpaid-customer-list': { filters: [], columns: [] },
   'credit-note-aging-report': { filters: [range], columns: ['Ref.', 'Receipt No', 'Invoice date', 'Age (Days)', 'Third-party', 'Payment Type', 'Payment Terms', 'Amount (inc. tax)', 'Author', 'Currency', 'Status'] },
   'proposal-list': { filters: [range, sel('Sales representative'), sel('User'), sel('Product category'), sel('Customer category')], columns: ['Ref.', 'Third-party', 'Date', 'End date', 'Amount (inc. tax)', 'Author', 'Sales representatives of third party', 'Environment', 'Status'] },
   'combine-commission-report': { filters: [range], columns: ['Entity', 'Sales Amount', 'Expense Amount', 'Profit Amount'] },
@@ -45,7 +44,6 @@ export const REPORT_SCREENS: Record<string, ReportScreen> = {
   'by-product-and-service': { filters: [], columns: ['Product', 'Quantity', 'Percentage', 'Amount (excl. tax)', 'Amount (inc. tax)', 'Percentage'] },
   'turnover-invoiced-by-sale-tax-rate': { filters: [], columns: ['Product or Service', 'Country', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Total (excl. tax)'] },
   'purchase-turnover-invoiced': { filters: [], columns: ['Month', 'Amount (Excl. Tax)', 'Amount (Inc. Tax)', 'Delta'] },
-  'purchase-turnover-by-vendor': { filters: [], columns: party },
   'profit-and-loss': { filters: [range, { label: 'Financial Year', kind: 'year' }], button: 'View Report', columns: ['Code', 'Particulars', 'Amount', 'Net Amount'] },
   'cash-flow-statement': { filters: [range], columns: [] },
   'horizontal-balance-sheet': { filters: [{ label: 'Financial Year', kind: 'year' }], button: 'View', columns: [] },
@@ -54,13 +52,9 @@ export const REPORT_SCREENS: Record<string, ReportScreen> = {
   'income-statement': { filters: [range], columns: [] },
   'trading-account': { filters: [range], columns: [] },
   'income-expenditure-statement': { filters: [range], columns: ['Code', 'Income', 'Amount', 'Net Amount'] },
-  'recurring-invoice-details': { filters: [txt('Ref.'), txt('Third-party'), txt('Amount (excl. tax)'), txt('Amount (inc. tax)'), sel('Recurring'), txt('Frequency')], button: 'Search', columns: ['Ref.', 'Third-party', 'Amount (excl. tax)', 'VAT', 'Amount (inc. tax)', 'Recurring', 'Frequency', 'Number of generation done', 'Date latest gen.', 'Date next gen.', 'Status', 'Events'] },
   'stock-movement': { filters: [range], button: 'Refresh', columns: ['Ref.', 'Date', 'Product ref.', 'Product label', 'Lot/Serial', 'Warehouse', 'Inv./Mov. code', 'Label of movement', 'Type of movement', 'Origin', 'Qty', 'Environment'] },
   'warehouse-summary': { filters: [range, sel('Warehouse category')], columns: ['Ref.', 'Short name location', 'Value for sell'] },
   'stock-at-date': { filters: [range, sel('Product'), sel('Warehouse')], button: 'Refresh', columns: ['Product ref.', 'Label', 'Stocks at date', 'Input stock value', 'Value for sell', 'Current stock'] },
-  'stocks-by-lot-serial': { filters: [sel('Product'), sel('Warehouse'), txt('Batch'), txt('Sell by from'), txt('Sell by to'), txt('Eat by from'), txt('Eat by to')], columns: ['Product Name', 'Warehouse', 'Number of units', 'Weighted average price', 'Input stock value', 'Selling Unit Price', 'Value for sell'] },
-  'non-movement-stock': { filters: [range, sel('Type')], button: 'Refresh', columns: ['Ref.', 'Type', 'Label', 'Qty'] },
   'terminal-wise-stock': { filters: [range, sel('Warehouses'), sel('Terminals'), sel('Product scope')], button: 'Apply', columns: ['Product', 'Warehouse', 'Terminal', 'Opening Stock', 'Stock In', 'Stock Out', 'POS Sales', 'Closing / Balance'] },
   'direct-debit-order-report': { filters: [], columns: ['Withdrawals Receipts', 'Date', 'Amount', 'Status'] },
-  'tax-accounts': { filters: [], columns: ['Country', 'Code', 'Rate', 'Include tax 2', 'Rate 2', 'Include tax 3', 'Rate 3', 'NPR', 'Sale account. code', 'Purchase account. code', 'Note'] },
 }

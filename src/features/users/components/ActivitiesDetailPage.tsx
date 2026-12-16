@@ -21,8 +21,15 @@ import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/
 import { formatDate } from '../../../utils/format'
 import { Link } from 'react-router-dom'
 import { ROUTES } from '../../../routes'
-import { useTaskActivityKanbanForm, useRunTaskActivityKanbanReport, useRunCombinedActivitiesReport, type TaskActivityType, type CombinedActivityRow } from '../taskActivity.queries'
-import { TASK_ACTIVITY_CUSTOMER_TYPES, type TaskActivityStats } from '../taskActivityParser'
+import {
+  useTaskActivityFormOptions,
+  useTaskActivityInitialStats,
+  useRunTaskActivityKanbanReport,
+  useRunCombinedActivitiesReport,
+  type TaskActivityType,
+  type CombinedActivityRow,
+  type TaskActivityStats,
+} from '../taskActivity.queries'
 
 const inputCls = 'w-full h-10 px-3 rounded-lg border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 
@@ -67,11 +74,7 @@ const PAID_ROWS: { key: keyof TaskActivityStats; label: string }[] = [
   { key: 'totalOrganicLeads', label: 'Total Organic Leads' },
 ]
 
-// The horizontal summary row above the table — 7 of the same real stats the
-// Statistics sidebar lists (all from task_activity-kanban.php, see that
-// hook's own comment on why these are live-computed, not fabricated),
-// picked and colored to read at a glance; the sidebar underneath still
-// lists all 13 in full.
+// The horizontal summary row above the table: 7 of the 13 Statistics counters (task_activity.php action=kanban); the sidebar lists all 13.
 const TOP_STAT_CARDS: { key: keyof TaskActivityStats; label: string; icon: ComponentType<{ size?: number }>; color: IconColor }[] = [
   { key: 'totalProspects', label: 'Total Prospects', icon: Users, color: 'blue' },
   { key: 'totalCustomers', label: 'Total Customers', icon: UserCheck, color: 'green' },
@@ -98,28 +101,21 @@ function TopStatCard({ label, value, icon: Icon, color }: { label: string; value
 
 type SortKey = 'date'
 
-// Real: this app's own unified screen — task_activity.php's own `type`
-// radio only ever returns one activity type at a time (Tasks OR Meetings OR
-// Calls, never combined, and it has no Customer Type/Created By filters),
-// while task_activity-kanban.php has those two filters but shows per-
-// customer cards, not per-activity rows. Neither real page looks like this
-// on its own; this merges both real endpoints — task_activity.php searched
-// 3 times in parallel (see useRunCombinedActivitiesReport) for the Type
-// column, and task_activity-kanban.php once for the Statistics sidebar —
-// into the single screen the team asked for. Customer Type only narrows the
-// Statistics/summary numbers (it's not a parameter task_activity.php's own
-// list accepts); Created By narrows the Activities table client-side by
-// matching the scraped "Created By" name against the selected user, since
-// that endpoint has no fk_user param of its own either.
+// This app's unified screen over compta/resultat/fapi/task_activity.php: action=list&type=all for the Activities table (with a Type column),
+// action=kanban for the Statistics numbers. Customer Type only narrows the Statistics (the list takes no such parameter); Created By narrows
+// the Statistics on the backend and the table here by the row's creator id (the list takes no creator parameter).
 export function ActivitiesDetailPage() {
-  const { data: form, isLoading: formLoading, isError: formIsError, error: formError } = useTaskActivityKanbanForm()
+  const { data: form, isLoading: formLoading, isError: formIsError, error: formError } = useTaskActivityFormOptions()
+  const initialStats = useTaskActivityInitialStats()
   const runStats = useRunTaskActivityKanbanReport()
   const runActivities = useRunCombinedActivitiesReport()
   const [monthStart, monthEnd] = useDefaultMonthRange()
 
+  const customerTypes = form?.customerTypes ?? []
+  const defaultCustomerType = customerTypes[0]?.value ?? '2'
   const [from, setFrom] = useState(monthStart)
   const [to, setTo] = useState(monthEnd)
-  const [customerType, setCustomerType] = useState(TASK_ACTIVITY_CUSTOMER_TYPES[0].value)
+  const [customerType, setCustomerType] = useState('')
   const [thirdPartyId, setThirdPartyId] = useState('')
   const [createdByUserId, setCreatedByUserId] = useState('')
   const [submitError, setSubmitError] = useState('')
@@ -130,7 +126,7 @@ export function ActivitiesDetailPage() {
   function handleReset() {
     setFrom(monthStart)
     setTo(monthEnd)
-    setCustomerType(TASK_ACTIVITY_CUSTOMER_TYPES[0].value)
+    setCustomerType('')
     setThirdPartyId('')
     setCreatedByUserId('')
     setSubmitError('')
@@ -140,21 +136,15 @@ export function ActivitiesDetailPage() {
 
   function handleViewReport() {
     setSubmitError('')
-    const token = form?.token
-    if (!token) {
-      setSubmitError("Couldn't load this report's form — try reloading the page.")
-      return
-    }
     const onError = (err: unknown) => setSubmitError(err instanceof Error ? err.message : 'Could not run this report — please try again.')
-    runStats.mutate({ token, from, to, customerType, thirdPartyId: thirdPartyId || '-1', createdByUserId: createdByUserId || '-1' }, { onError })
-    runActivities.mutate({ token, from, to, thirdPartyId: thirdPartyId || '-1' }, { onError })
+    runStats.mutate({ from, to, customerType: customerType || defaultCustomerType, thirdPartyId, createdByUserId }, { onError })
+    runActivities.mutate({ from, to, thirdPartyId }, { onError })
   }
 
-  const stats = runStats.data?.stats ?? form?.initialStats
+  const stats = runStats.data ?? initialStats.data
 
-  const selectedUserLabel = userOptions.find((u) => u.value === createdByUserId)?.label
   const allRows = runActivities.data ?? []
-  const rows: CombinedActivityRow[] = selectedUserLabel ? allRows.filter((r) => r.createdBy === selectedUserLabel) : allRows
+  const rows: CombinedActivityRow[] = createdByUserId ? allRows.filter((r) => r.createdById === createdByUserId) : allRows
   const { sorted, sort, toggleSort } = useSortableRows<CombinedActivityRow, SortKey>(rows, (row) => row.date)
 
   function getExportData() {
@@ -192,8 +182,8 @@ export function ActivitiesDetailPage() {
             </Field>
           </div>
           <Field label="Customer Type">
-            <select value={customerType} onChange={(e) => setCustomerType(e.target.value)} className={inputCls}>
-              {TASK_ACTIVITY_CUSTOMER_TYPES.map((o) => (
+            <select value={customerType || defaultCustomerType} onChange={(e) => setCustomerType(e.target.value)} className={inputCls}>
+              {customerTypes.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>

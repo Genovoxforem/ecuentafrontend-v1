@@ -1,7 +1,8 @@
 import { ROUTES } from '../../routes'
 
-// The classic top bar's gear panel (main.inc.php's #ecSettings offcanvas): 17
-// groups of setup links. Each entry opens the React page for the same screen
+// The classic top bar's gear panel (main.inc.php's #ecSettings offcanvas): the
+// groups of setup links, in the classic order (re-checked on newecuenta 12 Dec 2026:
+// 18 groups; the Payroll group is left out here because Payroll is not part of this app's scope). Each entry opens the React page for the same screen
 // (`to`); the ones with no React page yet have none and show disabled, never
 // as a link to the backend page.
 export interface SettingsLink {
@@ -71,16 +72,18 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     links: [{ label: 'New tag/ Category', to: ROUTES.projectCategoryCreate }, { label: 'Vendor Proposal Statistics', to: ROUTES.supplierProposalStats }],
   },
   { title: 'Banking', links: [{ label: 'Setup' }] },
-  { title: 'Procurement', links: [{ label: 'Setup' }] },
+  { title: 'Expense', links: [{ label: 'Setup' }] },
+  { title: 'Budget', links: [{ label: 'Setup' }] },
   { title: 'Fixed Asset', links: [{ label: 'Setup' }] },
   { title: 'Members', links: [{ label: 'Setup' }] },
   { title: 'Taxes & Compliance', links: [{ label: 'Setup' }] },
-  { title: 'Preferences', links: [{ label: 'Setup Modules/Applications' }] },
   { title: 'Users & Roles', links: [{ label: 'Users', to: ROUTES.usersDashboard }] },
-  { title: 'Customisation', links: [{ label: 'Display Setup', to: ROUTES.displaySetup }] },
-  { title: 'Online Payments', links: [] },
+  { title: 'Notifications', links: [{ label: 'Notification Engine Setup' }, { label: 'Notification Centre' }] },
+  {
+    title: 'Modules & Theme',
+    // classic admin/modules.php: the module list behind its password (OtherSetup's "Available App/Modules" tab); the theme mode has no React page
+    links: [{ label: 'Setup Modules / Applications', to: `${ROUTES.otherSetup}?tab=modules` }, { label: 'Theme (Lite menu & sidebar)' }],
+  },
   { title: 'FAQ', links: [{ label: 'Faq List' }, { label: 'New Faq' }, { label: 'Faq Setup' }] },
-  { title: 'POS', links: [{ label: 'Bar Restaurant' }, { label: 'Customer Display Setup' }] },
-  { title: 'Developer Space', links: [] },
-  { title: 'Custom Modules', links: [{ label: 'Setup Modules / Applications' }] },
+  { title: 'POS', links: [{ label: 'Bar Restaurant' }] },
 ]

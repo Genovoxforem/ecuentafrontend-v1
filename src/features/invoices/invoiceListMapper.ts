@@ -67,11 +67,16 @@ export function fapiInvoiceToRow(item: FapiInvoiceRow, lookups: InvoiceListLooku
     rawStatut = 2
   }
 
-  // The classic wording for an invoice closed without being paid in full.
-  const statusLabel = item.fk_statut === 2 && !item.paye ? 'Closed' : item.status_label
+  // The badge's wording on the classic list: part-paid is "Started", a used-up credit note "Refunded or converted", and an invoice closed without
+  // being paid in full "Closed".
+  let statusLabel = item.status_label
+  if (item.fk_statut === 1 && !item.paye && Number(item.received) > 0) statusLabel = 'Started'
+  if (item.fk_statut === 2) statusLabel = !item.paye ? 'Closed' : item.type === 2 ? 'Refunded or converted' : item.status_label
 
   return {
     id: item.id,
+    invoiceType: item.type,
+    invoiceStatus: item.fk_statut,
     ref: item.ref,
     invoiceNo,
     invoiceDate: item.invoice_date?.slice(0, 10) ?? '',
@@ -84,6 +89,7 @@ export function fapiInvoiceToRow(item: FapiInvoiceRow, lookups: InvoiceListLooku
     paymentType: lookups.paymentModes.get(item.fk_mode_reglement) ?? '',
     amountInclTax: item.total_ttc,
     amountHt: formatAmount(item.total_ht),
+    totalHt: Number(item.total_ht) || 0,
     vatAmount: formatAmount(item.total_vat),
     author: fullName || item.author_login || '',
     authorId: user?.id ?? null,
@@ -91,7 +97,14 @@ export function fapiInvoiceToRow(item: FapiInvoiceRow, lookups: InvoiceListLooku
     status,
     statusLabel,
     currency: item.multicurrency_code ?? '',
+    paid: Boolean(item.paye),
+    balanceDue: item.pending ?? (item.paye ? 0 : item.total_ttc),
+    paymentTerms: item.payment_terms?.label ?? '',
     zraStatus: item.zra_upload_error === '000' ? 'Succeeded' : 'Error',
+    zraMessage: item.zra_upload_status ?? '',
+    // The classic list offers "Re-fetch ZRA response" only where ZRA answered with an error code.
+    zraCanRetry: Boolean(item.zra_upload_error) && item.zra_upload_error !== '000',
+    zraUploadError: item.zra_upload_error,
     zraQrUrl: zra.qrCodeUrl ?? '',
     // Only invoices that still owe money can take a payment.
     canRecordPayment: status === 'Unpaid',

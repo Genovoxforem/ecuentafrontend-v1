@@ -13,6 +13,8 @@ export interface RichProductRow {
   stockDesired: number
   stockReserved: number
   stockPhysical: number
+  // The backend sends no stock figure at all (stock null): shown as before, but not an "Empty" stock.
+  stockMissing: boolean
   classification: string | null
   zraStatus: string
   vatCode: string
@@ -26,6 +28,12 @@ export interface RichProductRow {
   nature: string
   // llx_product.tobatch (0 off, 1 lot, 2 serial); null when the backend does not send it.
   toBatch: number | null
+  // The product has a unit of measure (the classic list's "UOM" card counts these).
+  hasUnit: boolean
+  // The ZRA item registration succeeded (code 000): the live list's green dot on the product icon.
+  zraOk: boolean
+  // llx_product.seuil_stock_alerte: the live list puts a warning sign on a stock below it.
+  stockAlert: number
   // The legacy row's own colored circular icon badge (background + icon
   // color, e.g. "#e8f0fe" / "#397db9") — carried through as-is so the React
   // list can render the same per-product avatar instead of a flat icon.

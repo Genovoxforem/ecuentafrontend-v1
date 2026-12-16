@@ -1,6 +1,10 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
 import { usDateFromIso } from '../../utils/dates'
+import { loadRemainingPages } from '../../api/paging'
+import { fapi } from '../../api/axios'
+import { saveBlob } from '../../utils/download'
+import { fileName } from './debitNotes.data'
 
 // custom/zra/fapi/rebate_list.php (key-authenticated), the "Rebate Invoices (Value Credit Notes)" list. Checked live on newecuenta 5 Nov 2026
 // (value credit notes are now enabled there; on 26 Oct it still answered 409): 1 rebate, answered as
@@ -27,6 +31,8 @@ export interface RebateListRow {
   percent: string
   totalTtc: string
   status: string
+  // the rebate's own status (0 draft, 1 validated, 2 closed): what the status tabs filter on
+  statusCode: number | null
   zraStatus: string
   zraMessage: string
   synced: boolean
@@ -36,6 +42,7 @@ interface FapiRebate {
   id: number
   ref: string
   date: string
+  statut?: number | null
   status_label?: string
   socid?: number
   third_party_name?: string
@@ -86,22 +93,80 @@ export function mapRebate(r: FapiRebate): RebateListRow {
     percent: r.rebate_percentage == null ? '' : `${r.rebate_percentage.toFixed(2)}%`,
     totalTtc: r.total_ttc == null ? '' : money(r.total_ttc),
     status: r.status_label ?? '',
+    statusCode: r.statut ?? null,
     zraStatus: zraStatusOf(r),
     zraMessage: r.zra_status ?? '',
     synced: !!r.zra_synced,
   }
 }
 
-export function useRebateList(page: number, limit: number) {
+// The status tabs of custom/zra/rebate_list.php (acws-list segs): Draft / Validated / Closed are the rebate's status (0 / 1 / 2); Pending ZRA, Synced and
+// Failed are its ZRA state (zraStatusOf: synced, an error code, or neither). Checked on newecuenta, 7 Dec 2026, against the classic list for its one
+// rebate (validated, ZRA error 894): it shows under Validated and Failed and under no other tab.
+export const REBATE_STATUS_TABS = [
+  { key: '', label: 'All' },
+  { key: '0', label: 'Draft' },
+  { key: '1', label: 'Validated' },
+  { key: '2', label: 'Closed' },
+  { key: 'pending', label: 'Pending ZRA' },
+  { key: 'synced', label: 'Synced' },
+  { key: 'failed', label: 'Failed' },
+]
+
+export function matchesRebateTab(tab: string, r: RebateListRow): boolean {
+  if (!tab) return true
+  if (tab === 'pending') return r.zraStatus === 'Pending'
+  if (tab === 'synced') return r.zraStatus === 'Synced'
+  if (tab === 'failed') return r.zraStatus.startsWith('Failed')
+  return r.statusCode === Number(tab)
+}
+
+// Without a tab the fapi pages the list; with one every page is read (500 a page; the fapi has no status filter that matches these tabs), filtered
+// and paged here.
+export interface RebateTotals {
+  count: number
+  synced: number
+  ttc: number
+}
+
+const totalsOf = (t: FapiRebatePage['totals']): RebateTotals => ({ count: Number(t?.count ?? 0), synced: Number(t?.synced ?? 0), ttc: Number(t?.total_ttc ?? 0) })
+
+// `search` is the fapi's own search (ref, customer, ZRA message: "walk" finds CR-V-26-0001, "zzz" nothing, checked live 11 Dec 2026). totals cover the
+// whole searched set (the classic "Rebates" card: count, "N synced · ZMW total"). sort / dir: the classic sortable columns (ref, date, customer, amount;
+// the fapi allows the same four since fapi round 14, default date desc).
+export type RebateSort = '' | 'ref' | 'date' | 'customer' | 'amount'
+const listQuery = (search: string, sort: RebateSort, dir: 'asc' | 'desc') => ({ ...(search ? { search } : {}), ...(sort ? { sort, dir } : {}) })
+
+export function useRebateList(page: number, limit: number, tab = '', search = '', sort: RebateSort = '', dir: 'asc' | 'desc' = 'desc') {
   return useQuery({
-    queryKey: ['zra', 'rebates', 'list', page, limit],
-    queryFn: async (): Promise<{ rows: RebateListRow[]; total: number }> => {
-      const d = await fapiGet<FapiRebatePage>('/custom/zra/fapi/rebate_list.php', { page, limit })
-      const rows = (d.items ?? []).map(mapRebate)
-      return { rows, total: Number(d.pagination?.total) || rows.length }
+    queryKey: ['zra', 'rebates', 'list', page, limit, tab, search, sort, dir],
+    queryFn: async (): Promise<{ rows: RebateListRow[]; total: number; totals: RebateTotals }> => {
+      const q = listQuery(search, sort, dir)
+      if (!tab) {
+        const d = await fapiGet<FapiRebatePage>('/custom/zra/fapi/rebate_list.php', { page, limit, ...q })
+        const rows = (d.items ?? []).map(mapRebate)
+        return { rows, total: Number(d.pagination?.total) || rows.length, totals: totalsOf(d.totals) }
+      }
+      const first = await fapiGet<FapiRebatePage & { pagination?: { total?: number; pages?: number } }>('/custom/zra/fapi/rebate_list.php', { page: 1, limit: 500, ...q })
+      const rest = await loadRemainingPages(Number(first.pagination?.pages) || 1, async (p) => (await fapiGet<FapiRebatePage>('/custom/zra/fapi/rebate_list.php', { page: p, limit: 500, ...q })).items ?? [])
+      const kept = [...(first.items ?? []), ...rest.flat()].map(mapRebate).filter((r) => matchesRebateTab(tab, r))
+      return { rows: kept.slice((page - 1) * limit, page * limit), total: kept.length, totals: totalsOf(first.totals) }
     },
     placeholderData: keepPreviousData,
     staleTime: 1000 * 30,
     retry: false,
   })
+}
+
+// The classic PDF / CSV buttons: custom/zra/fapi/rebate_list.php?format=csv|pdf (fapi round 14; checked 12 Dec 2026: text/csv with the classic header row
+// "Ref,Date,Customer,Against Invoice(s),Rebate %,Amount TTC,Status,ZRA Status,ZRA Message" and a %PDF file, named by Content-Disposition) with the search
+// and sort. The classic export also sends the status tab (search_status); the fapi ignores it (BUG-192), so the page offers the export on "All" only.
+export async function downloadRebates(format: 'pdf' | 'csv', search: string, sort: RebateSort, dir: 'asc' | 'desc'): Promise<void> {
+  let res
+  try {
+    res = await fapi.get<Blob>('/custom/zra/fapi/rebate_list.php', { params: { ...listQuery(search, sort, dir), format }, responseType: 'blob', timeout: 120000 })
+  } catch (e) {
+    throw new Error(`Export failed (HTTP ${(e as { response?: { status?: number } }).response?.status ?? '?'})`)
+  }
+  saveBlob(res.data, fileName(String(res.headers?.['content-disposition'] ?? ''), `rebate-invoices.${format}`))
 }

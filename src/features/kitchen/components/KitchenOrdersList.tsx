@@ -1,5 +1,8 @@
 import { useState } from 'react'
-import { RefreshCw, Eye } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { RefreshCw, Eye, Plus } from 'lucide-react'
+import { ROUTES } from '../../../routes'
+import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ListPagination } from '../../../shared/components/ListPagination'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
@@ -12,10 +15,14 @@ import {
   type KitchenOrdersFilters,
 } from '../kitchen.queries'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
-import { usePaymentModes } from '../../invoices/invoiceFormOptions.queries'
 
 const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
-const EMPTY_FILTERS: KitchenOrdersFilters = { date: '', token: '', thirdParty: '', city: '', paymentType: '', orderStatus: '', completed: '' }
+// Today in the user's own calendar: the classic list opens on the day's orders (Invoice date = today), not on every order.
+const localToday = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const startFilters = (): KitchenOrdersFilters => ({ date: localToday(), token: '', thirdParty: '', city: '', paymentType: '', orderStatus: '', completed: '' })
 
 const inputCls = 'h-9 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 
@@ -78,27 +85,21 @@ function CompletedCell({ row }: { row: KitchenOrderRow }) {
         <option value="1">Yes</option>
         <option value="0">No</option>
       </select>
-      {localError && <p className="text-[11px] text-danger-fg mt-1 max-w-[160px]">{localError}</p>}
+      {localError && <p className="text-sm text-danger-fg mt-1 max-w-[160px]">{localError}</p>}
     </div>
   )
 }
 
-// Real via kitchen/order_ajax_list.php — see kitchen.queries.ts's header
-// comment for the full column/filter-mapping evidence and the live
-// security gap (no permission check on this endpoint). This mirrors the
-// real "Kitchen Order Management" screen (kitchen/ordermanagement.php),
-// which posts the same 7 real filters to the same endpoint.
+// Read from kitchen/fapi/orders.php (kind = kitchen | beverage), see kitchen.queries.ts. This mirrors the classic "Kitchen Order Management" screen
+// (kitchen/ordermanagement.php, ?type=supplement for beverages).
 export function KitchenOrdersList({ kind }: { kind: 'kitchen' | 'beverage' }) {
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(15)
-  const [draftFilters, setDraftFilters] = useState<KitchenOrdersFilters>(EMPTY_FILTERS)
-  const [filters, setFilters] = useState<KitchenOrdersFilters>(EMPTY_FILTERS)
+  const [draftFilters, setDraftFilters] = useState<KitchenOrdersFilters>(startFilters)
+  const [filters, setFilters] = useState<KitchenOrdersFilters>(startFilters)
 
   const { data, isLoading, isError, error, refetch, isFetching } = useKitchenOrders(kind, filters, page, perPage)
   const { data: filterOptions } = useKitchenFilterOptions(kind)
-  // The order stores the payment type's row id (1 = Cash …), which is what the backend's
-  // filter compares — so the select sends that id, not the dictionary's "01" code.
-  const { data: paymentModes } = usePaymentModes()
   const orders = data?.items ?? []
   const total = data?.total ?? 0
   const { sorted: sortedOrders, sort, toggleSort } = useSortableRows<KitchenOrderRow, SortKey>(orders, sortValue)
@@ -133,11 +134,17 @@ export function KitchenOrdersList({ kind }: { kind: 'kitchen' | 'beverage' }) {
   }
 
   return (
-    // -m-6 + flex-1 flex-col: same full-height pattern as ThirdPartyList.tsx / ServicesList.tsx
+    // -m-6 + flex-1 flex-col: same full-height pattern as ThirdPartyList.tsx
     // — keeps ListPagination pinned to the true bottom of the viewport instead of floating
     // right under the table with dead space below it on a short page.
     <div className="-m-6 flex-1 flex flex-col min-h-0">
       <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
+        {/* classic "+ New" = takeposnew/waiter_order.php, the waiter order screen (the menu's Create Orders) */}
+        <InBanner>
+          <Link to={ROUTES.kitchenCreateOrder} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+            <Plus size={14} /> New
+          </Link>
+        </InBanner>
         {/* Real filter row — every field posts straight through to order_ajax_list.php's own
             filterDate/filterToken/filterThirdParty/filterCity/filterPaymentType/
             filterOrderStatus/filterCompleted params, applied server-side, matching
@@ -154,42 +161,40 @@ export function KitchenOrdersList({ kind }: { kind: 'kitchen' | 'beverage' }) {
             type="text"
             value={draftFilters.token}
             onChange={(e) => updateDraft('token', e.target.value)}
-            placeholder="Search Token No"
+            placeholder="Search token"
             className={`${inputCls} w-36`}
           />
           <input
             type="text"
             value={draftFilters.thirdParty}
             onChange={(e) => updateDraft('thirdParty', e.target.value)}
-            placeholder="Search Third-party"
+            placeholder="Search third-party"
             className={`${inputCls} w-40`}
           />
           <input
             type="text"
             value={draftFilters.city}
             onChange={(e) => updateDraft('city', e.target.value)}
-            placeholder="Search City"
+            placeholder="Search city"
             className={`${inputCls} w-36`}
           />
-          <select value={draftFilters.paymentType} onChange={(e) => updateDraft('paymentType', e.target.value)} className={`${inputCls} w-44 appearance-none`} aria-label="Search Payment Type">
-            <option value="">Payment Type</option>
-            {(paymentModes ?? [])
-              .filter((m) => /^\d+$/.test(m.id))
-              .map((m) => (
-                <option key={m.id} value={String(Number(m.id))}>
-                  {m.text}
-                </option>
-              ))}
-          </select>
+          {/* the classic filter is a text box ("Search payment type"); kitchen/fapi/orders.php has no city or payment type filter, so these two boxes are not sent (BUG-223) */}
+          <input
+            type="text"
+            value={draftFilters.paymentType}
+            onChange={(e) => updateDraft('paymentType', e.target.value)}
+            placeholder="Search payment type"
+            className={`${inputCls} w-40`}
+          />
           <select value={draftFilters.orderStatus} onChange={(e) => updateDraft('orderStatus', e.target.value)} className={`${inputCls} appearance-none`} aria-label="Order status">
-            {(filterOptions?.orderStatus ?? [{ value: '', label: 'Select Order Status' }]).map((o) => (
+            {(filterOptions?.orderStatus ?? [{ value: '', label: 'All statuses' }]).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
             ))}
           </select>
           <select value={draftFilters.completed} onChange={(e) => updateDraft('completed', e.target.value)} className={`${inputCls} appearance-none`} aria-label="Completed status">
-            {(filterOptions?.completed ?? [{ value: '', label: 'Completed Status' }]).map((o) => (
+            {(filterOptions?.completed ?? [{ value: '', label: 'All' }]).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

@@ -3,6 +3,7 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { Field, inputClasses } from '../../../shared/components/forms/FormField'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 import { useBuildCards, useCardFormOptions, type BuildCardsInput, type CardFormat } from '../memberCards.data'
+import { MembersModuleOffNote } from './MembersModuleOffNote'
 
 function FormatSelect({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: CardFormat[] }) {
   return (
@@ -16,12 +17,13 @@ function FormatSelect({ value, onChange, options }: { value: string; onChange: (
   )
 }
 
-// adherents/cartes/carte.php — "Generate visit cards": business cards for all members, for one member (by login), and address sheets.
+// "Generate visit cards" (classic adherents/cartes/carte.php) on adherents/fapi/cards.php (M-5): business cards for all members, for one member
+// (by login), and address sheets; the formats and their defaults come from the endpoint, the PDF is downloaded.
 export function MemberCardsPage() {
   const { data, isLoading, isError, error, refetch } = useCardFormOptions()
   const build = useBuildCards()
-  const [allFormat, setAllFormat] = useState('')
-  const [oneFormat, setOneFormat] = useState('')
+  const [allFormat, setAllFormat] = useState<string | null>(null)
+  const [oneFormat, setOneFormat] = useState<string | null>(null)
   const [login, setLogin] = useState('')
   const [labelFormat, setLabelFormat] = useState<string | null>(null)
   const [running, setRunning] = useState<BuildCardsInput['mode'] | null>(null)
@@ -42,6 +44,7 @@ export function MemberCardsPage() {
 
   return (
     <div className="space-y-4">
+      <MembersModuleOffNote off={!data.moduleEnabled} />
       <p className="text-sm text-text-muted">This screen allows you to generate PDF files with business cards for all your members or a particular member.</p>
 
       <Card className="!h-auto space-y-3">
@@ -49,10 +52,10 @@ export function MemberCardsPage() {
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-64 flex-1">
             <Field label="Format of cards page">
-              <FormatSelect value={allFormat} onChange={setAllFormat} options={data.cardFormats} />
+              <FormatSelect value={allFormat ?? data.cardDefault} onChange={setAllFormat} options={data.cardFormats} />
             </Field>
           </div>
-          {buildButton('card', () => run({ mode: 'card', format: allFormat }))}
+          {buildButton('card', () => run({ mode: 'card', format: allFormat ?? data.cardDefault }))}
         </div>
       </Card>
 
@@ -61,7 +64,7 @@ export function MemberCardsPage() {
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-64 flex-1">
             <Field label="Format of cards page">
-              <FormatSelect value={oneFormat} onChange={setOneFormat} options={data.cardFormats} />
+              <FormatSelect value={oneFormat ?? data.cardDefault} onChange={setOneFormat} options={data.cardFormats} />
             </Field>
           </div>
           <div className="min-w-64 flex-1">
@@ -69,7 +72,7 @@ export function MemberCardsPage() {
               <input className={inputClasses} value={login} onChange={(e) => setLogin(e.target.value)} />
             </Field>
           </div>
-          {buildButton('cardlogin', () => run({ mode: 'cardlogin', format: oneFormat, login }))}
+          {buildButton('cardlogin', () => run({ mode: 'cardlogin', format: oneFormat ?? data.cardDefault, login }))}
         </div>
       </Card>
 

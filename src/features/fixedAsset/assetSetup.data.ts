@@ -3,14 +3,14 @@ import { assetGet, assetPost, fetchLedgerAccounts } from './assetService'
 import type { SetupEntity, SetupList } from './assetModels'
 import { ASSET_KEY, invalidateAssetData } from './assetList.data'
 
-// asset/api/setup.php?entity=types|categories|groups|insurers&action=list answers {items, meta, extra}: meta.fields are the fields the
+// asset/fapi/setup.php?entity=types|categories|groups|insurers&action=list answers {items, meta, extra}: meta.fields are the fields the
 // backend has for the entity (a field that needs the asset v2 database update is left out and named in meta.schema_pending), meta.can_setup
 // the right to change them, meta.global that the records are shared by every company; every item carries in_use (how many assets or
 // invoices use it).
 export function useSetupList(entity: SetupEntity) {
   return useQuery({
     queryKey: [...ASSET_KEY, 'setup', entity],
-    queryFn: ({ signal }) => assetGet<SetupList>('setup.php', { entity, action: 'list' }, signal),
+    queryFn: () => assetGet<SetupList>('setup.php', { entity, action: 'list' }),
   })
 }
 

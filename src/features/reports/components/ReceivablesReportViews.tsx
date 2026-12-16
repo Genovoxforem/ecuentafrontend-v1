@@ -5,19 +5,19 @@ import { LegacyReportTable } from '../../../shared/components/table/LegacyReport
 import { monthEnd, monthStart, today, usDate } from '../reportFormat'
 import {
   choices,
-  useAgingDetailsClassic,
-  useAgingSummaryClassic,
-  useCommission,
-  useCommissionDetail,
   useCreditNoteAging,
-  useCustomerReport,
-  useDueCustomers,
   useProposalList,
   useSalesOrderListClassic,
   type ClassicTable,
   type CommissionBlock,
   type ListingFilters,
 } from '../receivablesClassic.data'
+import { COMMISSION_PAYMENT_TYPES, useCommission, useCommissionDetail } from '../commissionReports.data'
+import { useReportUsers } from '../classicInvoices.data'
+import { useCustomerPartyReport } from '../partyReports.data'
+import { useAgingCustomers, useAgingDetails, useAgingSummary } from '../agingReports.data'
+import { DUE_STATUS_OPTIONS, useDueCustomers } from '../dueCustomers.data'
+import { useCustomerLookups } from '../../customers/thirdPartyOptions.queries'
 import { inputCls, RangeBar, ReportError, ReportLoading, SelectField } from './ReportWidgets'
 
 // The Receivables reports of the Reports Center, laid out as the classic pages are (filters, heading, table, total) and filled from the classic page
@@ -87,7 +87,7 @@ export function CreditNoteAgingView() {
   )
 }
 
-// ---- Combined Commission Report (compta/resultat/commissionreport.php) -------------------------------------------------------------------------------
+// ---- Combined Commission Report (compta/resultat/fapi/commissionreport.php) -------------------------------------------------------------------------------
 
 export function CommissionView() {
   const [range, setRange] = useState({ start: monthStart(), end: monthEnd() })
@@ -108,7 +108,7 @@ export function CommissionView() {
   )
 }
 
-// ---- Combined Commission Detailed Report (compta/resultat/commission_det_report.php) ---------------------------------------------------------------
+// ---- Combined Commission Detailed Report (compta/resultat/fapi/commission_det_report.php) ---------------------------------------------------------------
 
 function DetailBlocks({ blocks }: { blocks: CommissionBlock[] }) {
   const columns = Math.max(4, ...blocks.map((b) => ('cells' in b ? b.cells.length : 0)))
@@ -150,12 +150,15 @@ export function CommissionDetailView() {
   const [entity, setEntity] = useState('')
   const [paymentType, setPaymentType] = useState('')
   const q = useCommissionDetail(range.start, range.end, entity, paymentType)
+  // the entities the report has answered so far: a filtered answer lists only the chosen entity, but the select must keep offering the others
+  const [entities, setEntities] = useState<Array<{ value: string; label: string }>>([])
+  if (q.data && q.data.entities.some((e) => !entities.some((k) => k.value === e.value))) setEntities([...entities, ...q.data.entities.filter((e) => !entities.some((k) => k.value === e.value))])
   return (
     <div className="space-y-4">
       <Title icon={Coins}>Combined Commission Detailed Report</Title>
       <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
-        <SelectField label="Entity" value={entity} onChange={setEntity} options={choices(q.data?.entities)} blank="Select All" />
-        <SelectField label="Payment Type" value={paymentType} onChange={setPaymentType} options={choices(q.data?.paymentTypes)} blank="Select All" />
+        <SelectField label="Entity" value={entity} onChange={setEntity} options={entities} blank="Select All" />
+        <SelectField label="Payment Type" value={paymentType} onChange={setPaymentType} options={COMMISSION_PAYMENT_TYPES} blank="Select All" />
       </RangeBar>
       <p className="text-center text-sm text-text-muted">
         For the period of {usDate(range.start)}-{usDate(range.end)}
@@ -172,30 +175,25 @@ export function DueCustomersView() {
   const [range, setRange] = useState({ start: monthStart(), end: monthEnd() })
   const [customer, setCustomer] = useState('')
   const [type, setType] = useState('')
-  const [tags, setTags] = useState<string[]>([])
   const [user, setUser] = useState('')
   const [status, setStatus] = useState('')
-  const q = useDueCustomers({ ...range, customer, type, tags, user, status })
-  const o = q.data?.options
-  const tagOptions = choices(o?.tags)
+  const q = useDueCustomers({ ...range, customer, type, user, status })
+  const customers = useAgingCustomers().data ?? []
+  const types = (useCustomerLookups().data?.typent ?? []).filter((t) => t.label).map((t) => ({ value: String(t.id), label: t.label }))
+  const users = useReportUsers().data ?? []
   return (
     <div className="space-y-4">
       <Title icon={CalendarClock}>Due Customers Invoices</Title>
       <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report Period" buttonLabel="Refresh" onApply={(start, end) => setRange({ start, end })}>
-        <SelectField label="Third-party" value={customer} onChange={setCustomer} options={choices(o?.customers, ['', '-1'])} blank="" />
-        <SelectField label="Third-party type" value={type} onChange={setType} options={choices(o?.types, ['', '0'])} blank="" />
+        <SelectField label="Third-party" value={customer} onChange={setCustomer} options={customers} blank="" />
+        <SelectField label="Third-party type" value={type} onChange={setType} options={types} blank="" />
         <label className="text-sm font-medium text-text">
           <span className="mb-1 block">Tag/category customer</span>
-          <select multiple value={tags} onChange={(e) => setTags(Array.from(e.target.selectedOptions, (s) => s.value))} className={`${inputCls} h-9 min-w-44`} aria-label="Tag/category customer" disabled={tagOptions.length === 0}>
-            {tagOptions.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
-              </option>
-            ))}
-          </select>
+          {/* offered disabled: no customer tag exists on newecuenta (the classic select is empty too) and the endpoint's parameter for it is unknown */}
+          <select multiple disabled value={[]} onChange={() => {}} className={`${inputCls} h-9 min-w-44`} aria-label="Tag/category customer" />
         </label>
-        <SelectField label="Created by" value={user} onChange={setUser} options={choices(o?.users, ['', '-1'])} blank="Select a users" />
-        <SelectField label="Status" value={status} onChange={setStatus} options={choices(o?.statuses)} blank="" />
+        <SelectField label="Created by" value={user} onChange={setUser} options={users.map((u) => ({ value: u.id, label: u.name }))} blank="Select a users" />
+        <SelectField label="Status" value={status} onChange={setStatus} options={DUE_STATUS_OPTIONS} blank="" />
       </RangeBar>
       <div className="text-center">
         <p className="text-base font-bold uppercase text-text!">Due Customers Invoices</p>
@@ -216,12 +214,13 @@ export function CustomerReportClassicView() {
   const [applied, setApplied] = useState<{ start: string; end: string } | null>(null)
   const range = applied ?? { start: monthStart(), end: monthEnd() }
   const [creator, setCreator] = useState('')
-  const q = useCustomerReport(applied, creator)
+  const q = useCustomerPartyReport(applied, creator)
+  const users = useReportUsers().data ?? []
   return (
     <div className="space-y-4">
       <Title icon={Users}>Customer Report</Title>
       <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Date" buttonLabel="Search" onApply={(start, end) => setApplied({ start, end })}>
-        <SelectField label="Creator" value={creator} onChange={setCreator} options={choices(q.data?.options.creators)} blank="" />
+        <SelectField label="Creator" value={creator} onChange={setCreator} options={users.map((u) => ({ value: u.id, label: u.name }))} blank="" />
       </RangeBar>
       <div className="text-center">
         <p className="text-base font-bold uppercase text-text!">Customer Report</p>
@@ -235,18 +234,19 @@ export function CustomerReportClassicView() {
   )
 }
 
-// ---- Customer aging (compta/resultat/aging_summary.php and aging_details.php) --------------------------------------------------------------------
+// ---- Customer aging (compta/resultat/fapi/aging_summary.php and aging_details.php) --------------------------------------------------------------------
 
 export function AgingSummaryClassicView({ title }: { title: string }) {
   // the classic page opens on 01/01/2020 - today
   const [range, setRange] = useState({ start: '2020-01-01', end: today() })
   const [customer, setCustomer] = useState('')
-  const q = useAgingSummaryClassic(range.start, range.end, customer)
+  const q = useAgingSummary(range.start, range.end, customer)
+  const customers = useAgingCustomers().data ?? []
   return (
     <div className="space-y-4">
       <Title icon={Hourglass}>{title}</Title>
       <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
-        <SelectField label="Customer" value={customer} onChange={setCustomer} options={choices(q.data?.options.customers, ['', 'all', '-1'])} />
+        <SelectField label="Customer" value={customer} onChange={setCustomer} options={customers} />
       </RangeBar>
       <div>
         <p className="text-base font-bold text-text!">Customer Aging Summary</p>
@@ -264,12 +264,13 @@ export function AgingDetailsClassicView({ title }: { title: string }) {
   const [range, setRange] = useState({ start: `${new Date().getFullYear()}-01-01`, end: today() })
   const [customer, setCustomer] = useState('')
   const [convert, setConvert] = useState(false)
-  const q = useAgingDetailsClassic(range.start, range.end, customer, convert)
+  const q = useAgingDetails(range.start, range.end, customer, convert)
+  const customers = useAgingCustomers().data ?? []
   return (
     <div className="space-y-4">
       <Title icon={Hourglass}>{title}</Title>
       <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
-        <SelectField label="Customer" value={customer} onChange={setCustomer} options={choices(q.data?.options.customers, ['', '-1'])} blank="" />
+        <SelectField label="Customer" value={customer} onChange={setCustomer} options={customers} blank="" />
         <label className="flex h-9 items-center gap-2 self-end text-sm font-medium text-text">
           <input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} /> Convert to Base
         </label>

@@ -54,7 +54,7 @@ export function WizardStepper({ steps, step, onStep, canGoTo = () => true }: { s
               </span>
               <span className="hidden flex-col items-center sm:flex">
                 <span className={`whitespace-nowrap text-xs ${active ? 'font-semibold text-text!' : 'text-text-faint'}`}>{w.title}</span>
-                <span className="whitespace-nowrap text-[11px] text-text-faint">{w.subtitle}</span>
+                <span className="whitespace-nowrap text-sm text-text-faint">{w.subtitle}</span>
               </span>
             </button>
             {i < steps.length - 1 && <div className={`mx-2 h-0.5 flex-1 rounded-full transition-colors ${i < step ? 'bg-success' : 'bg-border'}`} />}

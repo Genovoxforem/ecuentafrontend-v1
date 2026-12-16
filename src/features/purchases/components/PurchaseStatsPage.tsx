@@ -7,7 +7,24 @@ import { usePurchaseSeriesStats } from '../seriesStats'
 
 // Statistics by month / year for a purchase document type (vendor invoices, vendor proposals): the
 // classic page's filters (third-party, third-party type, vendor category, created by) on the JSON series.
-export function PurchaseStatsPage({ base, title, entityLabel }: { base: string; title: string; entityLabel: string }) {
+export function PurchaseStatsPage({
+  base,
+  title,
+  entityLabel,
+  countLabel,
+  categoryLabel,
+  thirdPartyOnly,
+  hideAverageChart,
+}: {
+  base: string
+  title: string
+  entityLabel: string
+  /** the classic count column when it is not "Number Of <entity>" */
+  countLabel?: string
+  categoryLabel?: string
+  thirdPartyOnly?: boolean
+  hideAverageChart?: boolean
+}) {
   const [year, setYear] = useState(String(new Date().getFullYear()))
   const [socid, setSocid] = useState('')
   const [typentId, setTypentId] = useState('')
@@ -29,5 +46,5 @@ export function PurchaseStatsPage({ base, title, entityLabel }: { base: string; 
     status: { value: status, onChange: setStatus, options: [] },
   }
 
-  return <SalesStatsPage icon={ChartPie} title={title} entityLabel={entityLabel} stats={stats} isLoading={isLoading} year={year} onYearChange={setYear} filters={filters} onRefresh={() => refetch()} />
+  return <SalesStatsPage icon={ChartPie} title={title} labels={{ count: countLabel ?? `Number Of ${entityLabel}`, countChart: `Number Of ${entityLabel} By Month`, amountChart: `Amount Of ${entityLabel} By Month (Excl. Tax)`, averageChart: 'Average Amount' }} stats={stats} isLoading={isLoading} year={year} onYearChange={setYear} filters={filters} onRefresh={() => refetch()} categoryLabel={categoryLabel} thirdPartyOnly={thirdPartyOnly} hideAverageChart={hideAverageChart} />
 }

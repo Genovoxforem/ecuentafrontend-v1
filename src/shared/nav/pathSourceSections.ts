@@ -17,6 +17,7 @@ import { nav as kitchenNav } from '../../features/kitchen/kitchen.nav'
 import { nav as supplementNav } from '../../features/kitchen/supplement.nav'
 import { nav as fixedAssetNav } from '../../features/fixedAsset/fixedAsset.nav'
 import { nav as installmentNav } from '../../features/installments/installments.nav'
+import { nav as leadsNav } from '../../features/leads/leads.nav'
 import { nav as generalLedgerNav } from '../../features/generalLedger/generalLedger.nav'
 import { nav as ticketNav } from '../../features/ticket/ticket.nav'
 import { nav as membersNav } from '../../features/members/members.nav'
@@ -34,6 +35,13 @@ import type { NavSection } from '../../features/navTypes'
 export const EMPTY_SECTION_HOME_PATH: Record<string, string> = {
   members: ROUTES.memberDashboard,
   reports: ROUTES.reports,
+}
+
+// A section with no menu rows of its own (the live Members menu is the single top entry adherents/index.php) still holds every page under its
+// home path, so the sidebar keeps that icon current there instead of falling back to the first section (Home).
+export function emptySectionHolds(section: { key: string; items: unknown[] }, pathname: string): boolean {
+  const home = EMPTY_SECTION_HOME_PATH[section.key]
+  return section.items.length === 0 && !!home && (pathname === home || pathname.startsWith(home + '/'))
 }
 
 // What the sidebars show while GET /api/menu/ has not answered (or failed): a
@@ -69,6 +77,7 @@ export const PATH_SOURCE_SECTIONS: NavSection[] = [
   supplementNav,
   fixedAssetNav,
   installmentNav,
+  leadsNav,
   generalLedgerNav,
   ticketNav,
   membersNav,

@@ -3,6 +3,7 @@ import { Route } from 'react-router-dom'
 import { ROUTES } from '../../routes'
 import { RouteBoundary } from '../RouteBoundary'
 
+const LedgerDashboardModule = lazy(() => import('../../modules/ledger/LedgerDashboardModule').then((m) => ({ default: m.LedgerDashboardModule })))
 const LedgerModule = lazy(() => import('../../modules/ledger/LedgerModule').then((m) => ({ default: m.LedgerModule })))
 const JournalsModule = lazy(() => import('../../modules/ledger/JournalsModule').then((m) => ({ default: m.JournalsModule })))
 const PieceDetailModule = lazy(() => import('../../modules/ledger/PieceDetailModule').then((m) => ({ default: m.PieceDetailModule })))
@@ -80,6 +81,14 @@ export function ledgerRoutes() {
     <>
       <Route
         path={ROUTES.ledgerDashboard}
+        element={
+          <RouteBoundary>
+            <LedgerDashboardModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.ledgerByAccount}
         element={
           <RouteBoundary>
             <LedgerModule />

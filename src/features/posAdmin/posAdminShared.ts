@@ -1,71 +1,80 @@
-// Shared helpers for every takepos/admin/*.php tab (setup, appearance, receipt, bar, other, terminal): the current values come from
-// takepos/fapi/settings.php; the classic page is read (scraped, see terminalSetupParser.ts) for the option lists and the save token.
+// Shared helpers for the POS Admin tabs (Parameters, Appearance, Receipt, Bar, Other, Terminal N), all on takepos/fapi/settings.php since 3 Dec 2026
+// (POS-1). The classic takepos/admin/*.php pages are no longer read or posted to.
+//   GET ?terminal=N  -> {settings (every TAKEPOS_* / CASHDESK_* constant), fields {setup|appearance|receipt|bar|other|terminal: [{name, label, type,
+//                       options, value, selected, checked, visible, save}]}, options {<list>: [{value, label, none?}], bank_accounts: [{mode, const, options}]},
+//                       actions {set_numbering, set_print_method}}; every list equals the classic select (139/139 checked by the backend)
+//   POST {terminal, values: {CONST: value}}   writes only the constants sent, as the classic handlers (admin only); 422 lists every bad value, nothing saved
+//   POST {action: set_numbering | set_print_method, value}
+// Terminal constants carry the terminal number for every terminal, 1 included (CASHDESK_ID_WAREHOUSE1); user keys use "-N" (CASHDESK_ID_USER-1).
 
-import { fapiGet } from '../../api/fapiEnvelope'
-import { fetchLegacyDocument, looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 
-// takepos/fapi/settings.php (key-authenticated JSON, 5 Nov 2026): every TAKEPOS_* / CASHDESK_* constant of the entity (a constant
-// that was never set is absent or null; ?terminal=N is only about which terminal's keys the "terminal" group lists, the full map
-// is always returned). Each tab's current values come from it: compared field by field with the classic tab pages on newecuenta
-// (54 fields, legacy session), 50 are identical and the other 4 are an unset constant against the page's default.
-// The classic page is still read for what the endpoint does not give - the dropdown option lists and the CSRF token of the
-// classic form that saves (the endpoint is read-only) - and is optional: without a legacy session the tab shows the values and
-// refuses to save.
+const SETTINGS = '/takepos/fapi/settings.php'
+
 export type PosConsts = Record<string, string | null>
 
+export interface PosField {
+  name: string
+  label: string
+  type: string
+  options: string | null
+  value: string | null
+  selected?: string | null
+  checked?: boolean
+  visible?: boolean
+  save?: string
+}
+
+export interface PosOption {
+  value: string
+  label: string
+  none?: boolean
+  [key: string]: unknown
+}
+
+export interface PosSettings {
+  num_terminals: number
+  terminal: number
+  settings: PosConsts
+  fields: Record<string, PosField[]>
+  options: Record<string, unknown>
+  actions: Record<string, { const: string; value: string; active?: string }>
+}
+
+export async function loadPosSettings(terminal = 1): Promise<PosSettings> {
+  return fapiGet<PosSettings>(SETTINGS, { terminal })
+}
+
+// Every constant of the entity (terminal count, current values): the same endpoint.
 export async function loadPosConsts(): Promise<PosConsts | null> {
   try {
-    return (await fapiGet<{ settings: PosConsts }>('/takepos/fapi/settings.php')).settings
+    return (await fapiGet<{ settings: PosConsts }>(SETTINGS)).settings
   } catch {
     return null
   }
 }
 
-// The classic tab page, or null when there is no legacy session (the login page comes back instead).
-export async function loadPosPage(path: string, params?: URLSearchParams): Promise<Document | null> {
-  try {
-    const doc = await fetchLegacyDocument(path, params)
-    return looksLikeLegacyLoginPageText(doc.documentElement.outerHTML) ? null : doc
-  } catch {
-    return null
+export function posField(set: PosSettings, name: string): PosField | undefined {
+  for (const list of Object.values(set.fields)) {
+    const f = list.find((x) => x.name === name)
+    if (f) return f
   }
+  return undefined
 }
 
-// Neither source answered: the error the tabs always showed.
-export function requirePosSource(consts: PosConsts | null, doc: Document | null): void {
-  if (!consts && !doc) throw new Error(NOT_SIGNED_IN_MESSAGE)
+// The constant's value as its select / input shows it ('' when never set): the field's selected value, else the stored constant.
+export function posValue(set: PosSettings, name: string, fallback = ''): string {
+  const f = posField(set, name)
+  const v = f?.selected ?? f?.value ?? set.settings[name]
+  return v === null || v === undefined || v === '' ? fallback : String(v)
 }
 
-export const POS_SAVE_NEEDS_SESSION = 'Saving POS settings posts to the classic setup page, which needs its session: sign out and sign in again, then save.'
-export function requirePosToken(token: string): void {
-  if (!token) throw new Error(POS_SAVE_NEEDS_SESSION)
-}
-
-// A toggle: the constant is on when it holds anything but '' or '0' (what the classic switch shows).
-export function constOn(consts: PosConsts | null, doc: Document | null, name: string): boolean {
-  if (consts) return consts[name] != null && consts[name] !== '' && consts[name] !== '0'
-  return doc ? toggleChecked(doc, name) : false
-}
-// A text field: the constant, '' when it was never set.
-export function constText(consts: PosConsts | null, doc: Document | null, name: string, read: (doc: Document, name: string) => string): string {
-  if (consts) return consts[name] ?? ''
-  return doc ? read(doc, name) : ''
-}
-// A select: the constant when the classic list offers it (or when there is no classic page to compare with); otherwise what the
-// classic select itself shows for it - e.g. TAKEPOS_MODIFIER_CATEGORY holds 0 while the page shows "Select a Category" (-1), and the
-// email template's "None" option has no value attribute, so the page posts the text "None".
-export function constSelect(consts: PosConsts | null, doc: Document | null, name: string, fallback: string): string {
-  const api = consts?.[name]
-  if (!doc) return api ?? fallback
-  const own = selectValue(doc, name)
-  if (api == null || api === '') return own || fallback
-  const listed = Array.from(doc.querySelectorAll<HTMLOptionElement>(`select[name="${name}"] option`)).some((o) => o.value === api)
-  return listed ? api : own || fallback
-}
-
-// Without the classic page there is no option list (it has the labels): the current value alone, so the select still shows it.
-export function currentOnly(value: string): Array<{ id: string; label: string }> {
-  return value && value !== '-1' ? [{ id: value, label: value }] : []
+// A switch: on when the field says checked (the constant holds anything but '' or '0').
+export function posOn(set: PosSettings, name: string): boolean {
+  const f = posField(set, name)
+  if (f && typeof f.checked === 'boolean') return f.checked
+  const v = f?.value ?? set.settings[name]
+  return v != null && v !== '' && v !== '0'
 }
 
 export interface OptionRow {
@@ -73,31 +82,23 @@ export interface OptionRow {
   label: string
 }
 
-export function selectValue(doc: Document, name: string): string {
-  const el = doc.querySelector<HTMLSelectElement>(`select[name="${name}"]`)
-  return el?.value ?? ''
+// The choices of a select field (its `options` key, e.g. "root_categories" or "bank_accounts.CASH"), without the "none" choice the select adds itself.
+export function posOptions(set: PosSettings, name: string): OptionRow[] {
+  const key = posField(set, name)?.options
+  if (!key) return []
+  let list: unknown = set.options[key]
+  if (key.startsWith('bank_accounts.')) {
+    const mode = key.slice('bank_accounts.'.length)
+    list = (set.options.bank_accounts as Array<{ mode: string; options: PosOption[] }> | undefined)?.find((b) => b.mode === mode)?.options
+  }
+  return ((list as PosOption[] | undefined) ?? []).filter((o) => !o.none && o.value !== '-1').map((o) => ({ id: String(o.value), label: String(o.label).split('\n')[0] }))
 }
-export function inputValue(doc: Document, name: string): string {
-  const el = doc.querySelector<HTMLInputElement>(`input[name="${name}"]`)
-  return el?.value ?? ''
+
+// Saves the constants of one tab (only those sent); a refusal (422) names every bad constant.
+export async function savePosSettings(terminal: number, values: Record<string, string>): Promise<void> {
+  await fapiPost(SETTINGS, { terminal, values })
 }
-export function textareaValue(doc: Document, name: string): string {
-  const el = doc.querySelector<HTMLTextAreaElement>(`textarea[name="${name}"]`)
-  return el?.value ?? ''
-}
-export function selectOptions(doc: Document, name: string): OptionRow[] {
-  const select = doc.querySelector(`select[name="${name}"]`)
-  if (!select) return []
-  return Array.from(select.querySelectorAll('option'))
-    .map((o) => ({ id: o.getAttribute('value') ?? '', label: (o.textContent ?? '').trim() }))
-    .filter((o) => o.id && o.id !== '-1')
-}
-// Real toggles' own live-rendered checkbox (id="toggle_<CONST>") — its
-// `checked` attribute reflects the constant's genuine current value, so
-// this gives RealToggle a real `initial` instead of a locally-assumed one.
-export function toggleChecked(doc: Document, constName: string): boolean {
-  return !!doc.querySelector<HTMLInputElement>(`#toggle_${constName}`)?.checked
-}
-export function csrfToken(doc: Document): string {
-  return doc.querySelector<HTMLInputElement>('input[name="token"]')?.value ?? ''
+
+export async function posAction(action: 'set_numbering' | 'set_print_method', value: string): Promise<void> {
+  await fapiPost(SETTINGS, { action, value })
 }

@@ -18,7 +18,7 @@ export const nav: NavSection = {
     // sitting on accountancy/bookkeeping/listbyaccount_ajax.php — the same
     // page "Ledger" under Accounting below also points at), not nested
     // under Default Accounting/Accounting.
-    { label: 'Ledger Entry', path: ROUTES.ledgerDashboard },
+    { label: 'Ledger Entry', path: ROUTES.ledgerByAccount },
     {
       label: 'Default Accounting',
       items: [
@@ -60,7 +60,7 @@ export const nav: NavSection = {
       label: 'Accounting',
       items: [
         { label: 'Accounting Area', path: ROUTES.ledgerAccountingArea },
-        { label: 'Ledger', path: ROUTES.ledgerDashboard },
+        { label: 'Ledger', path: ROUTES.ledgerByAccount },
         { label: 'Account Balance', path: ROUTES.ledgerAccountBalance },
         // Live label is literally "Annual closure" — not "Closure" — confirmed
         // via an authenticated fetch of the real menu tree.

@@ -6,7 +6,7 @@ import { ROUTES } from '../../../routes'
 import { useTheme, usesBlueLayout, type Theme } from '../../../context/ThemeContext'
 import { Breadcrumb, buildBreadcrumb, isDetailPagePath } from './Breadcrumb'
 import { collapsible, findHeaderBlocks, findStatCards, findTitleRow, HIDDEN_CLASS, MERGED_CLASS, onlyActions, STAT_CLASS } from './bannerHeading'
-import { setBannerSlot } from './bannerSlot'
+import { setBannerNoteSlot, setBannerSlot } from './bannerSlot'
 import { pickCurrentSection } from './sidebarCurrent'
 
 type BannerRoute = { key: string; path: string; kind: 'list' | 'detail' }
@@ -40,16 +40,57 @@ const CREATE_PATH_OVERRIDES: Record<string, string> = {
 // Lists whose classic page has more than one "New …" button: the banner shows
 // them all, in the classic order, instead of one generic "New X".
 const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
-  // compta/facture/list.php's title bar: "New Quick Invoice", "New Detailed Invoice".
+  // compta/facture/list.php's title bar: "New Quick Invoice", "New Detailed Invoice" and, since the server update of 30 Nov 2026, "New Commercial Invoice" (the ZRA
+  // commercial invoice wizard, card-wizard.php?type=9).
+  // The live Tasks page has one "+ New task" button.
+  projectTaskList: [{ label: 'New Task', path: ROUTES.projectTaskCreate }],
+  // Live projet/app.php #list / #leads / #list/open and fourn/commande/list.php, ticket/app.php #list (14 Dec 2026): the classic button wording.
+  projectList: [{ label: 'New project', path: ROUTES.projectCreate }],
+  projectOpenLeadsList: [{ label: 'New project', path: ROUTES.projectCreate }],
+  projectOpenProjectsList: [{ label: 'New project', path: ROUTES.projectCreate }],
+  purchaseOrderList: [{ label: 'New order', path: ROUTES.purchaseOrderCreate }],
+  ticketList: [{ label: 'New ticket', path: ROUTES.ticketNew }],
+  // custom/zra/rebate_list.php's title bar: "Sync selected to ZRA" (drawn by the page) and "New Rebate" (checked live 11 Dec 2026)
+  rebateInvoiceList: [{ label: 'New Rebate', path: ROUTES.rebateInvoiceCreate }],
   invoiceList: [
     { label: 'New Quick Invoice', path: ROUTES.invoiceCreateQuick },
     { label: 'New Detailed Invoice', path: ROUTES.invoiceCreate },
+    { label: 'New Commercial Invoice', path: ROUTES.zraCommercialInvoice },
+  ],
+  // The Abandoned menu entry opens the same list (list.php?search_status=3), so the same three buttons.
+  invoiceAbandoned: [
+    { label: 'New Quick Invoice', path: ROUTES.invoiceCreateQuick },
+    { label: 'New Detailed Invoice', path: ROUTES.invoiceCreate },
+    { label: 'New Commercial Invoice', path: ROUTES.zraCommercialInvoice },
   ],
   // fourn/facture/list.php's title bar: the same pair for purchase invoices.
   vendorInvoiceList: [
     { label: 'New Quick Invoice', path: ROUTES.vendorInvoiceCreateQuick },
     { label: 'New Detailed Invoice', path: ROUTES.vendorInvoiceCreate },
   ],
+  // societe/list.php?type=p's title bar says "New Third Party" (checked 4 Dec 2026).
+  prospectList: [{ label: 'New Third Party', path: ROUTES.prospectsCreate }],
+  // The list pages rebuilt by the Dec 2026 server update (acws-list) name their buttons this way (checked on newecuenta 10 Dec 2026):
+  // commande/list.php "+ New order", comm/propal/list.php "+ New proposal", contrat/list.php "+ New contract" and "Services".
+  orderList: [{ label: 'New order', path: ROUTES.orderCreate }],
+  quotationList: [{ label: 'New proposal', path: ROUTES.quotationCreate }],
+  contractList: [
+    { label: 'New contract', path: ROUTES.contractCreate },
+    { label: 'Services', path: ROUTES.contractServices },
+  ],
+  contactList: [{ label: 'New contact', path: ROUTES.contactCreate }],
+  // societe/list.php?type=f "New Vendor", contact/list.php?type=f "New contact" (newecuenta 14 Dec 2026)
+  vendorList: [{ label: 'New Vendor', path: ROUTES.vendorCreate }],
+  vendorContactList: [{ label: 'New contact', path: ROUTES.vendorContactCreate }],
+  // compta/bank/list.php "New" (newecuenta 14 Dec 2026)
+  bankingAccounts: [{ label: 'New', path: ROUTES.bankingNewAccount }],
+  // The customer group page has one button, "+ Customer Group", which the page puts in the banner itself; no generic "New …" here.
+  customerGroupList: [],
+  // Products & Services has one "+ New" button, which the page puts in the banner itself.
+  productList: [],
+  serviceList: [],
+  // user/group/list.php's title bar has one "+ New group" button (newecuenta 12 Dec 2026).
+  userGroupList: [{ label: 'New group', path: ROUTES.userGroupCreate }],
 }
 
 // The nav menu's own crumb for a route is sometimes too generic next to the
@@ -57,24 +98,145 @@ const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
 // for the routes listed here.
 const TITLE_OVERRIDES: Record<string, string> = {
   invoiceList: 'Sales Invoices',
-  productPriceList: 'Product Price List',
+  invoiceAbandoned: 'Sales Invoices',
+  invoiceDetail: 'Sales Invoice Details',
+  // the classic ZRA pages' own headings (newecuenta, 11 Dec 2026); the menu labels differ
+  zraImport: 'ZRA ASYCUDA Import Items',
+  asycudaPurchase: 'Create Asycuda purchase invoice',
+  zraCommercialInvoice: 'New invoice - Wizard',
+  zraInvoiceDetails: 'ZRA Sales List',
+  zraPendingSales: 'Pending Sales',
+  rebateInvoiceCreate: 'Value credit notes',
+  zraCustomerInfo: 'ZRA Customer',
+  zraUnuploadedCustomers: 'Un-uploaded Customers/Vendors',
+  zraAutomaticPurchase: 'ZRA Purchases',
+  zraPendingPurchase: 'Pending Purchase',
+  zraItemDetails: 'ZRA Item Details',
+  zraStockList: 'ZRA Stock List',
+  zraRrpItemList: 'ZRA RRP Item Details',
+  zraUnuploadedProducts: 'Un-uploaded Products/Services',
+  zraPrincipals: 'RVAT transactions',
+  // the classic Products pages' own headings (newecuenta, 11 Dec 2026)
+  lotsSerials: 'List of lot/serials',
+  variantAttributes: 'Variant attributes for products',
+  productStats: 'Statistics',
+  serviceStats: 'Statistics',
+  // the classic Warehouses pages' own headings (newecuenta, 11 Dec 2026)
+  warehouseList: 'Warehouse Details',
+  warehouseCreate: 'New warehouse / Stock Location',
+  inventoryList: 'Inventories',
+  inventoryCreate: 'Inventories',
+  landedCostCreate: 'Create Landed Cost',
+  landedCostList: 'List Landed Cost',
+  shipmentList: 'Shipment',
+  shipmentDraft: 'List of shipments',
+  shipmentValidated: 'List of shipments',
+  shipmentProcessed: 'List of shipments',
+  shipmentStatistics: 'Shipments',
+  packingList: 'Packing Details',
+  receptionsArea: 'Receptions',
+  receptionStatistics: 'Receptions',
+  receptionCreate: 'Waiting For Reception',
+  receptionList: 'List of receptions',
+  receptionDraft: 'List of receptions',
+  receptionValidated: 'List of receptions',
+  receptionProcessed: 'List of receptions',
+  creditNoteOrderList: 'ReturnOrders',
+  stockMovementsList: 'List of Stock Movements',
+  minMaxStock: 'Min/Max Stock Level Management',
+  fefoDashboard: 'FEFO Expiry Dashboard',
+  racksArea: 'Racks',
+  shelvesList: 'Racks',
+  racksList: 'Racks',
+  productRackAssign: 'Racks',
+  // the classic list pages' own titles (newecuenta, 10 Dec 2026)
+  customerList: 'Customer List',
+  prospectList: 'Prospect List',
+  vendorList: 'Vendor List',
+  orderList: 'Orders',
+  quotationList: 'List of Quotations',
+  contractList: 'List of contracts',
+  // contact/index.php (both contact list menu entries open it)
+  contactList: 'Contacts/Addresses',
+  // compta/facture/invoicetemplate_list.php titles itself "Recurring invoices" since the Dec 2026 update
+  invoiceTemplates: 'Recurring invoices',
+  contractServices: 'List of services',
+  invoiceAdvancePayments: 'Customer Advance Payments',
+  // commande/stats/index.php and comm/propal/stats/index.php page titles
+  orderStats: "Order's statistics",
+  quotationStats: "Quotation's statistics",
+  // compta/facture/stats/index.php titles itself "Statistics"
+  invoiceStats: 'Statistics',
+  // compta/paiement/list.php titles itself "Payments received" (10 Dec 2026)
+  paymentsList: 'Payments received',
+  // compta/paiement/rapport.php: "Payments reports for <year>" (the JSON's title), the current year when the page opens
+  paymentsReport: `Payments reports for ${new Date().getFullYear()}`,
+  // the live product list page is titled "Products & Services" (product/allproducts.php, checked 9 Dec 2026)
+  productList: 'Products & Services',
+  // the Service List menu entry opens that same page
+  serviceList: 'Products & Services',
+  // societe/new_card.php (customer groups) titles itself "Customer Group List" (checked 4 Dec 2026).
+  customerGroupList: 'Customer Group List',
+  // create and edit open as a panel over the list, so the page behind keeps the list title
+  customerGroupCreate: 'Customer Group List',
+  customerGroupEdit: 'Customer Group List',
+  // commande/salesorder/index_v2.php heads itself "New Sales Order" (newecuenta 10 Dec 2026)
+  orderCreate: 'New Sales Order',
+  // the live create pages head themselves this way (newecuenta 10 Dec 2026)
+  invoiceCreateQuick: 'New Sales Invoice',
+  invoiceCreate: 'New invoice',
+  contractCreate: 'New Contract',
+  quotationCreate: 'New Quotation',
+  productPriceList: 'Product Prices',
+  productImport: 'Product Import Wizard',
+  customerTags: 'Customers tags/categories area',
+  userTags: 'Users tags/categories area',
+  contactTags: 'Contacts tags/categories area',
+  importCustomers: 'Import',
   productTags: 'Products/Services tags/categories area',
-  ledgerDashboard: 'Operations - View By Accounting Account (Ledger)',
+  // accountancy/ledger_dashboard.php titles itself "Ledger overview"; the by-account report keeps its classic title.
+  ledgerDashboard: 'Ledger overview',
+  // userprofile/list.php, the page the live Users Dashboard menu entry opens, is titled "Employees".
+  usersDashboard: 'Employees',
+  userDetail: 'Employees',
+  // the classic Users pages' own headings (newecuenta 12 Dec 2026): user/group/list.php, holiday/list.php
+  userGroupList: 'List of groups',
+  leaveList: 'Holiday Management',
+  ledgerByAccount: 'Operations - View By Accounting Account (Ledger)',
   kitchenBeverageOrders: 'Beverage Order Management',
   kitchenOrderManagement: 'Kitchen Order Management',
   // The Members pages carry the classic pages' own titles (adherents/index.php, list.php, type.php, subscription/list.php, stats/index.php, cartes/carte.php).
   memberDashboard: 'Members area',
   memberList: 'List of members',
+  memberNew: 'New member',
   memberTypes: 'Members types',
   memberSubscriptions: 'List of subscriptions',
   memberStatistics: 'Statistics on subscriptions',
   memberCards: 'Generate visit cards',
+  memberTags: 'Members tags/categories area',
   // The "Classic view" copies of the previous asset module's pages carry that module's own page titles.
   fixedAssetClassicList: 'Asset Area',
   fixedAssetClassicTypes: 'Assets Types',
   fixedAssetClassicCategory: 'Assets Category',
   fixedAssetClassicGroup: 'Asset Group',
   fixedAssetClassicInsurance: 'Insurance Company',
+  // The new asset app (asset/index.php#/…, asset/js/app.js) titles: its four setup tabs share "Asset setup".
+  fixedAssetList: 'Fixed assets',
+  fixedAssetDashboard: 'Dashboard',
+  fixedAssetReports: 'Asset reports',
+  fixedAssetTypes: 'Asset setup',
+  fixedAssetCategory: 'Asset setup',
+  fixedAssetGroup: 'Asset setup',
+  fixedAssetInsuranceCompany: 'Asset setup',
+  // The Layby pages carry the classic titles (installment/list.php "Layby plans", details.php "Layby plan", receipt.php "Payment receipt");
+  // the route keys would read "Installment List" / "Installment Details" / "Installment Detail Pattern".
+  installmentList: 'Layby plans',
+  installmentDetail: 'Layby plan',
+  installmentDetailPattern: 'Layby plan',
+  installmentReceiptDetail: 'Payment receipt',
+  // the lead and deal records with a tab in the path (/lead-management/leads/24/history)
+  leadDetailPattern: 'Lead Details',
+  dealDetailPattern: 'Deal Details',
 }
 
 function routeMatches(pattern: string, pathname: string) {
@@ -374,6 +536,10 @@ export function PageBanner({ sections, pathname }: { sections: NavSection[]; pat
           <div className="min-w-0">
             <h1 className="text-base font-semibold text-white">{shownTitle}</h1>
           </div>
+          <div
+            ref={setBannerNoteSlot}
+            className="banner-note hidden min-w-0 flex-1 truncate border-l border-sky-300/30 pl-3 text-xs italic tracking-wide text-sky-100/85 md:not-empty:block"
+          />
         </div>
       {hoisted.length > 0 && (
         <div className="relative z-10 ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-2">

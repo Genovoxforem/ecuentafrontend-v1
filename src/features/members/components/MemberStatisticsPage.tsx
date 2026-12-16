@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
-import { MEMBER_PAGES, useMemberTables } from '../membersClassic.data'
+import { MEMBER_PAGES, useMemberTables, type MemberPage } from '../membersClassic.data'
 import { MemberClassicTable } from './MemberClassicTable'
 
-// The six tabs of adherents/stats: Subscriptions, Country, Region, State/Province, City, By nature. Each tab is its own classic page.
+// The six tabs of the classic adherents/stats pages: Subscriptions (stats.php), Country, Region, State/Province, City, By nature
+// (stats.php?breakdown=country|region|state|town|nature, M-4), with the classic columns and the "No validated members found" line.
 const TABS = [
   { key: 'subscriptions', label: 'Subscriptions', path: MEMBER_PAGES.statsSubscriptions, title: 'Statistics on subscriptions' },
   { key: 'country', label: 'Country', path: MEMBER_PAGES.statsCountry, title: 'Members statistics by country' },
@@ -13,7 +14,7 @@ const TABS = [
   { key: 'nature', label: 'By nature', path: MEMBER_PAGES.statsNature, title: 'Members statistics by nature' },
 ] as const
 
-function StatsTab({ path, title }: { path: string; title: string }) {
+function StatsTab({ path, title }: { path: MemberPage; title: string }) {
   const { data, isLoading, isError, error, refetch } = useMemberTables(path)
   if (isLoading) return <LegacyLoadingCard label={`Loading ${title.toLowerCase()}…`} />
   if (isError) return <LegacyErrorCard title={`Couldn't load ${title.toLowerCase()}`} message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />

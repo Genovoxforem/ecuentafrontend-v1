@@ -7,6 +7,14 @@ import { ROUTES } from '../../../../routes'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 
+// the type buttons of the live page (accountancy/admin/subaccount.php on newecuenta, 14 Dec 2026)
+const TYPE_TABS: { label: string; value: string }[] = [
+  { label: 'All', value: '' },
+  { label: 'Customers', value: 'Customer' },
+  { label: 'Suppliers', value: 'Supplier' },
+  { label: 'Employees', value: 'Employee' },
+]
+
 const TYPE_BADGE_CLS: Record<string, string> = {
   Customer: 'text-info-fg',
   Supplier: 'text-brand',
@@ -29,7 +37,7 @@ export function ChartOfIndividualAccountsList() {
     const all = rows ?? []
     const q = search.trim().toLowerCase()
     return all.filter((r) => {
-      if (typeFilter && r.type !== typeFilter) return false
+      if (typeFilter && r.type !== typeFilter && !(typeFilter === 'Supplier' && r.type === 'Vendor')) return false
       if (!q) return true
       return r.accountNumber.toLowerCase().includes(q) || r.label.toLowerCase().includes(q)
     })
@@ -55,16 +63,24 @@ export function ChartOfIndividualAccountsList() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search account or label…"
+              placeholder="Search account number or name…"
+              aria-label="Search account number or name"
               className={`${inputCls} pl-8 w-64`}
             />
           </div>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={`${inputCls} appearance-none`}>
-            <option value="">All types</option>
-            <option value="Customer">Customer</option>
-            <option value="Supplier">Supplier</option>
-            <option value="Employee">Employee</option>
-          </select>
+          <div className="flex items-center gap-1" role="group" aria-label="Type">
+            {TYPE_TABS.map((t) => (
+              <button
+                key={t.label}
+                type="button"
+                aria-pressed={typeFilter === t.value}
+                onClick={() => setTypeFilter(t.value)}
+                className={`h-8 rounded-md px-3 text-xs font-semibold ${typeFilter === t.value ? 'bg-brand text-white' : 'border border-border text-text hover:bg-surface-hover'}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
           {rows && <span className="ml-auto text-xs text-text-faint">{filteredRows.length.toLocaleString()} accounts</span>}
         </div>
 
@@ -72,8 +88,8 @@ export function ChartOfIndividualAccountsList() {
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
-                <th className="font-medium px-3 py-2 whitespace-nowrap">Account Number</th>
-                <th className="font-medium px-3 py-2 whitespace-nowrap">Label</th>
+                <th className="font-medium px-3 py-2 whitespace-nowrap">Account number</th>
+                <th className="font-medium px-3 py-2 whitespace-nowrap">Name</th>
                 <th className="font-medium px-3 py-2 text-center whitespace-nowrap">Type</th>
                 <th className="font-medium px-3 py-2 text-center whitespace-nowrap">Reconcilable</th>
                 <th className="font-medium px-3 py-2 text-center whitespace-nowrap">Action</th>

@@ -3,6 +3,7 @@ import { LoaderCircle } from 'lucide-react'
 import { RealToggle } from '../../settings/components/RealToggle'
 import { useReceiptSetup, useSaveReceiptSetup, useSetPrintMethod, type PrintMethod } from '../receiptSetup.queries'
 import type { TabHandle } from './tabHandle'
+import { ReceiptPrinterPanel } from './ReceiptPrinterPanel'
 
 const fieldCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30 w-full'
 const YES_NO: [string, string][] = [
@@ -10,9 +11,9 @@ const YES_NO: [string, string][] = [
   ['0', 'No'],
 ]
 
-const METHODS: { key: PrintMethod; name: string; desc: string; setupHref?: string }[] = [
+const METHODS: { key: PrintMethod; name: string; desc: string; setup?: boolean }[] = [
   { key: 'browser', name: 'Browser', desc: 'Simple and easy receipt printing. Only a few parameters to configure the receipt. Print via browser.' },
-  { key: 'receiptprinter', name: 'Ecuenta Receipt Printer', desc: 'Powerful method with a lot of parameters. Full customizable with templates. Cannot print from the cloud.', setupHref: '/admin/receiptprinter.php' },
+  { key: 'receiptprinter', name: 'Ecuenta Receipt Printer', desc: 'Powerful method with a lot of parameters. Full customizable with templates. Cannot print from the cloud.', setup: true },
   { key: 'takeposconnector', name: 'TakePOS Connector', desc: 'External module with extra features. Posibility to print from the cloud.' },
 ]
 
@@ -27,6 +28,7 @@ export const ReceiptSetupTab = forwardRef<TabHandle>(function ReceiptSetupTab(_p
   const [showCustomer, setShowCustomer] = useState<'0' | '1'>('1')
   const [printPaymentMethod, setPrintPaymentMethod] = useState<'0' | '1'>('1')
   const [autoPrintTickets, setAutoPrintTickets] = useState<'0' | '1'>('1')
+  const [printerSetup, setPrinterSetup] = useState(false)
 
   useEffect(() => {
     if (!setup) return
@@ -58,6 +60,7 @@ export const ReceiptSetupTab = forwardRef<TabHandle>(function ReceiptSetupTab(_p
 
   return (
     <div className="space-y-5">
+      {printerSetup && <ReceiptPrinterPanel onClose={() => setPrinterSetup(false)} />}
       <div>
         <h3 className="font-semibold text-text! mb-2">Print method</h3>
         <div className="rounded-lg border border-border overflow-hidden">
@@ -75,12 +78,12 @@ export const ReceiptSetupTab = forwardRef<TabHandle>(function ReceiptSetupTab(_p
                   <td className="px-3 py-2.5 font-medium text-text!">{m.name}</td>
                   <td className="px-3 py-2.5 text-text-muted">
                     {m.desc}
-                    {m.setupHref && (
+                    {m.setup && (
                       <>
                         {' '}
-                        <a href={m.setupHref} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                        <button type="button" onClick={() => setPrinterSetup(true)} className="text-brand hover:underline">
                           Setup
-                        </a>
+                        </button>
                       </>
                     )}
                   </td>

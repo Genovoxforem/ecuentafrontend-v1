@@ -1,5 +1,5 @@
 // "Holiday Management" (classic holiday/list.php): the 5 stat cards and the leave requests, both filled from
-// payroll/fapi/leave_list.php (leaveFapi.ts).
+// holiday/fapi/list.php (leaveFapi.ts; payroll/fapi/leave_list.php answers 404 since 12 Dec 2026).
 
 export interface HolidayStats {
   employees: number

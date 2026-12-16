@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fapi } from '../../api/axios'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
-import { fetchAllPages, usDate } from '../../api/fapiRow'
+import { usDate } from '../../api/fapiRow'
 import { fetchShipmentsFapi } from './shipmentListEnriched.queries'
 import { fetchWarehouseDashboard } from './warehouses.queries'
 import { customerLookupsQuery } from '../customers/thirdPartyOptions.queries'
@@ -12,7 +12,6 @@ import { todayIso } from '../../shared/localCollection'
 import { formatServerDateTime } from '../../utils/format'
 import type {
   WarehouseListRow,
-  InventoryListRow,
   WarehouseCard,
   InventoryCard,
   WarehouseMovementsData,
@@ -29,7 +28,7 @@ import type {
 const WH_FAPI = '/product/stock/fapi/warehouse.php'
 const INV_FAPI = '/product/stock/fapi/inventory.php'
 
-export type { WarehouseListRow, InventoryListRow }
+export type { WarehouseListRow }
 
 const WAREHOUSE_LIST_KEY = ['warehouses', 'realList'] as const
 
@@ -104,6 +103,8 @@ export interface NewWarehouseInput {
   phone: string
   fax: string
   status: 'Open' | 'Closed'
+  /** tag ids, sent as `categories` like the live warehouse form */
+  categories?: number[]
 }
 
 // 409 on a duplicate ref (the ref is the warehouse's name in this schema); fk_parent is accepted as parent_id.
@@ -113,7 +114,7 @@ export function useCreateWarehouseReal() {
     mutationFn: async (input: NewWarehouseInput) => {
       const d = await fapiPost<any>(
         WH_FAPI,
-        { ref: input.ref, lieu: input.shortName, parent_id: Number(input.fkParent) || 0, description: input.description, address: input.address, zip: input.zip, town: input.city, country_id: Number(input.countryId) || undefined, phone: input.phone, fax: input.fax, status: input.status === 'Open' ? 1 : 0 },
+        { ref: input.ref, lieu: input.shortName, parent_id: Number(input.fkParent) || 0, description: input.description, address: input.address, zip: input.zip, town: input.city, country_id: Number(input.countryId) || undefined, phone: input.phone, fax: input.fax, status: input.status === 'Open' ? 1 : 0, ...(input.categories?.length ? { categories: input.categories } : {}) },
         { action: 'create' },
       )
       return { id: Number(d.warehouse?.id ?? d.id) }
@@ -364,33 +365,6 @@ export function useGenerateWarehouseDoc(id: string | undefined) {
 
 const INVENTORY_LIST_KEY = ['warehouses', 'inventoryList'] as const
 
-function useInventoryListQuery() {
-  return useQuery({
-    queryKey: INVENTORY_LIST_KEY,
-    queryFn: async (): Promise<InventoryListRow[]> => {
-      const items = await fetchAllPages((page) => fapiGet<any>(INV_FAPI, { page, limit: 100 }))
-      return items.map(
-        (i): InventoryListRow => ({
-          id: Number(i.id),
-          ref: i.ref || `(PROV${i.id})`,
-          label: i.title ?? '',
-          warehouseId: i.warehouse_id ? Number(i.warehouse_id) : null,
-          warehouseLabel: i.warehouse_ref ?? '',
-          productLabel: i.product_ref ?? '',
-          valueDate: usDate(i.date_inventory),
-          statusLabel: i.status_label ?? '',
-        }),
-      )
-    },
-    staleTime: 1000 * 30,
-  })
-}
-
-export function useInventoryList() {
-  const { data, isLoading, isError, error, refetch } = useInventoryListQuery()
-  return { inventories: data ?? [], isLoading, isError, error, refetch }
-}
-
 // inventory.php?id=: the inventory with its lines, totals and available_actions (allowed + the reason when not).
 // There is no modify action (title / date) and no linked-events or email API for an inventory yet.
 export function useInventoryDetail(id: string | undefined) {
@@ -420,27 +394,6 @@ export function useInventoryDetail(id: string | undefined) {
       }
     },
     enabled: !!id,
-  })
-}
-
-export interface NewInventoryInput {
-  ref: string
-  label: string
-  warehouseId: string
-  productId: string
-  valueDate: string
-}
-
-export function useCreateInventoryReal() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (input: NewInventoryInput) => {
-      const d = await fapiPost<any>(INV_FAPI, { warehouse_id: Number(input.warehouseId) || undefined, product_id: Number(input.productId) || undefined, title: input.label || input.ref, date_inventory: input.valueDate }, { action: 'create' })
-      return { id: Number(d.inventory?.id ?? d.id) }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: INVENTORY_LIST_KEY })
-    },
   })
 }
 

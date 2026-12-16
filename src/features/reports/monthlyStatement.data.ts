@@ -1,16 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import { parseLegacyJson } from '../../shared/legacyHtmlFetch'
+import { fapiGet } from '../../api/fapiEnvelope'
 import { fmt, fmtInt, num, pct, type Numeric } from './reportFormat'
 
-// custom/reports/monthly_statement_ajax.php: the pure-JSON companion of the classic Monthly Statement Report page
-// (custom/reports/monthly_statement_report.php), read live on newecuenta on 10 Nov 2026. It runs on the classic SESSION cookie only: with the
-// X-API-Key header alone it answers 200 with the classic login page (BUG-95), so a missing session surfaces as NOT_SIGNED_IN_MESSAGE.
+// custom/reports/fapi/monthly_statement.php (API #451, key-authenticated, 3 Dec 2026): the same object as the classic-session ajax of the Monthly
+// Statement Report page (custom/reports/monthly_statement_ajax.php, no longer called), wrapped in the fapi envelope.
 //   ?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD                 the whole statement (one object, the blocks below)
-//   ?action=get_invoices&type=sales|purchase&status=paid|unpaid|previous_unpaid|upcoming&start_date&end_date&page&limit   the invoices behind a count
-// Numbers come back as numbers, SUMs over no rows as null; list rows (get_invoices) come back with string amounts.
+//   ?action=get_invoices&type=sales|purchase&status=paid|unpaid|previous_unpaid|upcoming&start_date&end_date&page&limit   the invoices behind a count,
+//   as items [{id, ref, date, total_ttc, due_date, socid, customer}] (mapped below to the row the accordion shows)
+// Numbers come back as numbers, SUMs over no rows as null.
 // The figures are read and shown as the classic page shows them (same formulas in statementKpis / the P&L rows below), nothing is recomputed.
 
-const URL = '/custom/reports/monthly_statement_ajax.php'
+const URL = '/custom/reports/fapi/monthly_statement.php'
 
 type Count = number | null
 
@@ -201,20 +201,31 @@ export type InvoiceKind = 'sales' | 'purchase'
 export type InvoiceGroup = 'paid' | 'unpaid' | 'previous_unpaid' | 'upcoming'
 
 export async function loadMonthlyStatement(start: string, end: string): Promise<MonthlyStatement> {
-  const res = await fetch(`${URL}?${new URLSearchParams({ start_date: start, end_date: end })}`, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`The monthly statement answered HTTP ${res.status}.`)
-  const data = await parseLegacyJson<MonthlyStatement>(res)
-  if (!data.success) throw new Error(data.error || 'The monthly statement answered with an error.')
+  const data = await fapiGet<MonthlyStatement>(URL, { start_date: start, end_date: end })
+  if (data.success === false) throw new Error(data.error || 'The monthly statement answered with an error.')
   return data
+}
+
+interface FapiStatementInvoice {
+  id: number
+  ref: string
+  date: string
+  total_ttc: Numeric
+  due_date: string | null
+  customer?: string | null
+  supplier?: string | null
+  vendor?: string | null
+}
+
+export function mapStatementInvoice(r: FapiStatementInvoice, type: InvoiceKind): StatementInvoice {
+  const party = r.customer ?? r.supplier ?? r.vendor ?? null
+  return { rowid: r.id, ref: r.ref, datef: r.date, total_ttc: r.total_ttc, date_lim_reglement: r.due_date, ...(type === 'sales' ? { customer: party } : { supplier: party }) }
 }
 
 // The invoices behind one of the counts (the classic page loads them when an accordion is opened: first page, 100 rows).
 export async function loadStatementInvoices(type: InvoiceKind, status: InvoiceGroup, start: string, end: string): Promise<StatementInvoice[]> {
-  const params = new URLSearchParams({ action: 'get_invoices', type, status, start_date: start, end_date: end, page: '1', limit: '100' })
-  const res = await fetch(`${URL}?${params}`, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`The invoice list answered HTTP ${res.status}.`)
-  const data = await parseLegacyJson<{ success?: boolean; invoices?: StatementInvoice[] }>(res)
-  return data.invoices ?? []
+  const data = await fapiGet<{ items?: FapiStatementInvoice[] }>(URL, { action: 'get_invoices', type, status, start_date: start, end_date: end, page: 1, limit: 100 })
+  return (data.items ?? []).map((r) => mapStatementInvoice(r, type))
 }
 
 export function useMonthlyStatement(start: string, end: string) {

@@ -3,7 +3,7 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useTicketStats } from '../tickets.queries'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 
-// Real via ticket/ticket_stats_ajax.php — same endpoint used for the List
+// ticket/fapi/ticket_stats.php — same endpoint used for the List
 // page's stat cards, shown here as the dedicated "Statistics" nav item's
 // full status breakdown.
 export function TicketStatistics() {

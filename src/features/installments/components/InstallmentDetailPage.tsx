@@ -2,14 +2,14 @@ import { Fragment, useState, type ComponentType, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Printer } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { AssetKpi, Badge, Banner, Cur, EmptyState, FormDialog, KpiRow, NoticeStrip, PageHeading } from '../../fixedAsset/components/AssetUi'
+import { AssetKpi, Badge, Banner, Cur, EmptyState, FormDialog, KpiRow, NoticeStrip } from '../../fixedAsset/components/AssetUi'
 import { DANGER_BTN, DANGER_GHOST_BTN, GHOST_BTN, PRIMARY_BTN, TD, TDR, TH, THR, ledgerPiecePath, useNotice } from '../../fixedAsset/assetUiHelpers'
 import { fmtDate, money } from '../../fixedAsset/assetModels'
 import { ROUTES } from '../../../routes'
 import { useDeletePlan, usePlanAction, usePlanDetail, useReversePayment } from '../installments.data'
 import { openInstallmentPdf } from '../installmentService'
-import { apiFailure, invoicePath, payPath, receiptPath } from '../installmentHelpers'
-import { Meter, QueryStates, StatusBadge } from './InstallmentUi'
+import { apiFailure, invoicePath, paymentName, payPath, planTabPath, receiptPath } from '../installmentHelpers'
+import { InstallmentHeading, Meter, QueryStates, StatusBadge } from './InstallmentUi'
 
 const TABS: Array<[string, string]> = [
   ['overview', 'Overview'],
@@ -24,9 +24,12 @@ const TABS: Array<[string, string]> = [
 // One installment plan (classic installment/details.php): KPI tiles, the actions (record payment, validate, delete draft, cancel, print) and the
 // seven tabs, from installment/api/plans.php?action=get&id=. Every write is one of the classic page's own actions.
 export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: number; className?: string }> }) {
-  const id = Number(useParams().id)
-  const [sp, setSp] = useSearchParams()
-  const tab = TABS.some(([k]) => k === sp.get('tab')) ? (sp.get('tab') as string) : 'overview'
+  const params = useParams()
+  const id = Number(params.id)
+  // The tab is the last path segment (/installments/view/11/history); the older ?tab=history link still opens the same tab.
+  const [sp] = useSearchParams()
+  const wanted = params.tab ?? sp.get('tab')
+  const tab = TABS.some(([k]) => k === wanted) ? (wanted as string) : 'overview'
   const navigate = useNavigate()
   const q = usePlanDetail(id)
   const act = usePlanAction(id)
@@ -48,9 +51,9 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
 
   return (
     <div className="space-y-4">
-      <PageHeading
+      <InstallmentHeading
         icon={icon}
-        title={d ? d.plan.ref : 'Installment plan'}
+        title={d ? d.plan.ref : 'Layby plan'}
         action={
           d && (
             <div className="flex flex-wrap items-center gap-2">
@@ -61,9 +64,9 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
         }
       >
         {d ? `${d.invoice.customer} · invoice ${d.invoice.ref}` : ''}
-      </PageHeading>
+      </InstallmentHeading>
       <NoticeStrip notice={notice} />
-      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the installment plan" />
+      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the layby plan" />
 
       {d && (
         <>
@@ -129,7 +132,7 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
             {TABS.map(([key, label]) => {
               const n = key === 'schedule' ? d.schedule.length : key === 'payments' ? d.payments.length : null
               return (
-                <button key={key} type="button" aria-current={tab === key ? 'page' : undefined} onClick={() => setSp({ tab: key })} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === key ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
+                <button key={key} type="button" aria-current={tab === key ? 'page' : undefined} onClick={() => navigate(planTabPath(id, key))} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === key ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
                   {label}
                   {n !== null ? ` (${n})` : ''}
                 </button>
@@ -230,7 +233,7 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
                       {d.payments.map((x) => (
                         <tr key={x.payment_id} className="border-b border-border last:border-0">
                           <td className={`${TD} whitespace-nowrap`}>{fmtDate(x.date)}</td>
-                          <td className={`${TD} font-bold`}>{x.ref || `#${x.payment_id}`}</td>
+                          <td className={`${TD} font-bold`}>{paymentName(x)}</td>
                           <td className={TD}>
                             {x.mode}
                             <div className="text-xs text-text-muted">{x.bank}</div>
@@ -417,7 +420,7 @@ function Overview({ d }: { d: NonNullable<ReturnType<typeof usePlanDetail>['data
   const { plan: p, invoice: inv } = d
   const events = [
     { date: p.created, text: `Plan ${p.ref} created`, tone: 'info' as const },
-    ...d.payments.map((x) => ({ date: x.date, text: `Payment ${x.ref} — ${money(x.amount)} ${p.currency}${x.status === 'reversed' ? ' (reversed)' : ''}`, tone: x.status === 'reversed' ? ('bad' as const) : ('ok' as const) })),
+    ...d.payments.map((x) => ({ date: x.date, text: `Payment ${paymentName(x)} — ${money(x.amount)} ${p.currency}${x.status === 'reversed' ? ' (reversed)' : ''}`, tone: x.status === 'reversed' ? ('bad' as const) : ('ok' as const) })),
     ...d.schedule
       .filter((x) => x.outstanding > 0)
       .slice(0, 3)
@@ -469,7 +472,7 @@ function Ledger({ d }: { d: NonNullable<ReturnType<typeof usePlanDetail>['data']
   if (d.ledger === null)
     return (
       <Card className="!h-auto">
-        <EmptyState title="No access">The “view installment accounting ledger” right is required.</EmptyState>
+        <EmptyState title="No access">The “view layby accounting ledger” right is required.</EmptyState>
       </Card>
     )
   const dr = d.ledger.reduce((s, l) => s + l.debit, 0)
@@ -478,7 +481,7 @@ function Ledger({ d }: { d: NonNullable<ReturnType<typeof usePlanDetail>['data']
   return (
     <div className="space-y-3">
       <Banner>
-        The invoice is posted by the <b>sales journal</b>; each installment payment is posted by the <b>bank journal</b> (Dr bank / Cr customer receivable) when you transfer it. This module never writes ledger lines itself.
+        The invoice is posted by the <b>sales journal</b>; each layby payment is posted by the <b>bank journal</b> (Dr bank / Cr customer receivable) when you transfer it. This module never writes ledger lines itself.
         {pending ? ' Some payments are not transferred yet — run the Bank journal.' : ''}
       </Banner>
       <Card className="!h-auto !p-0">

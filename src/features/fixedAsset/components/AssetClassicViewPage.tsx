@@ -8,8 +8,8 @@ import { CLASSIC_HIDDEN_COLUMNS, CLASSIC_VIEWS, useClassicAssetView, type Classi
 import { GHOST_BTN } from '../assetUiHelpers'
 import { PageHeading } from './AssetUi'
 
-// The "Classic view" of the asset pages: the previous asset module's page (asset_old/...), shown here with its own columns and rows. It is a
-// read view; adding and editing happen on the new pages, which work on the same records.
+// The "previous version" pages of the asset module (Asset Area, Types, Category, Group, Insurance Company): read-only lists on the key-authenticated
+// asset/fapi endpoints (assetClassicView.data.ts). Adding and editing happen on the new pages, which work on the same records.
 export function AssetClassicViewPage({ view, icon }: { view: ClassicAssetView; icon: ComponentType<{ size?: number; className?: string }> }) {
   const { title, newPage } = CLASSIC_VIEWS[view]
   const { data, isLoading, isError, error, refetch } = useClassicAssetView(view)

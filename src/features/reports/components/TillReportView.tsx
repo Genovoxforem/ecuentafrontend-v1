@@ -2,15 +2,21 @@ import { useMemo, useState } from 'react'
 import { Receipt } from 'lucide-react'
 import { LegacyReportTable } from '../../../shared/components/table/LegacyReportTable'
 import { monthEnd, monthStart } from '../reportFormat'
-import { INVOICE_STATUS_OPTIONS, INVOICE_TYPE_OPTIONS, invoicesTable, useClassicInvoices, useReportUsers, type InvoiceStatusFilter, type InvoiceTypeFilter } from '../classicInvoices.data'
-import { inputCls, RangeBar, ReportError, ReportLoading } from './ReportWidgets'
+import { INVOICE_STATUS_OPTIONS, INVOICE_TYPE_OPTIONS, type InvoiceStatusFilter, type InvoiceTypeFilter } from '../classicInvoices.data'
+import { tillReportTable, useTillReport, type TillReportItem } from '../tillReport.data'
+import { inputCls, RangeBar, ReportError, ReportLoading, SelectField } from './ReportWidgets'
 import { RadioPills } from './RadioPills'
 import { PaymentSummary } from './SalesInvoicesReportView'
 
-// "Till Report" of the Reports Center (classic compta/facture/tillreport.php, titled "Sales Invoices"): the invoice list of the period with a Till and an
-// Employee filter. "All Tills" lists every invoice, as the classic page does (on newecuenta 91 invoices, 49,641.79 for 2026); a till lists the POS invoices
-// of that terminal (the invoice's pos_source: Terminal 1 = 19 invoices, 1,559.15, the same as the classic page). Employee is the invoice author.
-// The 13 columns are the classic ones, read from the same endpoint as Sales Invoices (classicInvoices.data.ts).
+const STATUS_FILTER: Record<Exclude<InvoiceStatusFilter, ''>, string[]> = {
+  '1': ['unpaid', 'due'],
+  '4': ['partially paid', 'partially_paid'],
+  '2': ['paid'],
+  '3': ['cancelled', 'canceled'],
+}
+
+const EMPTY_ITEMS: TillReportItem[] = []
+
 export function TillReportView() {
   const [range, setRange] = useState({ start: monthStart(), end: monthEnd() })
   const [till, setTill] = useState('')
@@ -18,12 +24,46 @@ export function TillReportView() {
   const [type, setType] = useState<InvoiceTypeFilter>('')
   const [status, setStatus] = useState<InvoiceStatusFilter>('')
   const [mode, setMode] = useState('')
-  const users = useReportUsers()
-  const q = useClassicInvoices({ from: range.start, to: range.end, type, status, userId: employee })
+  const q = useTillReport(range.start, range.end)
 
-  const tills = useMemo(() => [...new Set((q.data?.invoices ?? []).map((i) => i.posSource).filter((x): x is string => !!x))].sort((a, b) => Number(a) - Number(b)), [q.data])
-  const rows = useMemo(() => (q.data?.invoices ?? []).filter((i) => (!till || i.posSource === till) && (!mode || i.paymentMode === mode)), [q.data, till, mode])
-  const table = useMemo(() => invoicesTable(rows, 'till'), [rows])
+  const items = q.data?.items ?? EMPTY_ITEMS
+  const tills = useMemo(() => [...new Set(items.map((item) => item.pos_source == null ? '' : String(item.pos_source)).filter(Boolean))].sort((a, b) => Number(a) - Number(b)), [items])
+  const employees = useMemo(() => [...new Set(items.map((item) => item.author).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items])
+  const paymentTypes = useMemo(() => [...new Set(items.map((item) => item.payment_type?.label ?? '').filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items])
+  const paymentSummary = useMemo(() => {
+    const totals = new Map<string, { invoiceCount: number; amount: number }>()
+    for (const item of items) {
+      const statusLabel = item.status_label.trim().toLowerCase()
+      if (
+        (employee && item.author !== employee) ||
+        (type && String(item.type ?? '') !== type) ||
+        (status && !STATUS_FILTER[status].includes(statusLabel))
+      ) {
+        continue
+      }
+      const label = item.payment_type?.label || 'Not Specified'
+      const entry = totals.get(label) ?? { invoiceCount: 0, amount: 0 }
+      entry.invoiceCount += 1
+      entry.amount += Number(item.total_ttc) || 0
+      totals.set(label, entry)
+    }
+    return [...totals].map(([mode, value]) => ({ mode, ...value }))
+  }, [items, employee, type, status])
+  const rows = useMemo(
+    () =>
+      items.filter((item) => {
+        const statusLabel = item.status_label.trim().toLowerCase()
+        return (
+          (!till || String(item.pos_source ?? '') === till) &&
+          (!employee || item.author === employee) &&
+          (!type || String(item.type ?? '') === type) &&
+          (!status || STATUS_FILTER[status].includes(statusLabel)) &&
+          (!mode || item.payment_type?.label === mode)
+        )
+      }),
+    [items, till, employee, type, status, mode],
+  )
+  const table = useMemo(() => tillReportTable(rows), [rows])
 
   return (
     <div className="space-y-4">
@@ -46,13 +86,14 @@ export function TillReportView() {
           <span className="mb-1 block">Employee</span>
           <select value={employee} onChange={(e) => setEmployee(e.target.value)} className={`${inputCls} min-w-36`} aria-label="Employee">
             <option value="">All Employee</option>
-            {(users.data ?? []).map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
+            {employees.map((name) => (
+              <option key={name} value={name}>
+                {name}
               </option>
             ))}
           </select>
         </label>
+        <SelectField label="Payment Type" value={mode} onChange={setMode} options={paymentTypes.map((label) => ({ value: label, label }))} />
         <RadioPills label="Type" value={type} options={INVOICE_TYPE_OPTIONS} onChange={setType} />
         <RadioPills label="Status" value={status} options={INVOICE_STATUS_OPTIONS} onChange={setStatus} />
       </RangeBar>
@@ -64,8 +105,7 @@ export function TillReportView() {
       {q.isError && <ReportError error={q.error} onRetry={() => q.refetch()} />}
       {q.data && (
         <>
-          {/* the classic page prints the Payment Summary of the period; it is the server's figure for every till, so it is not shown for one till */}
-          {!till && <PaymentSummary items={q.data.payments} selected={mode} onSelect={setMode} />}
+          {!till && <PaymentSummary items={paymentSummary} selected={mode} onSelect={setMode} />}
           <LegacyReportTable title="Till Report" table={table} />
         </>
       )}

@@ -111,13 +111,13 @@ export function InvoiceDetail() {
                     <Icon size={14} className="shrink-0" />
                     {label}
                     {key === 'notes' && !!notesBadge && (
-                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-[10px] font-semibold">{notesBadge}</span>
+                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-xs font-semibold">{notesBadge}</span>
                     )}
                     {key === 'documents' && data.invoice.nb_files > 0 && (
-                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-[10px] font-semibold">{data.invoice.nb_files}</span>
+                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-xs font-semibold">{data.invoice.nb_files}</span>
                     )}
                     {key === 'agenda' && !!agendaCount && (
-                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-[10px] font-semibold">{agendaCount}</span>
+                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-xs font-semibold">{agendaCount}</span>
                     )}
                   </button>
                 ))}

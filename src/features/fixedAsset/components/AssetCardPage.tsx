@@ -9,7 +9,7 @@ import { AssetApiError } from '../assetService'
 import { useAssetOptions } from '../assetList.data'
 import { useAssetAction, useAssetCard } from '../assetCard.data'
 import { METHOD_LABEL, MODE_LABEL, fmtDate, int, isoDate, money, previousMonth, type AssetCard, type AssetOptions, type DepMethod } from '../assetModels'
-import { AssetKpi, Banner, Cur, FormDialog, KpiRow, LifecycleBadge, NoticeStrip, Badge, AssetSubNav, ClassicViewLink } from './AssetUi'
+import { AssetKpi, Banner, Cur, FormDialog, KpiRow, LifecycleBadge, NoticeStrip, Badge, AssetSubNav } from './AssetUi'
 import { DANGER_BTN, DANGER_GHOST_BTN, GHOST_BTN, PRIMARY_BTN, failureText, ledgerPiecePath, useNotice, type FormItem, type FormValues } from '../assetUiHelpers'
 
 // The five tabs after Overview are read by a click, so they load with it (their own chunk).
@@ -25,6 +25,7 @@ type Dialog =
   | { kind: 'service' }
   | { kind: 'post' }
   | { kind: 'move' }
+  | { kind: 'method' }
   | { kind: 'dispose' }
   | { kind: 'reverse'; piece: number }
   | { kind: 'units'; period: string }
@@ -159,14 +160,15 @@ function editForm(a: AssetCard, opts: AssetOptions): { items: FormItem[]; initia
       { key: 'type_id', label: 'Type', type: 'select', options: opts.types, required: true },
       { key: 'group_id', label: 'Group', type: 'select', options: opts.groups, blank: '— none —' },
       { key: 'cost', label: 'Cost', type: 'num', disabled: a.acq_mode === 'purchase' },
-      { key: 'residual_value', label: 'Residual value', type: 'num' },
+      // view.js (Dec 2026): residual, opening depreciation and the method's own fields show only for the method picked (or the asset's own).
+      { key: 'residual_value', label: 'Residual value', type: 'num', show: (x) => (x.method || a.method) !== 'none' },
       { key: 'acquisition_date', label: 'Acquired', type: 'date' },
       { key: 'in_service_date', label: 'In service', type: 'date' },
-      { key: 'opening_accum', label: 'Opening accumulated depreciation', type: 'num', show: () => a.acq_mode === 'opening' },
+      { key: 'opening_accum', label: 'Opening accumulated depreciation', type: 'num', show: (x) => a.acq_mode === 'opening' && (x.method || a.method) !== 'none' },
       { key: 'method', label: 'Method', type: 'select', options: [{ id: '', label: 'Type default' }, ...(Object.keys(METHOD_LABEL) as DepMethod[]).map((m) => ({ id: m, label: METHOD_LABEL[m] }))] },
-      { key: 'life_months', label: 'Useful life (months)', type: 'num' },
-      { key: 'rate', label: 'Annual rate %', type: 'num' },
-      { key: 'total_units', label: 'Lifetime units', type: 'num' },
+      { key: 'life_months', label: 'Useful life (months)', type: 'num', show: (x) => ['linear', 'units'].includes(x.method || a.method) },
+      { key: 'rate', label: 'Annual rate %', type: 'num', show: (x) => (x.method || a.method) === 'declining' },
+      { key: 'total_units', label: 'Lifetime units', type: 'num', show: (x) => (x.method || a.method) === 'units' },
     )
   }
   items.push(
@@ -196,7 +198,7 @@ function editForm(a: AssetCard, opts: AssetOptions): { items: FormItem[]; initia
   return { items, initial }
 }
 
-// The card of one asset (classic asset/view.php) on asset/api/assets.php (action=get and the card's actions). The values, tabs, buttons,
+// The card of one asset (classic asset/view.php) on asset/fapi/assets.php (action=get and the card's actions). The values, tabs, buttons,
 // dialogs and their wording are the classic page's.
 export function AssetCardPage() {
   const id = Number(useParams().id)
@@ -324,7 +326,9 @@ export function AssetCardPage() {
         okLabel="Put in service"
         intro={
           <div>
-            From {fmtDate(a.in_service_date)} the asset depreciates {(METHOD_LABEL[a.method] ?? '').toLowerCase()}.{' '}
+            {a.method === 'none'
+              ? 'This asset is not depreciated — the in-service date is kept but no schedule starts. '
+              : `From ${fmtDate(a.in_service_date)} the asset depreciates ${(METHOD_LABEL[a.method] ?? '').toLowerCase()}. `}
             {a.acq_mode === 'purchase' ? (
               <>
                 The supplier invoice line is bound to the asset account <span className="font-mono text-xs">{a.accounts.asset || '?'}</span>, so the purchase journal posts the cost — nothing is posted twice.
@@ -352,6 +356,43 @@ export function AssetCardPage() {
         intro={`Every unposted month up to the chosen month is posted, one ledger piece per month (Dr ${a.accounts.expense || '?'} / Cr ${a.accounts.accum || '?'}).`}
         onClose={close}
         onSave={(x) => perform('post_depreciation', x)}
+      />
+    )
+  } else if (dialog?.kind === 'method' && a.method === 'none') {
+    // view.js switchMethod: start depreciating an asset kept at cost (POST assets.php action=switch_method). Not run on live (a write).
+    dialogEl = (
+      <FormDialog
+        title={`Start depreciating ${a.ref}`}
+        items={[
+          { key: 'method', label: 'New method', type: 'select', required: true, options: [{ id: 'linear', label: 'Straight-line' }, { id: 'declining', label: 'Declining balance' }, { id: 'units', label: 'Units of production' }] },
+          { key: 'life_months', label: 'Useful life (months)', type: 'num', show: (x) => x.method !== 'declining' },
+          { key: 'rate', label: 'Annual rate %', type: 'num', show: (x) => x.method === 'declining' },
+          { key: 'total_units', label: 'Lifetime units', type: 'num', show: (x) => x.method === 'units' },
+          { key: 'residual_value', label: 'Residual value', type: 'num', required: true },
+          { key: 'target_account', label: 'Move cost to account (optional)', type: 'account', hint: `Leave empty to keep ${a.accounts.asset || 'the type account'}` },
+        ]}
+        initial={{ method: 'linear', residual_value: a.residual_value ? String(a.residual_value) : '' }}
+        okLabel="Start depreciating"
+        intro={
+          <div>
+            The first depreciation month follows the 15th-of-month rule counted from today or the in-service date, whichever is later — nothing is backdated. Picking a different account posts a transfer of the cost ({money(a.cost)}) from{' '}
+            <span className="font-mono text-xs">{a.accounts.asset || '?'}</span>.
+          </div>
+        }
+        onClose={close}
+        onSave={(x) => perform('switch_method', x)}
+      />
+    )
+  } else if (dialog?.kind === 'method') {
+    dialogEl = (
+      <FormDialog
+        title={`Stop depreciating ${a.ref}`}
+        items={[]}
+        initial={{}}
+        okLabel="Switch to No depreciation"
+        intro="Only possible while no depreciation month is posted — reverse posted months first. The asset then keeps its full cost as book value and leaves the depreciation run."
+        onClose={close}
+        onSave={() => perform('switch_method', { method: 'none' })}
       />
     )
   } else if (dialog?.kind === 'move') {
@@ -495,10 +536,7 @@ export function AssetCardPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <AssetSubNav group="main" />
-        <ClassicViewLink view="list" />
-      </div>
+      <AssetSubNav group="main" active="list" />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <Link to={ROUTES.fixedAssetList} className={GHOST_BTN}>
@@ -519,9 +557,14 @@ export function AssetCardPage() {
               Put in service
             </button>
           )}
-          {a.lifecycle === 'in_service' && r.post && (
+          {a.lifecycle === 'in_service' && r.post && a.method !== 'none' && (
             <button type="button" className={PRIMARY_BTN} onClick={() => setDialog({ kind: 'post' })}>
               Post depreciation
+            </button>
+          )}
+          {a.lifecycle === 'in_service' && r.write && (
+            <button type="button" className={GHOST_BTN} onClick={() => setDialog({ kind: 'method' })}>
+              {a.method === 'none' ? 'Start depreciating' : 'Stop depreciating'}
             </button>
           )}
           {a.lifecycle === 'in_service' && r.write && (

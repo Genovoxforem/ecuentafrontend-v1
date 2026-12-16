@@ -1,0 +1,1737 @@
+[
+ {
+  "path": "stock.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "api/products.ts"
+  ]
+ },
+ {
+  "path": "uom.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "api/products.ts"
+  ]
+ },
+ {
+  "path": "suppliers.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "api/products.ts"
+  ]
+ },
+ {
+  "path": "variants.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "api/products.ts"
+  ]
+ },
+ {
+  "path": "composition.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "api/products.ts"
+  ]
+ },
+ {
+  "path": "documents.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "api/products.ts",
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "prices.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "api/products.ts"
+  ]
+ },
+ {
+  "path": "price_lists.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "api/products.ts"
+  ]
+ },
+ {
+  "path": "index.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/auth/legacySession.ts"
+  ]
+ },
+ {
+  "path": "loan/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/banking/components/LoanCreateForm.tsx",
+   "features/generalLedger/components/specialExpenses/LoanCreatePage.tsx"
+  ]
+ },
+ {
+  "path": "expense/advances_receipt.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/expenses/components/ExpenseAdvancesPage.tsx"
+  ]
+ },
+ {
+  "path": "expense/document.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/expenses/components/ExpenseCardPage.tsx"
+  ]
+ },
+ {
+  "path": "expense/reimbursement_receipt.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/expenses/components/ExpenseReimbursementsPage.tsx"
+  ]
+ },
+ {
+  "path": "expense/repayment_receipt.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/expenses/components/ExpenseRepaymentsPage.tsx"
+  ]
+ },
+ {
+  "path": "compta/charges/index.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/expenses/components/SpecialExpenses.tsx"
+  ]
+ },
+ {
+  "path": "expense/api/documents.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/expenses/expenseCard.queries.ts",
+   "features/expenses/expenseJsonSource.ts"
+  ]
+ },
+ {
+  "path": "expense/ajax/expense_list.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/expenses/expenseJsonSource.ts"
+  ]
+ },
+ {
+  "path": "expense/api/expense_types.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/expenses/expenseJsonSource.ts"
+  ]
+ },
+ {
+  "path": "expense/ajax/entity_search.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/expenses/expenseJsonSource.ts"
+  ]
+ },
+ {
+  "path": "expense/api/expense.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/expenses/expenseJsonSource.ts",
+   "features/expenses/expenses.queries.ts"
+  ]
+ },
+ {
+  "path": "expensereport/card.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/expenses/expenseReportActions.queries.ts",
+   "features/expenses/expenseReportCard.queries.ts",
+   "features/expenses/expenseReportUpdate.queries.ts"
+  ]
+ },
+ {
+  "path": "list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/expenses/expenseReportCardParser.ts"
+  ]
+ },
+ {
+  "path": "userprofile/index.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/expenses/expenseReportFapi.ts"
+  ]
+ },
+ {
+  "path": "expensereport/document.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/expenses/expenseReportTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "expensereport/note.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/expenses/expenseReportTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "expense/api/lines.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/expenses/expenses.queries.ts"
+  ]
+ },
+ {
+  "path": "assets.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetCard.data.ts",
+   "features/fixedAsset/assetList.data.ts"
+  ]
+ },
+ {
+  "path": "asset_old/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetClassicView.data.ts"
+  ]
+ },
+ {
+  "path": "asset_old/type.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetClassicView.data.ts"
+  ]
+ },
+ {
+  "path": "asset_old/listcategory.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetClassicView.data.ts"
+  ]
+ },
+ {
+  "path": "custom/crm/assetgroup.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetClassicView.data.ts"
+  ]
+ },
+ {
+  "path": "custom/crm/assetinccompany.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetClassicView.data.ts"
+  ]
+ },
+ {
+  "path": "dashboard.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetDashboard.data.ts"
+  ]
+ },
+ {
+  "path": "reports.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetReports.data.ts",
+   "features/installments/components/InstallmentListPage.tsx",
+   "features/installments/components/InstallmentPaymentsPage.tsx",
+   "features/installments/components/InstallmentReportsPage.tsx",
+   "features/installments/installments.data.ts",
+   "features/payrollV2/components/PayrollAnalytics.tsx",
+   "features/payrollV2/components/PayrollReports.tsx",
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "asset/assets.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetService.ts"
+  ]
+ },
+ {
+  "path": "setup.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/assetSetup.data.ts",
+   "features/payrollV2/payrollSetup.queries.ts"
+  ]
+ },
+ {
+  "path": "depreciation.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/fixedAsset/depreciationRun.data.ts"
+  ]
+ },
+ {
+  "path": "compta/facture/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/accountingFilesFapi.ts",
+   "features/generalLedger/vatReportsFapi.ts",
+   "features/home/home.queries.ts",
+   "features/home/homeDashboardFallback.ts",
+   "features/invoices/components/invoiceDetail/agendaTab.tsx",
+   "features/salesOrders/components/OrderDetailTabs.tsx",
+   "features/zra/zraLists.queries.ts"
+  ]
+ },
+ {
+  "path": "fourn/facture/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/accountingFilesFapi.ts",
+   "features/generalLedger/vatReportsFapi.ts",
+   "features/home/home.queries.ts",
+   "features/home/homeDashboardFallback.ts"
+  ]
+ },
+ {
+  "path": "accountancy/journal/bankjournal.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/accountingJournal.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/journal/expensereportsjournal.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/accountingJournal.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/journal/sellsjournal.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/accountingJournal.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/journal/purchasesjournal.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/accountingJournal.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/expensereport/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/bindExpenseLines.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/customer/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/bindLines.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/supplier/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/bindLines.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/customer/lines.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/boundLines.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/supplier/lines.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/boundLines.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/expensereport/lines.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/boundLines.queries.ts"
+  ]
+ },
+ {
+  "path": "accountancy/bookkeeping/balance.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/AccountBalancePage.tsx"
+  ]
+ },
+ {
+  "path": "accountancy/customer/index.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/binding/CustomerBindingIndexPage.tsx"
+  ]
+ },
+ {
+  "path": "accountancy/expensereport/index.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/binding/ExpenseReportBindingIndexPage.tsx"
+  ]
+ },
+ {
+  "path": "accountancy/supplier/index.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/binding/VendorBindingIndexPage.tsx"
+  ]
+ },
+ {
+  "path": "don/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/DonationsList.tsx"
+  ]
+ },
+ {
+  "path": "compta/resultat/result.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/PersonalizedGroupsReportPage.tsx"
+  ]
+ },
+ {
+  "path": "compta/resultat/clientfourn.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/PredefinedGroupsReportPage.tsx"
+  ]
+ },
+ {
+  "path": "accountancy/admin/accountmodel.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/setup/ChartOfAccountsModelsList.tsx"
+  ]
+ },
+ {
+  "path": "accountancy/admin/closure.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/setup/ClosureAccountsPage.tsx"
+  ]
+ },
+ {
+  "path": "accountancy/admin/export.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/setup/ExportOptionsPage.tsx"
+  ]
+ },
+ {
+  "path": "accountancy/admin/fiscalyear_card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/setup/FiscalPeriodCreatePage.tsx"
+  ]
+ },
+ {
+  "path": "accountancy/admin/fiscalyear.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/setup/FiscalPeriodList.tsx"
+  ]
+ },
+ {
+  "path": "accountancy/admin/categories_list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/setup/PersonalizedGroupsList.tsx"
+  ]
+ },
+ {
+  "path": "compta/bank/various_payment/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/MiscPaymentCreatePage.tsx",
+   "features/generalLedger/specialPaymentsFapi.ts"
+  ]
+ },
+ {
+  "path": "compta/bank/various_payment/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/MiscPaymentsList.tsx"
+  ]
+ },
+ {
+  "path": "various_payment/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/MiscPaymentsList.tsx"
+  ]
+ },
+ {
+  "path": "compta/bank/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/MiscPaymentsList.tsx",
+   "features/generalLedger/components/specialExpenses/SalesTaxList.tsx",
+   "features/generalLedger/specialPaymentsFapi.ts"
+  ]
+ },
+ {
+  "path": "compta/bank/line.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/MiscPaymentsList.tsx",
+   "features/generalLedger/specialPaymentsFapi.ts"
+  ]
+ },
+ {
+  "path": "salaries/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/SalaryListPage.tsx"
+  ]
+ },
+ {
+  "path": "salaries/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/SalaryPaymentCreatePage.tsx"
+  ]
+ },
+ {
+  "path": "compta/tva/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/SalesTaxList.tsx"
+  ]
+ },
+ {
+  "path": "compta/sociales/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/SocialFiscalTaxCreatePage.tsx"
+  ]
+ },
+ {
+  "path": "compta/sociales/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/SocialFiscalTaxesList.tsx"
+  ]
+ },
+ {
+  "path": "compta/sociales/payments.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/components/specialExpenses/SocialFiscalTaxPaymentsList.tsx"
+  ]
+ },
+ {
+  "path": "admin/dict.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/generalLedger/dictionary.queries.ts"
+  ]
+ },
+ {
+  "path": "societe/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/vatReportsFapi.ts",
+   "features/home/home.queries.ts",
+   "features/settings/components/DefaultValuesSetup.tsx",
+   "features/zra/zraLists.queries.ts"
+  ]
+ },
+ {
+  "path": "product/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/generalLedger/vatReportsFapi.ts",
+   "features/home/home.queries.ts",
+   "features/products/productListMapper.ts",
+   "features/zra/purchaseItems.data.ts"
+  ]
+ },
+ {
+  "path": "takeposnew/index.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/home/home.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/zra/zraindex.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/home/home.queries.ts"
+  ]
+ },
+ {
+  "path": "compta/facture/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/home/homeDashboardFallback.ts"
+  ]
+ },
+ {
+  "path": "compta/bank/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/home/homeDashboardFallback.ts"
+  ]
+ },
+ {
+  "path": "booking/settings/create_room.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/hotel/hotel.queries.ts"
+  ]
+ },
+ {
+  "path": "booking/reservation/booking.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/hotel/hotel.queries.ts"
+  ]
+ },
+ {
+  "path": "booking/reservation/reservation_ajax.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/hotel/hotel.queries.ts"
+  ]
+ },
+ {
+  "path": "booking/reservation/booking_table_ajax.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/hotel/hotel.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/hotel/api.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/hotel/hotelApi.ts"
+  ]
+ },
+ {
+  "path": "custom/hotel/app.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/hotel/hotelApi.ts"
+  ]
+ },
+ {
+  "path": "receipts.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/installments/components/InstallmentDetailPage.tsx",
+   "features/installments/components/InstallmentPaymentsPage.tsx",
+   "features/installments/components/InstallmentReceiptPage.tsx",
+   "features/installments/installments.data.ts"
+  ]
+ },
+ {
+  "path": "plans.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/installments/installments.data.ts"
+  ]
+ },
+ {
+  "path": "payments.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/installments/installments.data.ts"
+  ]
+ },
+ {
+  "path": "settings.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/installments/installments.data.ts",
+   "features/payrollV2/components/PayrollSettings.tsx",
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "installment/dashboard.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/installments/installmentService.ts"
+  ]
+ },
+ {
+  "path": "compta/facture/api/wizard_api.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/installments/installmentService.ts"
+  ]
+ },
+ {
+  "path": "compta/facture/api/invoice_lines_api.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/installments/installmentService.ts"
+  ]
+ },
+ {
+  "path": "compta/sales/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/invoices/components/invoiceDetail/agendaTab.tsx"
+  ]
+ },
+ {
+  "path": "commande/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/invoices/components/invoiceDetail/agendaTab.tsx",
+   "features/salesOrders/components/OrderDetailTabs.tsx"
+  ]
+ },
+ {
+  "path": "deals_ajax.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/leads/components/DealCardPage.tsx",
+   "features/leads/components/DealsPage.tsx",
+   "features/leads/components/KanbanBoard.tsx",
+   "features/leads/leads.data.ts",
+   "features/leads/leadsDialogs.ts",
+   "features/leads/leadsService.ts"
+  ]
+ },
+ {
+  "path": "leads_ajax.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/leads/components/KanbanBoard.tsx",
+   "features/leads/components/LeadCardPage.tsx",
+   "features/leads/components/LeadsListPage.tsx",
+   "features/leads/leads.data.ts",
+   "features/leads/leadsDialogs.ts",
+   "features/leads/leadsService.ts"
+  ]
+ },
+ {
+  "path": "settings_ajax.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/leads/components/LeadsSettingsPage.tsx",
+   "features/leads/leads.data.ts",
+   "features/leads/leadsDialogs.ts",
+   "features/leads/leadsService.ts"
+  ]
+ },
+ {
+  "path": "activities_ajax.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/leads/components/LeadsUi.tsx",
+   "features/leads/leads.data.ts",
+   "features/leads/leadsDialogs.ts",
+   "features/leads/leadsService.ts"
+  ]
+ },
+ {
+  "path": "leads/index.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/leads/leadsService.ts"
+  ]
+ },
+ {
+  "path": "ticket_chat_ajax.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/notifications/notifications.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/advance.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/AdvanceSalaryForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/award.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/AwardForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/complaints.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/ComplaintForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/employer_contribution.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/components/EmployerContributionForm.tsx",
+   "features/payroll/payrollStatutoryReports.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/holiday.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/HolidayForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/hour_temp.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/HourlyTemplateForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/loan.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/LoanForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "ajax_get_attendance_rows.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/payroll/components/OverallAttendanceReportForm.tsx"
+  ]
+ },
+ {
+  "path": "payroll/resignations.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/ResignationForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/payroll_deduction.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/components/SearchTypeReportForm.tsx",
+   "features/payroll/payrollStatutoryReports.queries.ts",
+   "modules/payroll/PayrollReportModules.tsx"
+  ]
+ },
+ {
+  "path": "payroll/napsa_report.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/SearchTypeReportForm.tsx",
+   "features/payroll/payrollStatutoryReports.queries.ts",
+   "modules/payroll/PayrollReportModules.tsx"
+  ]
+ },
+ {
+  "path": "payroll/nhima_report.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/SearchTypeReportForm.tsx",
+   "features/payroll/payrollStatutoryReports.queries.ts",
+   "modules/payroll/PayrollReportModules.tsx"
+  ]
+ },
+ {
+  "path": "payroll/shifts.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/ShiftForm.tsx",
+   "features/payroll/payrollLists.queries.ts",
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/terminations.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/TerminationForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/transfers.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/TransferForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/travel.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/TravelForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/warnings.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/components/WarningForm.tsx",
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/pay_deduction.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payDeduction.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/ajax.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/payroll/payDeduction.queries.ts",
+   "features/payroll/payrollActions.queries.ts",
+   "features/payroll/payrollLists.queries.ts",
+   "features/payroll/salaryTemplate.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/ajax_search.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/payroll/payrollActions.queries.ts",
+   "features/payroll/payrollAttendance.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/shiftsmanual_ajax.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/payroll/payrollActions.queries.ts",
+   "features/payroll/payrollAttendance.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/payroll/admin/save_ajax.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/payroll/payrollAdminTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/payroll/admin/tax_deduction.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollAdminTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/payroll/admin/add_expense.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollAdminTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/payroll/admin/paye_tax.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollAdminTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/payroll/admin/device_settings.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollAdminTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/attendance_rip_ajax.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/payroll/payrollAttendance.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/mark_attendance_ajax.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/payroll/payrollAttendance.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/mark_attendance.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollAttendance.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/saveAttendance.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollAttendance.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/salary_temp.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts",
+   "features/payroll/salaryTemplate.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/indicator.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/appraisal.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/manage_salary_list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/atten_emp_rip.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/atten_period_rip.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/absent_list.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/over_time.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/gratuity_report.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/overtime_monthly.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts",
+   "modules/payroll/PayrollReportModules.tsx"
+  ]
+ },
+ {
+  "path": "payroll/special_shift_report.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts",
+   "modules/payroll/PayrollReportModules.tsx"
+  ]
+ },
+ {
+  "path": "payroll/holiday_shift_report.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts",
+   "modules/payroll/PayrollReportModules.tsx"
+  ]
+ },
+ {
+  "path": "payroll/special_shift_salary_report.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollLists.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/payroll/admin/setup.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollSetup.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/shift_timeline.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollStatutoryReports.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/payroll_summary.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/payrollSummaryReport.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/loadcalculation.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payroll/salaryTemplate.queries.ts"
+  ]
+ },
+ {
+  "path": "advance.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/components/PayrollAdvances.tsx",
+   "features/payrollV2/components/PayrollSelfService.tsx",
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "attendance.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/components/PayrollAttendance.tsx",
+   "features/payrollV2/components/PayrollSelfService.tsx",
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "employee.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/components/PayrollEmployeesList.tsx",
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "shift.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/components/PayrollEmployeesList.tsx",
+   "features/payrollV2/components/PayrollShifts.tsx",
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "leave.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/components/PayrollEmployeesList.tsx",
+   "features/payrollV2/components/PayrollLeave.tsx",
+   "features/payrollV2/components/PayrollSelfService.tsx",
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "template.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/components/PayrollTemplates.tsx",
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "payslip_share.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/components/PayRunDetail.tsx"
+  ]
+ },
+ {
+  "path": "payrun_calc.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/components/PayRunDetail.tsx"
+  ]
+ },
+ {
+  "path": "payslip_email.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/components/PayRunDetail.tsx"
+  ]
+ },
+ {
+  "path": "custom/payroll_v2/admin/setup.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/payrollV2/payrollSetup.queries.ts"
+  ]
+ },
+ {
+  "path": "payslip.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/payrollV2.api.ts",
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "payrun.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/payrollV2.queries.ts",
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "zktecho.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/payrollV2/payrollV2.queries.ts"
+  ]
+ },
+ {
+  "path": "takeposnew/receipt.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/pharmacy/components/PharmacyDispense.tsx"
+  ]
+ },
+ {
+  "path": "custom/pharmacy/app.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/pharmacy/pharmacy.api.ts"
+  ]
+ },
+ {
+  "path": "product/inventorysummary.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/reports/classicReports.data.ts"
+  ]
+ },
+ {
+  "path": "product/stock/stockatdate.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/reports/classicReports.data.ts"
+  ]
+ },
+ {
+  "path": "compta/resultat/balancesheet_vertical.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/reports/classicReports.data.ts"
+  ]
+ },
+ {
+  "path": "compta/resultat/balancesheet_horizontal.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/reports/classicReports.data.ts"
+  ]
+ },
+ {
+  "path": "compta/paiement/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/reports/receivablesClassic.data.ts"
+  ]
+ },
+ {
+  "path": "commande/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/salesOrders/orderDetail.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/salon/app.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/salon/salon.api.ts"
+  ]
+ },
+ {
+  "path": "custom/salon/api/index.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/salon/salon.api.ts",
+   "features/salon/salonSetup.labels.ts"
+  ]
+ },
+ {
+  "path": "custom/salon/api/login.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/salon/salonSetup.labels.ts"
+  ]
+ },
+ {
+  "path": "book.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/salon/salonSetup.labels.ts"
+  ]
+ },
+ {
+  "path": "portal.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/salon/salonSetup.labels.ts"
+  ]
+ },
+ {
+  "path": "api/update/manifest.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/settings/components/ApplicationUpdateSettings.tsx"
+  ]
+ },
+ {
+  "path": "societe/list.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/settings/components/DefaultValuesSetup.tsx"
+  ]
+ },
+ {
+  "path": "new.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/settings/components/DefaultValuesSetup.tsx"
+  ]
+ },
+ {
+  "path": "admin/mails.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/settings/emails/emails.queries.ts"
+  ]
+ },
+ {
+  "path": "admin/mails_ticket.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/settings/emails/emails.queries.ts"
+  ]
+ },
+ {
+  "path": "card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/tickets/ticketDetail.queries.ts"
+  ]
+ },
+ {
+  "path": "contact.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/tickets/ticketDetail.queries.ts"
+  ]
+ },
+ {
+  "path": "document.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/tickets/ticketDetail.queries.ts"
+  ]
+ },
+ {
+  "path": "followup.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/tickets/ticketDetail.queries.ts"
+  ]
+ },
+ {
+  "path": "chat.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/tickets/ticketDetail.queries.ts"
+  ]
+ },
+ {
+  "path": "bank.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "user/salarydetails.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "salarydetails.php",
+  "kind": "classic page",
+  "called": true,
+  "files": [
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "user.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "notes.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "agenda.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "notify.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "activities.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/users/userDetailTabs.queries.ts"
+  ]
+ },
+ {
+  "path": "product/stock/uom/box_break_api.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/warehouses/boxBreak.queries.ts"
+  ]
+ },
+ {
+  "path": "product/stock/product.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/zra/components/UnuploadedStockList.tsx",
+   "features/zra/unuploadedStock.data.ts"
+  ]
+ },
+ {
+  "path": "product/stock/card.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "features/zra/components/UnuploadedStockList.tsx",
+   "features/zra/unuploadedStock.data.ts"
+  ]
+ },
+ {
+  "path": "quicklinks_ajax.php",
+  "kind": "session JSON",
+  "called": true,
+  "files": [
+   "features/zra/createProduct.queries.ts"
+  ]
+ },
+ {
+  "path": "custom/zra/getpurchases_ajax.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/zra/zraLists.queries.ts"
+  ]
+ },
+ {
+  "path": "fourn/facture/facture_ajax_list.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/zra/zraLists.queries.ts"
+  ]
+ },
+ {
+  "path": "product/allproducts_ajax.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "features/zra/zraLists.queries.ts"
+  ]
+ },
+ {
+  "path": "payroll/shiftsmanual_amount.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "modules/payroll/ManageHolidaySalaryModule.tsx",
+   "modules/payroll/ManageSpecialShiftSalaryModule.tsx"
+  ]
+ },
+ {
+  "path": "payroll/shiftsmanual_attendance.php",
+  "kind": "classic page",
+  "called": false,
+  "files": [
+   "modules/payroll/MarkHolidayAttendanceModule.tsx",
+   "modules/payroll/MarkSpecialShiftAttendanceModule.tsx"
+  ]
+ },
+ {
+  "path": "api/invoices/details.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "pos/features/reports/services/receiptApi.js"
+  ]
+ },
+ {
+  "path": "api/invoices/index.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "pos/features/reports/services/reportsApi.js"
+  ]
+ },
+ {
+  "path": "api/pos/receipt/index.php",
+  "kind": "session JSON",
+  "called": false,
+  "files": [
+   "pos/features/reports/services/reportsApi.js"
+  ]
+ }
+]

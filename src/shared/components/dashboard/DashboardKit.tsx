@@ -1,11 +1,12 @@
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { LayoutGrid, PieChart as PieChartIcon } from 'lucide-react'
+import { ArrowRight, BarChart2, LayoutGrid, Package, PieChart as PieChartIcon } from 'lucide-react'
 import { useTheme, usesBlueLayout } from '../../../context/ThemeContext'
 import { formatMoney } from '../../../utils/format'
 
 // The pie is loaded on demand: recharts is large and DashboardKit is imported by almost every page.
 const InvoiceStatusPie = lazy(() => import('./InvoiceStatusPie'))
+const MonthlyBars = lazy(() => import('./MonthlyBars'))
 
 // Shared building blocks for the "module dashboard" pages ported from the
 // reference app (Sales, Purchases, Warehouse, Payroll, ...) — each one is an
@@ -85,7 +86,7 @@ export function DetailMetricTile({
         <Icon size={17} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[11px] font-semibold text-text-faint uppercase tracking-wide">{label}</p>
+        <p className="truncate text-sm font-semibold text-text-faint uppercase tracking-wide">{label}</p>
         <p className="mt-0.5 truncate text-lg font-bold text-text!">{value}</p>
       </div>
       {sparkline && <DecorativeSparkline seed={label} color={DETAIL_TILE_ACCENT[color]} />}
@@ -105,6 +106,28 @@ export function SectionHeading({ icon: Icon, children }: { icon: ComponentType<{
     <h3 className="flex items-center gap-2 font-semibold text-text!">
       <Icon size={16} className="text-brand" /> {children}
     </h3>
+  )
+}
+
+// A centred icon, title and line of text for a card with nothing to draw (the classic dashboards' "No purchases yet", "Nothing to chart yet").
+export function EmptyPanel({ icon: Icon, title, text }: { icon: ComponentType<{ size?: number }>; title: string; text: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center text-center gap-1 py-6 px-4">
+      <span className="w-14 h-14 rounded-xl flex items-center justify-center bg-surface text-text-faint mb-2">
+        <Icon size={26} />
+      </span>
+      <p className="font-semibold text-text!">{title}</p>
+      <p className="text-sm text-text-muted max-w-md">{text}</p>
+    </div>
+  )
+}
+
+// The "View all →" link at the right of a card heading (the classic Sales dashboard puts one on the status cards).
+export function ViewAllLink({ to, children = 'View all' }: { to: string; children?: ReactNode }) {
+  return (
+    <Link to={to} className="flex items-center gap-1 text-xs font-medium text-brand hover:underline">
+      {children} <ArrowRight size={12} />
+    </Link>
   )
 }
 
@@ -164,7 +187,7 @@ export function InfoChip({
       </span>
       {label ? (
         <span className="min-w-0 leading-tight">
-          <span className="block text-[10px] text-text-faint whitespace-nowrap">{label}</span>
+          <span className="block text-xs text-text-faint whitespace-nowrap">{label}</span>
           <span className="block text-sm font-semibold text-text! truncate">{value}</span>
         </span>
       ) : (
@@ -308,30 +331,107 @@ export interface InvoiceStatusRow {
   amount: number
 }
 
-export function InvoiceStatusChart({ title, rows }: { title: string; rows: InvoiceStatusRow[] }) {
+// byAmount: the slices are the amount of each status (the classic Sales dashboard donut), with the grand total in the centre and a legend below;
+// without it the slices are the counts, as before.
+export function InvoiceStatusChart({
+  title,
+  rows,
+  byAmount = false,
+  viewAllPath,
+  empty,
+  colors,
+}: {
+  title: string
+  rows: InvoiceStatusRow[]
+  byAmount?: boolean
+  viewAllPath?: string
+  // slice colours of the amount donut (the status colours of the Sales dashboard by default)
+  colors?: string[]
+  // what to show when no status has a document (the default is the plain "Not enough data..." line)
+  empty?: ReactNode
+}) {
   const hasData = rows.some((row) => row.count > 0)
   return (
     <Card>
-      <SectionHeading icon={PieChartIcon}>{title}</SectionHeading>
+      <div className="flex items-center justify-between">
+        <SectionHeading icon={PieChartIcon}>{title}</SectionHeading>
+        {viewAllPath && <ViewAllLink to={viewAllPath} />}
+      </div>
       <div className="flex-1 min-h-56 flex items-center justify-center mt-2">
         {hasData ? (
           <Suspense fallback={<p className="text-sm text-text-faint">Loading chart…</p>}>
-            <InvoiceStatusPie rows={rows} />
+            <InvoiceStatusPie rows={rows} byAmount={byAmount} colors={colors} />
           </Suspense>
         ) : (
-          <p className="text-sm text-text-faint">Not enough data...</p>
+          (empty ?? <p className="text-sm text-text-faint">Not enough data...</p>)
         )}
       </div>
     </Card>
   )
 }
 
-export function InvoiceStatusTable({ title, rows }: { title: string; rows: InvoiceStatusRow[] }) {
+export interface MonthlySeries {
+  name: string
+  // twelve amounts, January first
+  data: number[]
+}
+
+// A bar per month for each series (the classic "Invoiced per month": the previous year next to the current one), with a summary row above it.
+export function MonthlyBarsCard({
+  title,
+  series,
+  summary,
+  linkPath,
+  linkLabel = 'Statistics',
+  className = '',
+  empty,
+}: {
+  title: string
+  series: MonthlySeries[]
+  summary?: ReactNode
+  linkPath?: string
+  linkLabel?: string
+  className?: string
+  // shown in place of the chart when every month is empty
+  empty?: ReactNode
+}) {
+  return (
+    <Card className={className}>
+      <div className="flex items-center justify-between">
+        <SectionHeading icon={BarChart2}>{title}</SectionHeading>
+        {linkPath && <ViewAllLink to={linkPath}>{linkLabel}</ViewAllLink>}
+      </div>
+      {summary}
+      {/* 240px is MonthlyBars' own minimum height: reserved before the chart code arrives, so nothing below moves. */}
+      <div className={`flex-1 min-h-[240px] mt-3 ${empty ? 'flex items-center justify-center' : ''}`}>
+        {empty ?? (
+          <Suspense fallback={<p className="text-sm text-text-faint">Loading chart…</p>}>
+            <MonthlyBars series={series} />
+          </Suspense>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+// rowHref: where a status row leads (the classic page links each status to the invoice list filtered by it); rows without one stay plain text.
+export function InvoiceStatusTable({
+  title,
+  rows,
+  rowHref,
+  viewAllPath,
+}: {
+  title: string
+  rows: InvoiceStatusRow[]
+  rowHref?: (row: InvoiceStatusRow, index: number) => string | undefined
+  viewAllPath?: string
+}) {
   const total = rows.reduce((acc, row) => ({ count: acc.count + row.count, amount: acc.amount + row.amount }), { count: 0, amount: 0 })
   return (
     <Card className="!p-0 overflow-x-auto">
-      <div className="p-4 pb-0">
+      <div className="flex items-center justify-between p-4 pb-0">
         <SectionHeading icon={LayoutGrid}>{title}</SectionHeading>
+        {viewAllPath && <ViewAllLink to={viewAllPath} />}
       </div>
       <table className="w-full text-sm mt-3">
         <thead>
@@ -342,15 +442,26 @@ export function InvoiceStatusTable({ title, rows }: { title: string; rows: Invoi
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {rows.map((row, index) => {
+            const href = rowHref?.(row, index)
+            return (
             <tr key={row.status} className="border-b border-border">
-              <td className="px-4 py-3 text-text-muted">{row.status}</td>
+              <td className="px-4 py-3 text-text-muted">
+                {href ? (
+                  <Link to={href} className="text-text-muted hover:text-brand hover:underline">
+                    {row.status}
+                  </Link>
+                ) : (
+                  row.status
+                )}
+              </td>
               <td className="px-4 py-3 text-right">
                 <span className="inline-block min-w-6 rounded bg-surface-hover px-1.5 text-text-muted">{row.count}</span>
               </td>
               <td className="px-4 py-3 text-right text-text! tabular-nums">{formatMoney(row.amount)} ZMW</td>
             </tr>
-          ))}
+            )
+          })}
           <tr className="font-semibold">
             <td className="px-4 py-3 text-text!">Total</td>
             <td className="px-4 py-3 text-right">
@@ -430,6 +541,9 @@ export function ActionGroupCard({
 export interface TopProductRow {
   product: string
   count: number
+  // the product reference and id: the classic list prints "ref - label" and links each name to the product card
+  ref?: string
+  id?: number
 }
 
 export function TopProductsTable({
@@ -438,47 +552,89 @@ export function TopProductsTable({
   year,
   rows,
   emptyLabel = 'No data yet.',
+  emptyTitle,
+  years,
+  onYearChange,
+  productHref,
+  countLabel = 'Count',
 }: {
   icon: ComponentType<{ size?: number; className?: string }>
   title: string
   year: number
   rows: TopProductRow[]
   emptyLabel?: string
+  // with a title, an empty list shows the classic empty panel (title over emptyLabel) instead of the one-line note
+  emptyTitle?: string
+  // with both, the year badge becomes the classic page's year select (a live filter of the list)
+  years?: number[]
+  onYearChange?: (year: number) => void
+  productHref?: (row: TopProductRow) => string | undefined
+  countLabel?: string
 }) {
-  const total = rows.reduce((sum, row) => sum + row.count, 0)
+  // the classic bar under each name: the row's share of the top row
+  const max = rows.reduce((m, row) => Math.max(m, row.count), 0)
   return (
     <Card className="!p-0 overflow-x-auto">
       <div className="flex items-center justify-between p-4 pb-0">
         <SectionHeading icon={icon}>{title}</SectionHeading>
-        <span className="text-xs font-medium rounded-md border border-border px-2 py-1 text-text-muted">{year}</span>
+        {years && onYearChange ? (
+          <select
+            aria-label="Year"
+            value={year}
+            onChange={(e) => onYearChange(Number(e.target.value))}
+            className="text-xs font-medium rounded-md border border-border bg-input-bg px-2 py-1 text-text-muted"
+          >
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="text-xs font-medium rounded-md border border-border px-2 py-1 text-text-muted">{year}</span>
+        )}
       </div>
-      <table className="w-full text-sm mt-3">
+      {/* the list is the top ten, shown whole as on the classic page: rank, product (with its bar) and quantity, no Total row */}
+      <table data-no-autopage className="w-full text-sm mt-3">
         <thead>
           <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-y border-border bg-surface">
+            <th className="font-medium px-4 py-2.5 w-10">#</th>
             <th className="font-medium px-4 py-2.5">Product</th>
-            <th className="font-medium px-4 py-2.5 text-right">Count</th>
+            <th className="font-medium px-4 py-2.5 text-right">{countLabel}</th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td className="px-4 py-3 text-text-faint italic" colSpan={2}>
-                {emptyLabel}
-              </td>
+              {emptyTitle ? (
+                <td colSpan={3} className="normal-case">
+                  <EmptyPanel icon={Package} title={emptyTitle} text={emptyLabel} />
+                </td>
+              ) : (
+                <td className="px-4 py-3 text-text-faint italic normal-case" colSpan={3}>
+                  {emptyLabel}
+                </td>
+              )}
             </tr>
           )}
-          {rows.map((row) => (
+          {rows.map((row, i) => (
             <tr key={row.product} className="border-b border-border">
-              <td className="px-4 py-3 text-text-muted">{row.product}</td>
+              <td className="px-4 py-3 text-text-faint tabular-nums">{i + 1}</td>
+              <td className="px-4 py-3 text-text-muted normal-case">
+                {productHref?.(row) ? (
+                  <Link to={productHref(row)!} className="text-text-muted hover:text-brand hover:underline">
+                    {row.product}
+                  </Link>
+                ) : (
+                  row.product
+                )}
+                <div className="mt-1.5 h-1 rounded-full bg-surface-alt overflow-hidden" aria-hidden="true">
+                  <div className="h-full rounded-full bg-brand" style={{ width: `${max > 0 ? Math.round((row.count / max) * 100) : 0}%` }} />
+                </div>
+              </td>
               <td className="px-4 py-3 text-right text-text!">{row.count}</td>
             </tr>
           ))}
-          <tr className="font-semibold">
-            <td className="px-4 py-3 text-text!">Total</td>
-            <td className="px-4 py-3 text-right">
-              <span className="inline-block min-w-6 rounded bg-brand/10 px-1.5 text-brand">{total}</span>
-            </td>
-          </tr>
         </tbody>
       </table>
     </Card>

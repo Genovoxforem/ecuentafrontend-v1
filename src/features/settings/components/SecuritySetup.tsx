@@ -141,7 +141,7 @@ export function SecuritySetup() {
         >
           {t}
           {t === 'Default permissions' && activePermsCount > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[10px] leading-4 text-white text-center bg-danger">{activePermsCount}</span>
+            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-xs leading-4 text-white text-center bg-danger">{activePermsCount}</span>
           )}
         </button>
       ))}

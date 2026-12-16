@@ -108,7 +108,7 @@ function StatChip({ label, value }: { label: string; value: string }) {
   return (
     <span className="inline-flex items-baseline gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1">
       <span className="text-xs font-semibold text-text!">{value}</span>
-      <span className="text-[10px] text-text-faint uppercase tracking-wide">{label}</span>
+      <span className="text-xs text-text-faint uppercase tracking-wide">{label}</span>
     </span>
   )
 }
@@ -339,7 +339,7 @@ export function ProductDetail() {
                 >
                   <Icon size={14} className="shrink-0" /> {t}
                   {t === 'Documents' && !!documents?.count && (
-                    <span className="shrink-0 inline-flex items-center justify-center min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-danger text-white text-[10px] font-semibold">
+                    <span className="shrink-0 inline-flex items-center justify-center min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-danger text-white text-xs font-semibold">
                       {documents.count}
                     </span>
                   )}
@@ -421,8 +421,9 @@ function ProductTab({
               {product.zraId && <Field label="ZRA Updated Product Code" value={product.zraId} />}
               {zraEnabled !== false && (
                 <FieldRow label="ZRA Updated Status">
-                  <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-medium ${/succeed|success|sent|valid|ok/i.test(product.zraStatus) ? 'bg-success-bg text-success' : 'bg-surface-alt text-text-muted'}`}>
-                    {(product.zraStatus || 'Pending').replace(/\b\w/g, (c) => c.toUpperCase())}
+                  {/* productinfo_card.js: green only when the ZRA code is '000', red otherwise; the status text exactly as the backend gives it. */}
+                  <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-medium ${product.zraCode === '000' ? 'bg-success-bg text-success' : 'bg-danger-bg text-danger-fg'}`}>
+                    {product.zraStatus || 'Pending'}
                   </span>
                 </FieldRow>
               )}
@@ -604,7 +605,7 @@ function ActivityTimeline({ id, onViewAll }: { id: string | undefined; onViewAll
                     {t.customer} - {t.amount}
                   </p>
                   <span
-                    className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium ${t.statusId === 2 ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'}`}
+                    className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-xs font-medium ${t.statusId === 2 ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'}`}
                   >
                     {t.status}
                   </span>
@@ -643,7 +644,7 @@ function ActivityTimeline({ id, onViewAll }: { id: string | undefined; onViewAll
             </div>
           )}
           {/* Real destination: the Related Items tab is this same product's full
-              invoice history (useProductReferers), the closest genuine "see
+              invoice history (product/fapi/stats.php), the closest genuine "see
               everything" target - no dedicated standalone activity page exists. */}
           <button type="button" onClick={onViewAll} className="mt-2 text-xs font-medium text-brand hover:underline">
             View all activities →
@@ -678,7 +679,7 @@ function ProductSalesWindow({ id }: { id: string | undefined }) {
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
           {figures.map(([label, value]) => (
             <div key={label}>
-              <dt className="text-[11px] text-text-faint">{label}</dt>
+              <dt className="text-sm text-text-faint">{label}</dt>
               <dd className="text-sm font-medium text-text! tabular-nums">{value}</dd>
             </div>
           ))}

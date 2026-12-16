@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { loadBankAccountOptions, loadPaymentTypeOptions } from '../../api/paymentLists'
 import { readEntities, readExpenseList, readExpenseTypes, readListStats, type ExpenseListStats } from './expenseJsonSource'
 import type { ExpenseParty } from './expensePagesParser'
 
@@ -247,10 +248,8 @@ export function usePaymentTypes() {
   return useQuery({
     queryKey: ['expenses', 'paymentTypes'],
     queryFn: async (): Promise<PaymentTypeOption[]> => {
-      const res = await fetch('/api/payment_types.php', { credentials: 'same-origin' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const data: { results?: PaymentTypeOption[] } = await res.json()
-      return data.results ?? []
+      // compta/bank/various_payment/fapi/meta.php (API key); the session API /api/payment_types.php is no longer read
+      return loadPaymentTypeOptions()
     },
     staleTime: 1000 * 60 * 10,
   })
@@ -263,10 +262,8 @@ export function useBankAccounts() {
   return useQuery({
     queryKey: ['expenses', 'bankAccounts'],
     queryFn: async (): Promise<BankAccountOption[]> => {
-      const res = await fetch('/api/bank_accounts.php', { credentials: 'same-origin' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const data: { results?: BankAccountOption[] } = await res.json()
-      return data.results ?? []
+      // compta/bank/various_payment/fapi/meta.php (API key); the session API /api/bank_accounts.php is no longer read
+      return loadBankAccountOptions()
     },
     staleTime: 1000 * 60 * 10,
   })

@@ -7,6 +7,7 @@ import { StickyFormShell } from '../../../shared/components/layout/StickyFormShe
 import { useCustomerOptions, useVendorOptions } from '../customerOptions'
 import { useCreateContact, useContactMeta, type ContactKind } from '../contacts.queries'
 import { useCustomerLookups, useStatesByCountry } from '../thirdPartyOptions.queries'
+import { useCategories } from '../categories.queries'
 
 const inputClasses = 'w-full text-sm rounded-md border border-input-border bg-input-bg text-text px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand/30'
 
@@ -27,7 +28,9 @@ function Field({ label, required, children }: { label: string; required?: boolea
 // professional, personal and mobile phones, fax and visibility (priv).
 // Third-party is required (this is the customers' contact list). Title (civility), Date of birth and the
 // Social Media handles are accepted by the same endpoint, their options coming from contact/fapi/meta.php.
-// Tags/categories stay a note: meta.php lists no contact tag on this backend.
+// Status and the two notes are the classic New contact form's own (172.16.5.10, 20 Nov 2026); that form has no Environment or Alert field.
+// Tags/categories: the contact tags of categories/fapi/list.php?type=contact, sent as categories[] (BUG-43). newecuenta holds no contact tag yet (28 Nov 2026),
+// so the field says so instead of showing an empty list.
 export function ContactCreateForm({ kind = 'customer' }: { kind?: ContactKind }) {
   const isVendor = kind === 'vendor'
   const { data: customerOpts, isLoading: customerOptsLoading } = useCustomerOptions(!isVendor)
@@ -57,7 +60,12 @@ export function ContactCreateForm({ kind = 'customer' }: { kind?: ContactKind })
   const [formError, setFormError] = useState('')
   const [civility, setCivility] = useState('')
   const [birthday, setBirthday] = useState('')
+  const [enabled, setEnabled] = useState(true)
+  const [notePublic, setNotePublic] = useState('')
+  const [notePrivate, setNotePrivate] = useState('')
   const [socialNetworks, setSocialNetworks] = useState<Record<string, string>>({})
+  const [categoryIds, setCategoryIds] = useState<number[]>([])
+  const { data: contactTags, isLoading: tagsLoading } = useCategories(4)
   const { data: lookups, isLoading: lookupsLoading } = useCustomerLookups()
   const { data: states } = useStatesByCountry(countryId)
   const { data: meta, isLoading: metaLoading } = useContactMeta()
@@ -73,7 +81,7 @@ export function ContactCreateForm({ kind = 'customer' }: { kind?: ContactKind })
       return
     }
     createContact.mutate(
-      { companyId, firstName, lastName, jobPosition, address, town, zip, email, phonePro, phoneMobile, phonePerso, fax, countryId, stateId, isPrivate, civility, birthday, socialNetworks },
+      { companyId, firstName, lastName, jobPosition, address, town, zip, email, phonePro, phoneMobile, phonePerso, fax, countryId, stateId, isPrivate, civility, birthday, socialNetworks, status: enabled ? 1 : 0, notePublic, notePrivate, categoryIds },
       {
         onSuccess: () => navigate(listRoute),
         onError: (err) => setFormError(err instanceof Error ? err.message : 'Could not save this contact — please try again.'),
@@ -210,13 +218,50 @@ export function ContactCreateForm({ kind = 'customer' }: { kind?: ContactKind })
               </select>
             </Field>
 
+            <Field label="Status">
+              <select value={enabled ? '1' : '0'} onChange={(e) => setEnabled(e.target.value === '1')} className={inputClasses}>
+                <option value="1">Enabled</option>
+                <option value="0">Disabled</option>
+              </select>
+            </Field>
+
             <Field label="Date of birth">
               <input type="date" value={birthday} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setBirthday(e.target.value)} className={inputClasses} />
             </Field>
 
+            <div className="sm:col-span-2 xl:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+              <Field label="Note (public)">
+                <textarea rows={3} value={notePublic} onChange={(e) => setNotePublic(e.target.value)} className={inputClasses} />
+              </Field>
+              <Field label="Note (private)">
+                <textarea rows={3} value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} className={inputClasses} />
+              </Field>
+            </div>
+
             <div className="sm:col-span-2 xl:col-span-3">
               <span className="text-sm text-text block mb-1.5">Tags/categories</span>
-              <p className="text-sm text-text-faint italic">No real API available on this backend for contact tags.</p>
+              {tagsLoading ? (
+                <p className="text-sm text-text-faint">Loading…</p>
+              ) : !contactTags?.items.length ? (
+                <p className="text-sm text-text-faint italic">No contact tag exists yet.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {contactTags.items.map((t) => {
+                    const on = categoryIds.includes(t.id)
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setCategoryIds((cur) => (on ? cur.filter((x) => x !== t.id) : [...cur, t.id]))}
+                        className={`px-2.5 py-1 rounded-full text-xs border ${on ? 'bg-brand text-white border-brand' : 'border-border text-text hover:bg-surface-2'}`}
+                      >
+                        {t.fullLabel}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           </div>
           

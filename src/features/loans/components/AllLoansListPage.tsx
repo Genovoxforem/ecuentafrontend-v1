@@ -24,9 +24,8 @@ const emptyForm = (loanId: string): NewLoanManagementInput => ({
 })
 
 // The list and the Loan Product / Borrower dropdowns read custom/loanmanagement/fapi (list.php, form_options.php); the New Loan
-// panel is still the classic form-POST create (see loans.queries.ts / loanManagementParser.ts). Two real quirks reproduced
-// rather than fixed: no CSRF token on that form, and the Customer Account dropdown (dependent on Borrower) comes back broken
-// server-side - see the hooks' own comments.
+// panel takes its options, product info and the borrower's accounts from custom/loanmanagement/fapi and creates through it
+// (see loans.queries.ts).
 export function AllLoansListPage() {
   const { data, isLoading, isError, error, refetch } = useLoanManagementForm()
   const { data: bankAccounts } = useBankAccountsList()

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ConciergeBell, Armchair, Utensils, Wine, LayoutGrid, Tag, Search, Minus, Plus, Trash2, ShoppingBag, Home, X, Check, HelpCircle, ChevronDown, Monitor, BookOpen, RefreshCw, Moon, Power, ShoppingCart, ChevronLeft, ChevronRight, User, Image as ImageIcon } from "lucide-react";
@@ -24,6 +24,10 @@ import { useAuth } from "../features/auth/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { formatAmount } from "../pos/utils/currency";
 
+// The KOT / Bar views of the sidebar show the main project's Kitchen Orders list (kitchen/fapi/orders.php) inside this screen, like the classic
+// waiter app's own "KOT order management" tab, instead of leaving the waiter screen.
+const KitchenOrdersList = lazy(() => import("../features/kitchen/components/KitchenOrdersList").then((m) => ({ default: m.KitchenOrdersList })));
+
 // Waiter order screen (?place=<table id>): pick products for one table, then "Place Order" saves the
 // cart as a draft invoice on that table, exactly like Hold on the POS (usePayment.saveDraft).
 export default function WaiterOrderV2() {
@@ -31,6 +35,15 @@ export default function WaiterOrderV2() {
     const navigate = useNavigate();
     const [params, setParams] = useSearchParams();
     const placeId = params.get("place");
+    // ?view=kot | bar shows the kitchen / beverage orders in place of the product grid and the current order.
+    const view = params.get("view") === "kot" || params.get("view") === "bar" ? params.get("view") : "order";
+    const setView = (v) =>
+        setParams((p) => {
+            const next = new URLSearchParams(p);
+            if (v === "order") next.delete("view");
+            else next.set("view", v);
+            return next;
+        });
     const terminal = useAuthStore((s) => s.terminalConfig?.terminalNumber) || 1;
     const companyName = useCompanyName();
     const cart = usePosStore((s) => s.cart);
@@ -132,24 +145,24 @@ export default function WaiterOrderV2() {
         await saveDraft();
     };
 
-    const navBtn = (active) => `flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold ${active ? "bg-blue-500/15 text-blue-700 dark:text-blue-300" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`;
+    const navBtn = (active) => `flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[length:13px] font-semibold ${active ? "bg-blue-500/15 text-blue-700 dark:text-blue-300" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"}`;
 
     return (
         <div style={{ background: dark ? "#0f172a" : "#eef2f7" }} className={`pos-app pos-v2-root flex h-screen overflow-hidden ${dark ? "dark bg-slate-900 text-white" : "pos-light bg-slate-100 text-slate-900"}`} onClick={() => menuOpen && setMenuOpen(false)}>
             <aside className="flex w-[236px] shrink-0 flex-col border-r border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
                 <div className="px-4 pb-2 pt-5">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">Waiter</p>
-                    <p className="text-lg font-bold">Navigate</p>
+                    <p className="text-[length:10px] font-bold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">Waiter</p>
+                    <p className="text-base font-bold">Navigate</p>
                 </div>
                 <div className="space-y-1 px-2">
-                    <button type="button" className={navBtn(true)}><ConciergeBell size={16} /> New order</button>
+                    <button type="button" onClick={() => setView("order")} className={navBtn(view === "order")}><ConciergeBell size={16} /> New order</button>
                     <button type="button" onClick={() => setTablesOpen(true)} className={navBtn(false)}><Armchair size={16} /> Tables</button>
-                    <button type="button" onClick={() => navigate(ROUTES.kitchenDashboard)} className={navBtn(false)}><Utensils size={16} /> KOT orders</button>
-                    <button type="button" onClick={() => navigate(ROUTES.kitchenBeverageOrders)} className={navBtn(false)}><Wine size={16} /> Bar orders</button>
+                    <button type="button" onClick={() => setView("kot")} className={navBtn(view === "kot")}><Utensils size={16} /> KOT orders</button>
+                    <button type="button" onClick={() => setView("bar")} className={navBtn(view === "bar")}><Wine size={16} /> Bar orders</button>
                 </div>
                 <div className="px-4 pb-2 pt-5">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">Browse</p>
-                    <p className="text-lg font-bold">Categories</p>
+                    <p className="text-[length:10px] font-bold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">Browse</p>
+                    <p className="text-base font-bold">Categories</p>
                 </div>
                 <nav className="soft-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
                     {[{ id: null, label: "All" }, ...tops].map((c) => (
@@ -165,19 +178,21 @@ export default function WaiterOrderV2() {
                 <header className="flex items-center gap-3 border-b border-slate-200 dark:border-slate-700 px-4 py-2">
                     <span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-600 text-lg font-bold">E</span>
                     <div className="leading-tight">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{companyName}</p>
+                        <p className="text-[length:10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{companyName}</p>
                         <p className="text-base font-bold">Waiter Order</p>
                     </div>
-                    <div className="flex max-w-xl flex-1 items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 px-3">
-                        <Search size={16} className="text-slate-500 dark:text-slate-400" />
-                        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search products..." className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none" />
-                    </div>
+                    {view === "order" && (
+                        <div className="flex max-w-xl flex-1 items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 px-3">
+                            <Search size={16} className="text-slate-500 dark:text-slate-400" />
+                            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search products..." className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none" />
+                        </div>
+                    )}
                     <div className="ml-auto flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                     <span className="hidden items-center gap-2 rounded-xl border border-slate-300 px-3 py-1.5 text-sm dark:border-slate-600 md:flex" title="Signed in">
                         <span className="grid h-7 w-7 place-items-center rounded-full bg-blue-100 text-blue-700"><User size={14} /></span>
                         <span className="leading-tight">
-                            <span className="block text-[13px] font-bold">{user?.login || "User"}</span>
-                            <span className="block text-[10px] text-slate-500 dark:text-slate-400">{user?.admin ? "Administrator" : "Waiter"}</span>
+                            <span className="block text-[length:12.5px] font-bold">{user?.login || "User"}</span>
+                            <span className="block text-[length:11px] text-slate-500 dark:text-slate-400">{user?.admin ? "Administrator" : "Waiter"}</span>
                         </span>
                     </span>
                     <button type="button" onClick={() => setSyncAsk(true)} className={`flex h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold ${PRIMARY_BTN}`}><RefreshCw size={15} /> Sync</button>
@@ -204,13 +219,21 @@ export default function WaiterOrderV2() {
                     </div>
                     </div>
                 </header>
+                {view !== "order" ? (
+                    <div className="soft-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+                        <p className="mb-3 text-base font-bold">{view === "bar" ? "Bar orders" : "KOT orders"}</p>
+                        <Suspense fallback={<p className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">Loading orders…</p>}>
+                            <KitchenOrdersList kind={view === "bar" ? "beverage" : "kitchen"} />
+                        </Suspense>
+                    </div>
+                ) : (
                 <div className="flex min-h-0 flex-1">
                     <section className="flex min-w-0 flex-1 flex-col">
                         <div className="flex shrink-0 flex-wrap items-center gap-2 px-2 pt-2">
                             <button type="button" onClick={() => setTablesOpen(true)} className="flex h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold shadow-sm hover:border-blue-500 dark:border-slate-600 dark:bg-slate-800">
                                 <Armchair size={15} className="text-blue-500" /> {selectedTable ? `Table ${selectedTable.label}` : "Select Table"}
                             </button>
-                            <p className="text-xl font-bold">New order</p>
+                            <p className="text-base font-bold">New order</p>
                             <span className="text-sm text-slate-500 dark:text-slate-400">{products.length} items</span>
                             <div className="ml-auto flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
                                 {[["table", "Dine In", Utensils], ["pickup", "TakeAway", ShoppingBag]].map(([mode, label, I]) => (
@@ -313,6 +336,7 @@ export default function WaiterOrderV2() {
                         </div>
                     </div>
                 </div>
+                )}
             </main>
 
             {tablesOpen && (

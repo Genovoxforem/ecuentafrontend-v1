@@ -272,7 +272,7 @@ export function StockTab({ id }: { id: string | undefined }) {
                 {data.physicalBelowLimit && <AlertTriangle size={14} className="text-warning" />}
                 {/* Stock At Date / Virtual At Date open StockAtDatePage.tsx
                     (product/stock/fapi/stock_at_date.php) for this product.
-                    Full List is real, native via movement_list_api.php - see
+                    Full List reads product/stock/fapi/movements.php - see
                     stockMovements.queries.ts. */}
                 <Link to={`${ROUTES.productStockAtDate}?productid=${id}`} className="text-xs text-brand hover:underline">
                   Stock At Date
@@ -304,7 +304,7 @@ export function StockTab({ id }: { id: string | undefined }) {
             fallback={
               diffRows.length > 0 ? (
             <div className="mt-1 pt-2 border-t border-border space-y-1">
-              <p className="text-[10px] font-semibold text-text-faint uppercase tracking-wide">Virtual Stock Breakdown</p>
+              <p className="text-xs font-semibold text-text-faint uppercase tracking-wide">Virtual Stock Breakdown</p>
               {diffRows.map((row) => (
                 <p key={row.label} className="text-xs text-text-muted">
                   {row.label}: {formatNumber(row.value)}

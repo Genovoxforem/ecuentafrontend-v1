@@ -86,8 +86,9 @@ export interface AdminConstant {
   type: string
   note: string
   entity: number
-  // 1 = one of the constants the classic admin/const.php lists. const_save sets it to 0 when the request does not carry it (checked live 12 Nov 2026), so every
-  // edit sends the value the row has, and the Add row of the Const tab sends 1 like the classic page.
+  // 1 = one of the constants the classic admin/const.php lists. Until 26 Nov 2026 const_save set it to 0 when the request did not carry it (BUG-140); the backend fix keeps
+  // the row's value (checked live 26 Nov with a throwaway constant: an edit without it stays 1, a brand-new constant is 0). Every edit still sends the value the row has,
+  // and the Add row of the Const tab sends 1 like the classic page.
   visible: number
   // The row's modification time as the API gives it (ISO), '' when it has none.
   modified: string

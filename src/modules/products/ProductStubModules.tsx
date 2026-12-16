@@ -1,6 +1,6 @@
 import { ProductImportPage, ProductTagsPage } from '../../features/products/components/ProductStubPages'
 import { ProductBulkPricePage } from '../../features/products/components/ProductBulkToolsPages'
-import { ProductPriceListPage } from '../../features/products/components/ProductPriceListPage'
+import { ProductPricesPage } from '../../features/products/components/ProductPricesPage'
 import { ProductVatUpdatePage } from '../../features/products/components/ProductVatUpdatePage'
 import { ProductTagDetailPage } from '../../features/products/components/ProductTagDetailPage'
 import { ProductPriceUpdatePage } from '../../features/products/components/ProductPriceUpdatePage'
@@ -22,7 +22,7 @@ export function VariantAttributesModule() {
   return <VariantAttributesPage />
 }
 export function ProductPriceListModule() {
-  return <ProductPriceListPage />
+  return <ProductPricesPage />
 }
 export function ProductTagsModule() {
   return <ProductTagsPage />

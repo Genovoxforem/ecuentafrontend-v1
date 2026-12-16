@@ -19,6 +19,8 @@ export interface StockByLotRow {
 }
 
 export interface ProductStatSeries {
+  /** the API's series key (proposals, orders_suppliers, mrp, ...) */
+  key?: string
   label: string
   total: number
   monthly: number[]
@@ -31,6 +33,9 @@ export interface ProductDetailPanel {
   // "badge-status1") — named after the condition itself since the exact
   // real-world meaning of zracode wasn't independently confirmed elsewhere.
   zraCodeIsDefault: boolean
+  forSale: boolean
+  forPurchase: boolean
+  canEdit: boolean
   ref: string
   label: string
   zraProductCode: string

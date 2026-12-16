@@ -7,8 +7,7 @@ import type { NavSection } from '../navTypes'
 // "Reportings" (Report In/Out, Turnover Report) is not part of this menu.
 // "Setup"/"Tools" group headers carry their own url in the live tree too — Setup's is
 // the same page as Company/Organization (admin/company.php), so it gets that path
-// directly; Tools' (core/tools.php) has no built page yet, so it stays a plain group
-// header. The "Menus" llx_menu row links to admin/index.php (Dolibarr's generic Setup
+// directly; Tools' (core/tools.php) is the small ToolsHome page (a title and two lines of text). The "Menus" llx_menu row links to admin/index.php (Dolibarr's generic Setup
 // home) rather than a dedicated menu page on this install, but MenusSetup.tsx (built
 // from admin/menus.php + admin/menus/index.php) is the page that matches what "Menus"
 // means functionally, so it's wired there instead of duplicating the Setup landing page.
@@ -39,6 +38,7 @@ export const nav: NavSection = {
     },
     {
       label: 'Tools',
+      path: ROUTES.toolsHome,
       items: [
         { label: 'Email Templates', path: ROUTES.emailTemplates },
         { label: 'Whatsapp Settings', path: ROUTES.whatsappSettings },
@@ -47,6 +47,7 @@ export const nav: NavSection = {
         { label: 'Import Assistant', path: ROUTES.importAssistant },
         { label: 'New Import', path: `${ROUTES.importAssistant}?step=new` },
         { label: 'Cashflow Settings', path: ROUTES.cashflowSettings },
+        { label: 'Application Update Settings', path: ROUTES.applicationUpdateSettings },
       ],
     },
   ],

@@ -1,6 +1,8 @@
-import { type ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { FileText, CheckSquare, CalendarDays } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { FileText, CheckSquare, CalendarDays, CheckCircle2, Circle } from 'lucide-react'
+import { fapiGet } from '../../../api/fapiEnvelope'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ROUTES } from '../../../routes'
 
@@ -27,20 +29,51 @@ function StepLink({ to, children }: { to: string | null; children: ReactNode }) 
   )
 }
 
+// accountancy/fapi/area.php (read 28 Nov 2026 on newecuenta with the API key): the same 9 setup steps, each with done (true / false, or null when it
+// cannot be measured) and a short detail ("11 active", "0 accounts"), plus progress {done, measurable, total}. The classic page has no done marks;
+// they are shown here as a checklist next to the classic wording. Without an answer the page is the classic text alone.
+interface AreaStep {
+  step: number | string
+  key: string
+  title: string
+  done: boolean | null
+  detail?: string
+}
+interface AreaAnswer {
+  steps: AreaStep[]
+  progress: { done: number; measurable: number; total: number }
+}
+const StepStatus = createContext<Record<string, AreaStep>>({})
+
 function Step({ id, children }: { id: string; children: ReactNode }) {
+  const st = useContext(StepStatus)[id]
   return (
     <p className="text-sm text-text-muted">
+      {st && st.done !== null && (
+        <span className={`mr-1.5 inline-flex translate-y-0.5 ${st.done ? 'text-success' : 'text-text-faint'}`} title={st.done ? 'Done' : 'Not done yet'}>
+          {st.done ? <CheckCircle2 size={14} /> : <Circle size={14} />}
+        </span>
+      )}
       <span className="font-semibold text-text!">STEP {id}:</span> {children}
+      {st?.detail && <span className="ml-1.5 rounded bg-surface-2 px-1.5 py-0.5 text-xs text-text-faint">{st.detail}</span>}
     </p>
   )
 }
 
 export function AccountingAreaPage() {
+  const { data } = useQuery({ queryKey: ['generalLedger', 'area'], queryFn: () => fapiGet<AreaAnswer>('/accountancy/fapi/area.php'), staleTime: 60_000, retry: false })
+  const byStep = Object.fromEntries((data?.steps ?? []).map((s) => [String(s.step), s]))
   return (
+    <StepStatus.Provider value={byStep}>
     <div className="space-y-4">
       <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
         <FileText size={20} className="text-brand" /> Accounting Area
       </h2>
+      {data?.progress && (
+        <p className="text-sm text-text-muted">
+          Setup progress: <span className="font-semibold text-text!">{data.progress.done}</span> of {data.progress.measurable} checkable steps done ({data.progress.total} steps in all).
+        </p>
+      )}
 
       <p className="text-sm text-text-muted">Usage of the accountancy module is done in several step:</p>
 
@@ -123,5 +156,6 @@ export function AccountingAreaPage() {
         </div>
       </Card>
     </div>
+    </StepStatus.Provider>
   )
 }

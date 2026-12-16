@@ -1,9 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fapiGet } from '../../api/fapiEnvelope'
-import { parseLegacyJson, fetchLegacyText, fetchLegacyDocument, looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 import {
-  parseLoanManagementListPage,
-  parseCustomerAccountOptions,
   type LoanManagementForm,
   type LoanManagementOption,
   type LoanProductInfo,
@@ -17,9 +14,7 @@ import {
 //
 // 1. "Loan Type" (categories/loans.php) is the generic Dolibarr categories
 //    system also used for Users Tags and Agenda Categories — type id 23
-//    (Categorie::TYPE_LOANS, from categories/class/categorie.class.php's
-//    MAP_CODE_TO_ID array); categories/tag-sidebarlist-ajax.php works for
-//    any type_id, with no loans-specific branching.
+//    (Categorie::TYPE_LOANS). It is loaded from categories/fapi/list.php.
 // 2. "Loan Customer" (loans_customer_list.php) tries to load its table via
 //    societe/customer_ajax_list.php?type=c, which is absent from disk on
 //    this backend (only under the dead societe_old/ tree), so the classic
@@ -30,7 +25,7 @@ import {
 //    Dolibarr's own societe/card.php.
 //
 // Loan Management's list and product catalogue read custom/loanmanagement/fapi (list.php, form_options.php, products.php);
-// its create (loanmanagementlist.php POST) still goes to the classic page - see useCreateLoanManagement below.
+// the New Loan drawer options, its dependent lookups and its create are on custom/loanmanagement/fapi (loanmanagementlist.php, load_subtypes.php).
 // fapi/repayments.php needs one loan id and fapi/customers.php lists only borrowers who hold a loan, so the Repayment and
 // Loan Customer pages (which list every unpaid instalment / every customer) are not moved to them.
 
@@ -40,56 +35,69 @@ export interface LoanTypeRow {
   color: string
   createdAt: string
 }
-interface RawLoanTypeListResponse {
-  recordsTotal: string
-  recordsFiltered: string
-  data: Array<{ rowid: string; nom: string; code_client: string | null; phone: string | null }>
+
+interface FapiLoanTag {
+  id: number
+  label: string
+  color?: string | null
+  date_creation?: string | number | null
+  date_modification?: string | number | null
+  children?: FapiLoanTag[]
 }
+
+function categoryDate(value: string | number | null | undefined): string {
+  if (typeof value === 'number') {
+    if (value <= 0) return ''
+    const date = new Date(value < 1e12 ? value * 1000 : value)
+    return Number.isNaN(date.getTime()) ? '' : date.toISOString()
+  }
+  const date = value?.match(/^(\d{4}-\d{2}-\d{2})/)
+  if (date) return date[1]
+  return value ?? ''
+}
+
+export function mapLoanTagTree(tree: FapiLoanTag[]): LoanTypeRow[] {
+  const rows: LoanTypeRow[] = []
+  const visit = (tags: FapiLoanTag[]) => {
+    for (const tag of tags) {
+      rows.push({
+        id: tag.id,
+        name: tag.label,
+        color: tag.color ?? '',
+        createdAt: categoryDate(tag.date_creation),
+      })
+      visit(tag.children ?? [])
+    }
+  }
+  visit(tree)
+  return rows.sort((a, b) => a.name.localeCompare(b.name))
+}
+
 export function useLoanTypesList() {
   return useQuery({
     queryKey: ['loans', 'types', 'list'],
     queryFn: async (): Promise<LoanTypeRow[]> => {
-      const res = await fetch('/categories/tag-sidebarlist-ajax.php?draw=1&start=0&type_id=23', { credentials: 'same-origin' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const data = await parseLegacyJson<RawLoanTypeListResponse>(res)
-      return data.data
-        .map((r) => ({ id: Number(r.rowid), name: r.nom, color: r.code_client || '', createdAt: r.phone ?? '' }))
-        .sort((a, b) => a.name.localeCompare(b.name))
+      const data = await fapiGet<{ tree: FapiLoanTag[] }>('/categories/fapi/list.php', { type: 'loans' })
+      return mapLoanTagTree(data.tree)
     },
     staleTime: 1000 * 30,
   })
 }
 
-// ── Add Tag (categories/card.php?action=create&type=23) — the exact same
-// generic Dolibarr category create form already confirmed and wired for
-// Project Categories (see projectCategories.queries.ts) — real field names
-// verified there directly from the page's own source: label, description,
-// color, parent, with hidden id="", type, type_id="", action=add, urlfrom,
-// token. Only the `type` value (23, Categorie::TYPE_LOANS — see this file's
-// own top comment) differs from that Project Categories instance.
+// ── Add Tag: categories/fapi/card.php (API #533, 4 Dec 2026), replacing the classic categories/card.php create form and its token. GET
+// ?type=loans (= 23, Categorie::TYPE_LOANS; both answer the same, checked live) gives the parent choices with their full paths; POST {type,
+// label, description, color, parent} = Categorie::create() (201); 409 for the same label under the same parent, 422 before any write. The
+// backend compared the created rows with the classic card.php on whtest; no tag was created from here.
 export interface LoanTypeFormContext {
-  token: string
   parentOptions: { value: string; label: string }[]
-}
-
-function looksLikeLoanTypeCreateLoginPage(doc: Document): boolean {
-  return !doc.querySelector('form input[name="label"]') && !!doc.querySelector('input[name="password"]')
 }
 
 export function useLoanTypeCreateForm() {
   return useQuery({
     queryKey: ['loans', 'types', 'createForm'],
     queryFn: async (): Promise<LoanTypeFormContext> => {
-      const doc = await fetchLegacyDocument('/categories/card.php', new URLSearchParams({ action: 'create', type: '23' }))
-      if (looksLikeLoanTypeCreateLoginPage(doc)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-      const form = Array.from(doc.querySelectorAll<HTMLFormElement>('form')).find((f) => f.querySelector('input[name="label"]'))
-      const parentSelect = form?.querySelector<HTMLSelectElement>('select[name="parent"]') ?? null
-      const parentOptions = parentSelect
-        ? Array.from(parentSelect.options)
-            .map((o) => ({ value: o.value, label: (o.textContent ?? '').trim() }))
-            .filter((o) => o.value !== '-1')
-        : []
-      return { token: (form?.querySelector<HTMLInputElement>('input[name="token"]')?.value ?? '').trim(), parentOptions }
+      const d = await fapiGet<{ parents?: Array<{ id: number; label: string; fulllabel?: string }> }>('/categories/fapi/card.php', { type: 'loans' })
+      return { parentOptions: (d.parents ?? []).map((p) => ({ value: String(p.id), label: p.fulllabel || p.label })) }
     },
     staleTime: 1000 * 30,
     retry: false,
@@ -106,35 +114,14 @@ export interface NewLoanTypeInput {
 export function useCreateLoanType() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (input: NewLoanTypeInput) => {
-      const form = queryClient.getQueryData<LoanTypeFormContext>(['loans', 'types', 'createForm'])
-      if (!form) throw new Error(NOT_SIGNED_IN_MESSAGE)
-      const body = new URLSearchParams({
-        token: form.token,
-        urlfrom: '',
-        action: 'add',
-        id: '',
-        type: '23',
-        type_id: '',
+    mutationFn: (input: NewLoanTypeInput) =>
+      fapiPost('/categories/fapi/card.php', {
+        type: 'loans',
         label: input.label,
         description: input.description,
         color: input.color,
-        parent: input.parent || '-1',
-      })
-      const res = await fetch('/categories/card.php?type=23', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-        redirect: 'manual',
-      })
-      if (res.type !== 'opaqueredirect' && res.status === 200) {
-        const html = await res.text()
-        if (looksLikeLegacyLoginPageText(html)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-        const doc = new DOMParser().parseFromString(html, 'text/html')
-        if (doc.querySelector('form input[name="label"]')) throw new Error('Could not create this tag — check the Label field.')
-      }
-    },
+        ...(input.parent && input.parent !== '-1' ? { parent: Number(input.parent) } : {}),
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['loans', 'types'] }),
   })
 }
@@ -288,8 +275,7 @@ export function calculateLoanSchedule(input: LoanCalculatorInput): LoanCalculato
 // The rows come from custom/loanmanagement/fapi/list.php and the Loan Product / Borrower dropdowns from form_options.php
 // (key-authenticated JSON). Loan ID, Currency and Payment Type still come from the classic page, which is also what the
 // create POST goes to, so a missing legacy session only leaves those three empty; the list and the two dropdowns still load.
-// list.php has no contact number and gives the status as a number without a label, so Contact No is empty and the status
-// is shown as the number.
+// list.php items carry contact_no (AN-166); status is given as a number without a label, so status is shown as the number.
 interface FapiLoanItem {
   id: number
   loan_id: string
@@ -299,10 +285,19 @@ interface FapiLoanItem {
   applied_amount?: number
   release_date?: string
   status?: number
+  contact_no?: string | null
 }
 interface FapiLoanFormOptions {
   products?: Array<{ id: number; name: string }>
   borrowers?: Array<{ id: number; name: string }>
+}
+interface FapiLoanDrawer {
+  options?: {
+    next_loan_id?: string
+    currencies?: Array<{ code: string; label: string }>
+    default_currency?: string
+    payment_types?: Array<{ id: number; label: string }>
+  }
 }
 const loanAmount = (n: number | undefined, currency: string | undefined) => (n === undefined ? '' : `${currency ? `${currency} ` : ''}${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
 
@@ -313,20 +308,24 @@ export function useLoanManagementForm() {
       const [list, options, legacy] = await Promise.all([
         fapiGet<{ items?: FapiLoanItem[] }>('/custom/loanmanagement/fapi/list.php', { limit: 100 }),
         fapiGet<FapiLoanFormOptions>('/custom/loanmanagement/fapi/form_options.php'),
-        fetchLegacyText('/custom/loanmanagement/loanmanagementlist.php').then(parseLoanManagementListPage, () => null),
+        // the New Loan drawer options of the classic page: custom/loanmanagement/fapi/loanmanagementlist.php (API #527, 4 Dec 2026)
+        fapiGet<FapiLoanDrawer>('/custom/loanmanagement/fapi/loanmanagementlist.php', { limit: 1 })
+          .then((d) => d.options ?? null)
+          // the list still shows when the drawer options cannot be read; the drawer's selects are then empty
+          .catch(() => null),
       ])
       return {
-        nextLoanId: legacy?.nextLoanId ?? '',
+        nextLoanId: legacy?.next_loan_id ?? '',
         productOptions: (options.products ?? []).map((p) => ({ value: String(p.id), label: p.name })),
         borrowerOptions: (options.borrowers ?? []).map((b) => ({ value: String(b.id), label: b.name })),
-        currencyOptions: legacy?.currencyOptions ?? [],
-        currencySelected: legacy?.currencySelected ?? '',
-        paymentTypeOptions: legacy?.paymentTypeOptions ?? [],
+        currencyOptions: (legacy?.currencies ?? []).map((c) => ({ value: c.code, label: c.label })),
+        currencySelected: legacy?.default_currency ?? '',
+        paymentTypeOptions: (legacy?.payment_types ?? []).map((p) => ({ value: String(p.id), label: p.label })),
         rows: (list.items ?? []).map((l) => ({
           loanId: l.loan_id,
           loanProduct: l.product?.name ?? '',
           borrower: l.borrower?.name ?? '',
-          contactNo: '',
+          contactNo: l.contact_no ?? '',
           releaseDate: l.release_date ?? '',
           appliedAmount: loanAmount(l.applied_amount, l.currency),
           status: l.status === undefined ? '' : String(l.status),
@@ -344,6 +343,14 @@ export interface LoanProductRow {
   interestType: string
   term: number
   termPeriod: string
+  // the columns the edit form needs
+  minimumAmount: number
+  maximumAmount: number
+  loanTypeId: number
+  loanSubtypeId: number
+  latePenalties: number
+  status: number
+  description: string
 }
 interface FapiLoanProduct {
   id: number
@@ -352,6 +359,13 @@ interface FapiLoanProduct {
   interest_type?: string
   term?: number
   term_period?: string
+  minimum_amount?: number
+  maximum_amount?: number
+  loan_type?: { id?: number } | null
+  loan_subtype?: { id?: number } | null
+  late_payment_penalties?: number
+  status?: number
+  description?: string | null
 }
 export function useLoanProducts() {
   return useQuery({
@@ -365,22 +379,92 @@ export function useLoanProducts() {
         interestType: p.interest_type ?? '',
         term: Number(p.term) || 0,
         termPeriod: p.term_period ?? '',
+        minimumAmount: Number(p.minimum_amount) || 0,
+        maximumAmount: Number(p.maximum_amount) || 0,
+        loanTypeId: Number(p.loan_type?.id) || 0,
+        loanSubtypeId: Number(p.loan_subtype?.id) || 0,
+        latePenalties: Number(p.late_payment_penalties) || 0,
+        status: Number(p.status) === 0 ? 0 : 1,
+        description: p.description ?? '',
       }))
     },
     staleTime: 1000 * 30,
   })
 }
 
-// Dolibarr's CSRF check compares this request's own Referer against the
-// backend's origin (see vite.config.ts's proxyConfig() comment) — the
-// browser sets that automatically to this app's own page and can't be
-// overridden from JS (Referer is a forbidden fetch header), so nothing
-// extra is needed here: the dev proxy already rewrites it for every
-// /custom/* request (same as every other call in this app), and production
-// is same-origin with the backend already.
-async function postLoadSubtypes(body: URLSearchParams): Promise<Response> {
-  return fetch('/custom/loanmanagement/load_subtypes.php', { method: 'POST', credentials: 'same-origin', body })
+// ── Loan product create / update / delete: custom/loanmanagement/fapi/products.php (POST, L-1, 5 Dec 2026) ─────────────────────────────
+// A loan type is a top-level loan tag (llx_categorie type 23) and the sub type one of its children, as categories/fapi/list.php?type=loans gives them.
+export interface LoanTagOption {
+  value: string
+  label: string
+  subtypes: Array<{ value: string; label: string }>
 }
+export function useLoanTagOptions() {
+  return useQuery({
+    queryKey: ['loans', 'types', 'options'],
+    queryFn: async (): Promise<LoanTagOption[]> => {
+      const data = await fapiGet<{ tree: FapiLoanTag[] }>('/categories/fapi/list.php', { type: 'loans' })
+      return (data.tree ?? []).map((t) => ({
+        value: String(t.id),
+        label: t.label,
+        subtypes: (t.children ?? []).map((c) => ({ value: String(c.id), label: c.label })),
+      }))
+    },
+    staleTime: 1000 * 30,
+  })
+}
+
+// The values the endpoint accepts (checked against its own validation message on newecuenta, 7 Dec 2026).
+export const LOAN_INTEREST_TYPES: Array<{ value: LoanInterestType; label: string }> = [
+  { value: 'flat_rate', label: 'Flat Rate' },
+  { value: 'fixed_rate', label: 'Fixed Rate' },
+  { value: 'mortgage', label: 'Mortgage amortization' },
+  { value: 'reducing_amount', label: 'Reducing Amount' },
+  { value: 'one_time', label: 'One-time payment' },
+]
+export const LOAN_PRODUCT_TERM_PERIODS = [
+  { value: '+1 day', label: 'Day' },
+  { value: '+1 week', label: 'Week' },
+  { value: '+1 month', label: 'Month' },
+  { value: '+1 year', label: 'Year' },
+]
+
+export interface LoanProductInput {
+  name: string
+  loan_type: number
+  loan_subtype?: number
+  minimum_amount: number
+  maximum_amount: number
+  interest_rate: number
+  interest_type: string
+  term: number
+  term_period: string
+  late_payment_penalties: number
+  status: number
+  description: string
+}
+
+export function useSaveLoanProduct() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...input }: LoanProductInput & { id?: number }) =>
+      fapiPost('/custom/loanmanagement/fapi/products.php', id ? { action: 'update', id, ...input } : { action: 'create', ...input }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['loans', 'products'] }),
+  })
+}
+
+export function useDeleteLoanProduct() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => fapiPost('/custom/loanmanagement/fapi/products.php', { action: 'delete', id }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['loans', 'products'] }),
+  })
+}
+
+// custom/loanmanagement/fapi/load_subtypes.php (API #526, 4 Dec 2026), replacing load_subtypes.php: the dependent lookups of the New Loan form as
+// data (fns=productinfo: penal / min / max / description; fns=paymentbank: the borrower's bank accounts). The backend compared both with the
+// classic answers on whtest. The classic paymentbank call lacked sel_id and always answered no options; the fapi lists the accounts.
+const SUBTYPES = '/custom/loanmanagement/fapi/load_subtypes.php'
 
 // Auto-fills Late Payment Penalties (and the Term/Min/Max blurb) when a
 // Loan Product is picked — JSON, not a scraped HTML fragment like the rest
@@ -389,29 +473,22 @@ export function useLoanProductInfo(productId: string | undefined) {
   return useQuery({
     queryKey: ['loans', 'management', 'productInfo', productId],
     queryFn: async (): Promise<LoanProductInfo> => {
-      const res = await postLoadSubtypes(new URLSearchParams({ type_id: productId ?? '', fns: 'productinfo' }))
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      return parseLegacyJson<LoanProductInfo>(res)
+      const d = await fapiGet<{ penal?: number | string | null; min?: number | string | null; max?: number | string | null; des?: string | null }>(SUBTYPES, { fns: 'productinfo', type_id: productId })
+      const s = (v: unknown) => (v == null ? '' : String(v))
+      return { penal: s(d.penal), min: s(d.min), max: s(d.max), des: s(d.des) }
     },
     enabled: !!productId,
   })
 }
 
-// The Borrower-dependent Customer Account dropdown comes back broken (a PHP
-// "Undefined array key 'sel_id'" warning, no options) because the classic
-// page's own JS never sends the sel_id param that endpoint's PHP expects.
-// Reproduced faithfully — this hook sends the same two params the classic
-// page does, so it inherits the same (empty) result rather than working
-// around the bug.
+// The Borrower-dependent Customer Account dropdown (fns=paymentbank). The option shape is not printed in the API document (newecuenta answers
+// no account): value = value ?? id, label = label; not verified.
 export function useCustomerAccountOptions(borrowerId: string | undefined) {
   return useQuery({
     queryKey: ['loans', 'management', 'customerAccounts', borrowerId],
     queryFn: async (): Promise<LoanManagementOption[]> => {
-      const res = await postLoadSubtypes(new URLSearchParams({ type_id: borrowerId ?? '', fns: 'paymentbank' }))
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const html = await res.text()
-      if (looksLikeLegacyLoginPageText(html)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-      return parseCustomerAccountOptions(html)
+      const d = await fapiGet<{ options?: Array<{ value?: number | string; id?: number | string; label?: string }> }>(SUBTYPES, { fns: 'paymentbank', type_id: borrowerId })
+      return (d.options ?? []).map((o) => ({ value: String(o.value ?? o.id ?? ''), label: o.label ?? '' })).filter((o) => o.value && o.value !== '-1')
     },
     enabled: !!borrowerId,
   })
@@ -433,11 +510,10 @@ export interface NewLoanManagementInput {
   remarks: string
 }
 
-// No CSRF token in this POST — the classic form has none either (see this
-// file's own top comment). The submit button is type="button" (not
-// type="submit"); its onclick just client-side validates then calls the
-// plain <form>'s own .submit() — so this mirrors a normal form-POST, no
-// extra AJAX wrapper.
+// POST custom/loanmanagement/fapi/loanmanagementlist.php action=save_loan (API #527, 4 Dec 2026): the classic field names and the classic two
+// inserts in one transaction; the classic browser checks (incl. the product minimum / maximum amount) run before any write as a 422 with the
+// classic messages. The backend compared it with the classic create on whtest; not run on newecuenta. The dates are sent as the form holds
+// them (MM/DD/YYYY, the classic field format); the fapi's date format is not printed in the API document: not verified.
 export function useCreateLoanManagement() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -458,13 +534,7 @@ export function useCreateLoanManagement() {
         description: input.description,
         remarks: input.remarks,
       })
-      const res = await fetch('/custom/loanmanagement/loanmanagementlist.php', { method: 'POST', credentials: 'same-origin', body, redirect: 'follow' })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const html = await res.text()
-      if (looksLikeLegacyLoginPageText(html)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-      if (/<div class="error"/.test(html) || /class="wpeo-notification[^"]*error/.test(html)) {
-        throw new Error('The backend rejected this loan (check the required fields).')
-      }
+      await fapiPost('/custom/loanmanagement/fapi/loanmanagementlist.php', body)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['loans', 'management'] })

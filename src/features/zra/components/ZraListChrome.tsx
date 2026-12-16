@@ -104,3 +104,14 @@ export function ZraStatusBadge({ synced, label }: { synced: boolean; label: stri
     <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${synced ? 'bg-success-bg text-success-fg' : 'bg-danger-bg text-danger-fg'}`}>{label}</span>
   )
 }
+
+// One card of the classic ZRA list pages (AssetUI.kpi: label, figure, note; 'warn' colours the figure)
+export function ZraKpi({ label, value, note, warn }: { label: string; value: string; note: string; warn?: boolean }) {
+  return (
+    <div className="rounded-xl border border-border bg-surface-alt px-4 py-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-text-muted">{label}</p>
+      <p className={`mt-1 text-2xl font-bold ${warn ? 'text-warning-fg' : 'text-text'}`}>{value}</p>
+      <p className="mt-0.5 text-xs text-text-muted">{note}</p>
+    </div>
+  )
+}

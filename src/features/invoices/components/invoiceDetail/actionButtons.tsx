@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import { X, CheckCircle2, PenSquare, ShieldCheck, CheckCheck, Copy, Undo2, Trash2, RefreshCw, Mail, MessageCircle, FileText, FileMinus, Printer, CreditCard } from 'lucide-react'
+import { X, CheckCircle2, PenSquare, ShieldCheck, CheckCheck, Copy, Undo2, Trash2, RefreshCw, Mail, MessageCircle, FileText, FileMinus, Printer } from 'lucide-react'
 import { ROUTES } from '../../../../routes'
 import { OnlinePaymentModal } from '../OnlinePaymentModal'
 import { useSalesInvoiceAction, useValidateSalesInvoice, useModifySalesInvoice, useSalesInvoiceDraftFormOptions, useDebitNoteEnabled, type SalesInvoiceSimpleAction } from '../../salesInvoice.queries'
@@ -245,7 +245,7 @@ function SendEmailModal({ facid, onCancel }: { facid: string; onCancel: () => vo
 // Real contract: GET compta/sales/api/receipt.php?facid=X, rendered as a
 // print-styled receipt (window.print() on the real page) — see
 // salesInvoiceActions.queries.ts header.
-function PosTicketModal({ facid, onCancel }: { facid: string; onCancel: () => void }) {
+export function PosTicketModal({ facid, onCancel }: { facid: string; onCancel: () => void }) {
   const { data, isLoading, isError, error } = useSalesInvoicePosReceipt(facid, true)
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onCancel}>
@@ -482,7 +482,8 @@ export function InvoiceActionButtons({ data }: { data: SalesInvoiceData }) {
   const [unvalWarehouse, setUnvalWarehouse] = useState('')
 
   const invoiceTypeNum = Number(inv.type)
-  const canCreateCreditNote = [0, 1, 3, 4, 5].includes(invoiceTypeNum)
+// Credit and debit notes need an invoice ZRA has accepted (they quote the original receipt), as on the classic card.
+    const canCreateCreditNote = [0, 1, 3, 4, 5].includes(invoiceTypeNum)
   const debitNoteEnabled = useDebitNoteEnabled(facid)
   const canCreateDebitNote = [0, 5, 6, 7].includes(invoiceTypeNum) && !!debitNoteEnabled.data
 
@@ -535,33 +536,23 @@ export function InvoiceActionButtons({ data }: { data: SalesInvoiceData }) {
             Send Email
           </ActionButton>
         )}
-        {statut === 1 && (
-          <ActionButton tone="outline-success" icon={CreditCard} onClick={() => setShowOnlinePay(true)}>
-            Online Payment
-          </ActionButton>
-        )}
         {(statut === 1 || statut === 2) && (
-          <ActionButton tone="outline-success" icon={MessageCircle} onClick={() => setWhatsAppNotice(true)}>
+          <ActionButton tone="success" icon={MessageCircle} onClick={() => setWhatsAppNotice(true)}>
             Send WhatsApp
           </ActionButton>
         )}
-        {statut >= 1 && (
-          <ActionButton tone="outline" icon={Printer} onClick={() => setShowPosTicket(true)}>
-            POS Ticket
-          </ActionButton>
-        )}
-        {statut === 1 && (
+        {statut === 1 && (inv.type !== '8' || (inv.paye === '0' && data.balance_raw > 0)) && (
           <ActionButton tone="outline-success" icon={CheckCheck} pending={action.isPending} onClick={() => handleSimple('classifypaid', "Mark this invoice as fully paid?")}>
             Classify 'Paid'
           </ActionButton>
         )}
-        {statut >= 1 && canCreateCreditNote && (
+        {statut >= 1 && canCreateCreditNote && zraOk && (
           <ActionButton tone="outline" icon={FileText} onClick={() => setShowCreditNoteModal(true)}>
             Create Credit Note
           </ActionButton>
         )}
-        {statut >= 1 && canCreateDebitNote && (
-          <ActionButton tone="outline" icon={FileMinus} onClick={() => setShowDebitNoteModal(true)}>
+        {statut >= 1 && canCreateDebitNote && zraOk && (
+          <ActionButton tone="outline-warning" icon={FileMinus} onClick={() => setShowDebitNoteModal(true)}>
             Create Debit Note
           </ActionButton>
         )}

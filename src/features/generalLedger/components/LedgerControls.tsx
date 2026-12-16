@@ -10,7 +10,7 @@ import type { LedgerMeta } from '../ledgerReport'
 // (list.php / listbyaccount.php / listbysubaccount.php) — mirrored here as
 // three separate real routes rather than one page silently switching modes,
 // matching both the legacy structure and this app's own pre-existing route
-// reservations (ledgerList/ledgerDashboard/ledgerSubledger).
+// reservations (ledgerList/ledgerByAccount/ledgerSubledger).
 export function LedgerToolbar({ active, extra }: { active: 'flat' | 'account' | 'subledger'; extra?: ReactNode }) {
   const pill = (key: typeof active) =>
     `flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap ${
@@ -21,7 +21,7 @@ export function LedgerToolbar({ active, extra }: { active: 'flat' | 'account' | 
       <Link to={ROUTES.ledgerList} className={pill('flat')}>
         <Rows3 size={14} /> View Flat List
       </Link>
-      <Link to={ROUTES.ledgerDashboard} className={pill('account')}>
+      <Link to={ROUTES.ledgerByAccount} className={pill('account')}>
         <Layers size={14} /> Group By General Ledger Account
       </Link>
       <Link to={ROUTES.ledgerSubledger} className={pill('subledger')}>

@@ -113,7 +113,7 @@ export function LandedCostListPage() {
         <div className="flex items-center gap-2">
           <label className="text-sm text-text-faint">Product</label>
           <select value={productDraft} onChange={(e) => setProductDraft(e.target.value)} className={selectCls + ' w-56'}>
-            <option value="">-- Select Product --</option>
+            <option value="">All products</option>
             {(data?.products ?? []).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}

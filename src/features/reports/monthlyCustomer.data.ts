@@ -1,76 +1,127 @@
 import { useQuery } from '@tanstack/react-query'
-import { parseLegacyJson } from '../../shared/legacyHtmlFetch'
-import { num, usDate, type Numeric } from './reportFormat'
+import { fapiGet } from '../../api/fapiEnvelope'
+import { loadRemainingPages } from '../../api/paging'
+import { num, usDate } from './reportFormat'
 
-// custom/reports/monthly_customer_report_ajax.php: the pure-JSON companion of the classic Customer Report page
-// (custom/reports/monthly_customer_report.php), read live on newecuenta on 10 Nov 2026. Classic SESSION cookie only: with the X-API-Key header
-// alone it answers 200 with the classic login page (BUG-95).
+// Key-authenticated replacement for the session-only Customer Report AJAX endpoint.
 //   ?action=getdata&thirdparty_type=customer|vendor&datefilter=MM/DD/YYYY - MM/DD/YYYY[&socid=N]
-//     -> { data: [{ rowid, name, code_client, contract_count, proposal_count, proposal_amount, order_count, order_amount, invoice_count, invoice_amount,
-//                   invoice_date (last invoicing), total_due, total_vat, expense_count, expense_amount, product_count, ... }] }, one row per third party
+//     -> { items: [{ socid, name, code_client, contract_count, proposal_count, proposal_amount, order_count, order_amount, invoice_count, invoice_amount,
+//                    last_invoice_date, total_due, total_vat, expense_count, expense_amount, product_count, ... }], pagination }
 //   ?action=getdetails&type=contracts|proposals|orders|invoices|expenses|products&socid=N&datefilter=...
-//     -> { data: [{ ref, date (MM/DD/YYYY), amount, sales_by, status, tax }] }
-// A date range that does not parse falls back to the current month on the server.
+//     -> { items: [{ id, ref, date, amount, sales_by, status, tax }], count, totals }
 
-const URL = '/custom/reports/monthly_customer_report_ajax.php'
+const URL = '/custom/reports/fapi/monthly_customer_report.php'
+const PAGE_LIMIT = 200
 
 export type ThirdPartyKind = 'customer' | 'vendor'
 export type DetailKind = 'contracts' | 'proposals' | 'orders' | 'invoices' | 'expenses' | 'products'
 
 export interface CustomerReportRow {
   rowid: number | string
+  id?: number | string
+  socid?: number | string
   name: string
   code_client: string | null
   contract_count: number
   proposal_count: number
-  proposal_amount: Numeric
+  proposal_amount: number
   order_count: number
-  order_amount: Numeric
+  order_amount: number
   invoice_count: number
-  invoice_amount: Numeric
+  invoice_amount: number
   invoice_date: string | null
-  total_due: Numeric
-  total_vat: Numeric
+  total_due: number
+  total_vat: number
   expense_count: number
-  expense_amount: Numeric
+  expense_amount: number
   product_count: number
 }
 
 export interface CustomerDetailRow {
+  id: number | string
   ref: string
   date: string
-  amount: Numeric
+  amount: number
   sales_by: string | null
   status: string
-  tax: Numeric
+  tax: number
+}
+
+interface CustomerReportPage<T> {
+  items: T[]
+  pagination: { pages: number }
+}
+
+interface CustomerDetailResponse {
+  items: CustomerDetailRow[]
+  pagination?: { pages: number }
+}
+
+type CustomerReportApiRow = Omit<CustomerReportRow, 'rowid' | 'invoice_date'> & {
+  rowid?: number | string
+  socid?: number | string
+  invoice_date?: string | null
+  last_invoice_date?: string | null
 }
 
 const datefilter = (start: string, end: string) => `${usDate(start)} - ${usDate(end)}`
 
-export async function loadCustomerReport(start: string, end: string, kind: ThirdPartyKind): Promise<CustomerReportRow[]> {
-  const params = new URLSearchParams({ action: 'getdata', thirdparty_type: kind, datefilter: datefilter(start, end) })
-  const res = await fetch(`${URL}?${params}`, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`The customer report answered HTTP ${res.status}.`)
-  const body = await parseLegacyJson<{ data?: CustomerReportRow[]; error?: string }>(res)
-  if (body.error) throw new Error(body.error)
-  return body.data ?? []
+function normalizeCustomerReportRow(row: CustomerReportApiRow): CustomerReportRow {
+  const rowid = row.rowid ?? row.socid ?? row.id
+  if (rowid === undefined || rowid === null) {
+    throw new Error('Customer report row is missing its third-party ID.')
+  }
+  return {
+    ...row,
+    rowid,
+    invoice_date: row.invoice_date ?? row.last_invoice_date ?? null,
+  }
 }
 
-export async function loadCustomerDetails(socid: number | string, type: DetailKind, start: string, end: string): Promise<CustomerDetailRow[]> {
-  const params = new URLSearchParams({ action: 'getdetails', type, socid: String(socid), datefilter: datefilter(start, end) })
-  const res = await fetch(`${URL}?${params}`, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`The details answered HTTP ${res.status}.`)
-  return (await parseLegacyJson<{ data?: CustomerDetailRow[] }>(res)).data ?? []
+export async function loadCustomerReport(start: string, end: string, kind: ThirdPartyKind, signal?: AbortSignal): Promise<CustomerReportRow[]> {
+  const read = (page: number) =>
+    fapiGet<CustomerReportPage<CustomerReportApiRow>>(URL, {
+      action: 'getdata',
+      thirdparty_type: kind,
+      datefilter: datefilter(start, end),
+      page,
+      limit: PAGE_LIMIT,
+    }, signal)
+  const first = await read(1)
+  const rest = await loadRemainingPages(first.pagination.pages, async (page) => (await read(page)).items)
+  return [...first.items, ...rest.flat()].map(normalizeCustomerReportRow)
+}
+
+export async function loadCustomerDetails(socid: number | string, type: DetailKind, start: string, end: string, signal?: AbortSignal): Promise<CustomerDetailRow[]> {
+  const read = (page: number) =>
+    fapiGet<CustomerDetailResponse>(URL, {
+      action: 'getdetails',
+      type,
+      socid: String(socid),
+      datefilter: datefilter(start, end),
+      page,
+      limit: PAGE_LIMIT,
+    }, signal)
+  const first = await read(1)
+  if (!Array.isArray(first.items)) {
+    throw new Error('Customer report details response is missing its items list.')
+  }
+  if (!first.pagination) return first.items
+  const rest = await loadRemainingPages(first.pagination.pages, async (page) => (await read(page)).items)
+  return [...first.items, ...rest.flat()]
 }
 
 export function useCustomerReport(start: string, end: string, kind: ThirdPartyKind) {
-  return useQuery({ queryKey: ['reports', 'monthlyCustomer', start, end, kind], queryFn: () => loadCustomerReport(start, end, kind), staleTime: 60_000, retry: false })
+  return useQuery({ queryKey: ['reports', 'monthlyCustomer', start, end, kind], queryFn: ({ signal }) => loadCustomerReport(start, end, kind, signal), staleTime: 60_000, retry: false })
 }
 
 export function useCustomerDetails(socid: number | string | null, type: DetailKind, start: string, end: string) {
   return useQuery({
     queryKey: ['reports', 'monthlyCustomer', 'details', socid, type, start, end],
-    queryFn: () => loadCustomerDetails(socid as number | string, type, start, end),
+    queryFn: ({ signal }) => {
+      if (socid === null) throw new Error('Select a customer or vendor before loading details.')
+      return loadCustomerDetails(socid, type, start, end, signal)
+    },
     enabled: socid !== null,
     staleTime: 60_000,
     retry: false,

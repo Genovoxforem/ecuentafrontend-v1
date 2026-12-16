@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../api/axios'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
-import { formatDateTimeAmPm } from '../../utils/format'
+import { formatDateTimeAmPm, formatServerDateTime } from '../../utils/format'
 import { preferNewApi } from '../salesOrders/orderApi'
+import { clearUserDirectory, loadUserDirectory } from './userDirectory.data'
 
 export interface LanguageOption {
   code: string
@@ -70,9 +71,13 @@ export interface UserRow {
   gender: string
   designation: string
   lastLogin: string
+  // the raw timestamp, for sorting (lastLogin is the printed MM/DD/YYYY text)
+  lastLoginRaw?: string
   status: 'Enabled' | 'Disabled'
   isAdmin: boolean
   isSuperAdmin: boolean
+  // the POS or KOT role of the account (core/fapi/users.php pos_role), null for none
+  posRole?: 'pos' | 'kot' | null
 }
 
 export interface UsersSummary {
@@ -89,7 +94,7 @@ export interface UsersSummary {
 
 // core/fapi/users.php (the list) and user_meta.php?action=stats (the stat cards), replacing the session-only userprofile/api/users.php.
 // Captured from newecuenta on 23 Oct 2026 (tests/fixtures/users-fapi.json, users-stats.json). The list carries name, login, email, job and
-// status; it has no phone, gender or last-login column, so those show empty on the list (they are on the user's own card).
+// status, and since the 9 Dec 2026 check also phone, gender, lastlogin (a time the server wrote, printed as it is) and pos_role ("pos" / "kot" / null).
 export interface RawUserItem {
   id: number
   login: string
@@ -100,6 +105,10 @@ export interface RawUserItem {
   email: string | null
   job: string | null
   status: 'Enabled' | 'Disabled'
+  phone?: string | null
+  gender?: string | null
+  lastlogin?: string | null
+  pos_role?: string | null
 }
 
 const QUERY_KEY = ['users', 'summary'] as const
@@ -110,14 +119,16 @@ export function toRow(item: RawUserItem): UserRow {
     login: item.login,
     name: item.fullname ?? '',
     employee: !!item.employee,
-    phone: '',
+    phone: item.phone ?? '',
     email: item.email ?? '',
-    gender: '',
+    gender: item.gender ?? '',
     designation: item.job ?? '',
-    lastLogin: '',
+    lastLogin: item.lastlogin ? formatServerDateTime(item.lastlogin) : '',
+    lastLoginRaw: item.lastlogin ?? '',
     status: item.status,
     isAdmin: !!item.admin,
     isSuperAdmin: !!item.super_admin,
+    posRole: item.pos_role === 'pos' || item.pos_role === 'kot' ? item.pos_role : null,
   }
 }
 
@@ -127,7 +138,7 @@ export function useUsersSummary() {
     queryFn: async (): Promise<UsersSummary> => {
       const [stats, list] = await Promise.all([
         fapiGet<{ stats: { total_users: number; admins: number; superadmins: number; active_users: number; today_login_users: number; pos_users?: number; kot_users?: number } }>('/core/fapi/user_meta.php', { action: 'stats' }),
-        fapiGet<{ items: RawUserItem[] }>('/core/fapi/users.php', { limit: 500 }),
+        loadUserDirectory().then((items) => ({ items: items as unknown as RawUserItem[] })),
       ])
       return {
         totalUsers: stats.stats.total_users,
@@ -214,6 +225,8 @@ interface RawUserProfileUser {
   employee: number
   admin: number
   statut: number
+  // the entity the user belongs to (0 = shared by all entities)
+  entity?: number
   socid: number
   address: string | null
   zip: string | null
@@ -280,15 +293,28 @@ interface RawUserProfileResponse {
   all_groups: RawUserProfileGroup[]
 }
 
+// userprofile/fapi/user.php?id= is the card of core/fapi/user.php plus the country and state names, the creation date and creator, the
+// note and the salary (captured 26 Oct 2026, tests/fixtures/users-profile.json).
+const profileQuery = (numericId: number | undefined) => ({
+  queryKey: ['users', 'profile', numericId],
+  queryFn: async (): Promise<RawUserProfileResponse> => ({ ok: true, ...(await fapiGet<Omit<RawUserProfileResponse, 'ok'>>('/userprofile/fapi/user.php', { id: numericId })) }),
+})
+
+// The mobile number of each of these users, for the list's Phone column: the list read does not carry it, so each user's card is read (and kept,
+// so opening that user is then instant).
+export function useUserMobiles(ids: number[]) {
+  const queryClient = useQueryClient()
+  const cards = useQueries({ queries: ids.map((id) => ({ ...profileQuery(id), staleTime: 1000 * 60 * 5 })) })
+  const mobileOf = (card: RawUserProfileResponse | undefined) => card?.user.user_mobile ?? ''
+  const mobiles = new Map(ids.map((id, i) => [id, mobileOf(cards[i]?.data)]))
+  const loadMobiles = async (all: number[]) => new Map(await Promise.all(all.map(async (id) => [id, mobileOf(await queryClient.fetchQuery({ ...profileQuery(id), staleTime: 1000 * 60 * 5 }))] as const)))
+  return { mobiles, loadMobiles }
+}
+
 function useUserProfileQuery(id: string | number | undefined) {
   const numericId = typeof id === 'string' ? Number(id) : id
   return useQuery({
-    queryKey: ['users', 'profile', numericId],
-    queryFn: async (): Promise<RawUserProfileResponse> => {
-      // userprofile/fapi/user.php?id= is the card of core/fapi/user.php plus the country and state names, the creation date and creator, the
-      // note and the salary (captured 26 Oct 2026, tests/fixtures/users-profile.json).
-      return { ok: true, ...(await fapiGet<Omit<RawUserProfileResponse, 'ok'>>('/userprofile/fapi/user.php', { id: numericId })) }
-    },
+    ...profileQuery(numericId),
     enabled: numericId !== undefined && !Number.isNaN(numericId),
   })
 }
@@ -344,6 +370,11 @@ export interface UserDetailData {
   email: string | null
   enabled: boolean
   lastLogin: string | null
+  previousLogin: string | null
+  entity: number | null
+  defaultLang: string | null
+  color: string | null
+  signature: string | null
   createdAt: string | null
   creatorLogin: string | null
   note: string | null
@@ -418,6 +449,11 @@ export function useUserDetail(id: string | number | undefined) {
           email: data.email,
           enabled: data.statut === 1,
           lastLogin: data.work_profile.datelastlogin,
+          previousLogin: data.work_profile.datepreviouslogin,
+          entity: data.entity ?? null,
+          defaultLang: data.work_profile.default_lang || null,
+          color: data.work_profile.color || null,
+          signature: data.signature || null,
           createdAt: data.created_at ?? null,
           creatorLogin: data.creator_login ?? null,
           note: data.note || null,
@@ -471,11 +507,16 @@ export function useUserDetail(id: string | number | undefined) {
 // profile. Returns undefined (renders as plain text, not a broken link)
 // whenever the match isn't unambiguous.
 export function useUserIdByName(name: string | undefined) {
+  return useUserByName(name)?.id
+}
+
+// The whole user row behind useUserIdByName (same unambiguous-match rule), for a hover card that shows the login, email and status.
+export function useUserByName(name: string | undefined): UserRow | undefined {
   const { data } = useUsersSummary()
   if (!name || !data) return undefined
   const normalizedName = name.trim().replace(/\s+/g, ' ').toLowerCase()
   const matches = data.users.filter((u) => [u.name, u.login].some((value) => value.trim().replace(/\s+/g, ' ').toLowerCase() === normalizedName))
-  return matches.length === 1 ? matches[0].id : undefined
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 // Used by payroll.queries.ts — count of users flagged as employees.
@@ -565,6 +606,7 @@ export interface NewUserInput {
   gender?: 'man' | 'woman' | ''
   userMobile?: string
   officePhone?: string
+  officeFax?: string
   employee: boolean
   isAdmin: boolean
   job: string
@@ -600,13 +642,7 @@ interface CreateUserResponse {
   password?: string
 }
 
-// POST userprofile/api/users.php?action=create — real, confirmed by reading
-// that file directly: a genuine Dolibarr User::create() call backing the
-// real 3-step "New user" wizard shown in the reference screenshots (basic/
-// professional/social payload shape, same field names). Reuses the same
-// session-wide Dolibarr CSRF token fetchSocieteFormContext() already
-// scrapes for societe/api/* — confirmed this endpoint checks the identical
-// currentToken()/newToken() pair, not a page-specific token.
+// The 3-step "New user" wizard's create (basic / professional / social, the classic field names).
 export function useCreateUserReal() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -620,6 +656,7 @@ export function useCreateUserReal() {
           gender: input.gender ?? '',
           user_mobile: input.userMobile ?? '',
           office_phone: input.officePhone ?? '',
+          office_fax: input.officeFax ?? '',
           employee: input.employee ? 1 : 0,
           admin: input.isAdmin ? 1 : 0,
           is_pos_user: !!input.isPosUser,
@@ -649,12 +686,14 @@ export function useCreateUserReal() {
         },
         social: input.social ?? {},
       }
-      // core/fapi/user.php?action=create: a port of the old create (basic / professional / social). The document marks it "read from code, not run
-      // live"; any field it does not take comes back in ignored_fields and is logged in development.
-      const data = await fapiPost<Omit<CreateUserResponse, 'ok'>>('/core/fapi/user.php', body, { action: 'create' })
+      // userprofile/fapi/user.php action=create (API document, 4 Dec 2026): the classic wizard endpoint's create, real, 201 {id, login, password};
+      // 422 for names / e-mail / job / a login in use. The backend compared it with the classic endpoint on whtest (identical llx_user rows); not
+      // run on newecuenta. It replaces core/fapi/user.php?action=create, which was read from code and never run.
+      const data = await fapiPost<Omit<CreateUserResponse, 'ok'>>('/userprofile/fapi/user.php', { action: 'create', ...body })
       return { ok: true, ...data } as CreateUserResponse
     },
     onSuccess: () => {
+      clearUserDirectory()
       queryClient.invalidateQueries({ queryKey: QUERY_KEY })
     },
   })

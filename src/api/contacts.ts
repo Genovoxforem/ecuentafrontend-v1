@@ -132,6 +132,8 @@ export interface CreateContactInput {
   civility_code?: string
   birthday?: string
   socialnetworks?: Record<string, string>
+  // Tags/categories (llx_categorie type contact), as listed by categories/fapi/list.php?type=contact; contact/fapi/meta.php says create accepts them
+  categories?: number[]
 }
 
 export async function createContact(input: CreateContactInput): Promise<{ id: number }> {

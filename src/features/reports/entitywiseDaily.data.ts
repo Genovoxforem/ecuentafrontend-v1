@@ -1,20 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
-import { parseLegacyJson } from '../../shared/legacyHtmlFetch'
+import { fapiGet } from '../../api/fapiEnvelope'
 import { num } from './reportFormat'
 
-// "Entitywise Daily Report" (classic custom/reports/entitywise_daily_report.php). The page calls one JSON file with GET, once per tab
-// (read on newecuenta on 10 Nov 2026; it answers the signed-in session only, not the API key):
-//   /custom/reports/entitywise_daily_report_ajax.php?action=<tab>&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&date=YYYY-MM-DD&entity_id=<0 = all>
+// Key-authenticated replacement for the classic entitywise_daily_report_ajax.php.
+// The backend retains the classic action names and returns numeric values and integer ids:
+//   /custom/reports/fapi/entitywise_daily_report.php?action=<action>&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD&date=YYYY-MM-DD&entity_id=<0 = all>
 //   sales_summary        -> { outlets [{ entity_id, label, sales, expense, deposit, stock_value, warehouses [{ warehouse_id, warehouse_ref, sales, expense, deposit, stock_value }] }],
 //                           bank_deposits [{ bank_name, daily_deposit, monthly_deposit }], all_dates [YYYY-MM-DD], daily_sales / daily_expense [{ day, entity, warehouse_id, total }],
 //                           daily_deposit [{ day, entity, total }] }
 //   stock_position       -> { warehouses [{ id, ref, entity }], products [{ ref, label, category, stock { <warehouse id>: qty } }] }
 //   daily_sales          -> { date, entities [{ rowid, label }], products [{ ref, label, category, sales { <entity id>: { qty, amount } }, stock_value }] }
 //   sale_month           -> { month_label, entities, products [{ ref, label, category, total_qty, total_amount, stock_value, qty_mts, by_entity { <entity id>: { qty, amount } } }] }
-//   supplier_stock_value -> { data [{ supplier, total, categories [{ category, total, products [{ ref, label, qty, unit_price, value }] }] }] }
-//   customer_debtors     -> { debtors [{ customer, product, total_sales, received, balance, last_payment, credit_age }], total_balance }
+//   supplier_stock_value -> { items [{ supplier, total, categories [{ category, total, products [{ ref, label, qty, unit_price, value }] }] }] }
+//   customer_debtors     -> { debtors [{ customer, product, total_sales, received, balance, last_payment, last_payment_date, credit_age, credit_age_days }], total_balance }
 // "date" is the day of the Daily Sales tab: the chosen day when the period is a single day, otherwise today. The classic page has no permission check of its
-// own on this file (master report AN-188); the page only reads it.
+// own on its AJAX file; the FAPI endpoint requires a right.
 
 export type EntitywiseTab = 'sales_summary' | 'stock_position' | 'daily_sales' | 'sale_month' | 'supplier_stock_value' | 'customer_debtors'
 
@@ -28,60 +28,60 @@ export const ENTITYWISE_TABS: Array<{ key: EntitywiseTab; label: string }> = [
 ]
 
 export interface WarehouseFigures {
-  warehouse_id: string
+  warehouse_id: number
   warehouse_ref: string
-  sales: string
-  expense: string
-  deposit: string
-  stock_value: string
+  sales: number
+  expense: number
+  deposit: number
+  stock_value: number
 }
 export interface Outlet {
   entity_id: number
   label: string
-  sales: string
-  expense: string
-  deposit: string
-  stock_value: string
+  sales: number
+  expense: number
+  deposit: number
+  stock_value: number
   warehouses?: WarehouseFigures[]
 }
 export interface DayTotal {
   day: string
-  entity: string
-  warehouse_id?: string
-  total: string
+  entity: number
+  warehouse_id?: number
+  total: number
 }
 export interface SalesSummary {
   outlets: Outlet[]
-  bank_deposits: Array<{ bank_name: string | null; daily_deposit: string; monthly_deposit: string }>
+  bank_deposits: Array<{ bank_name: string | null; daily_deposit: number; monthly_deposit: number }>
   all_dates: string[]
   daily_sales: DayTotal[]
   daily_expense: DayTotal[]
   daily_deposit: DayTotal[]
 }
 export interface StockPosition {
-  warehouses: Array<{ id: string; ref: string; entity: string }>
-  products: Array<{ ref: string; label: string; category: string | null; stock: Record<string, string> }>
+  warehouses: Array<{ id: number; ref: string; entity: string }>
+  products: Array<{ ref: string; label: string; category: string | null; stock: Record<string, number> }>
 }
 export interface EntityRef {
-  rowid: string
+  rowid: number
   label: string
 }
 export interface DailySales {
   date: string
   entities: EntityRef[]
-  products: Array<{ ref: string; label: string; category: string | null; sales: Record<string, { qty?: string; amount?: string }>; stock_value: string }>
+  products: Array<{ ref: string; label: string; category: string | null; sales: Record<string, { qty?: number; amount?: number }>; stock_value: number }>
 }
 export interface SaleMonth {
   month_label: string
   entities: EntityRef[]
-  products: Array<{ ref: string; label: string; category: string | null; total_qty: string; total_amount: string; stock_value: string; qty_mts: number | string; by_entity: Record<string, { qty?: string; amount?: string }> }>
+  products: Array<{ ref: string; label: string; category: string | null; total_qty: number; total_amount: number; stock_value: number; qty_mts: number; by_entity: Record<string, { qty?: number; amount?: number }> }>
 }
 export interface SupplierStock {
-  data: Array<{ supplier: string; total: string; categories: Array<{ category: string; total: string; products: Array<{ ref: string; label: string; qty: string; unit_price: string; value: string }> }> }>
+  items: Array<{ supplier: string; total: number; categories: Array<{ category: string; total: number; products: Array<{ ref: string; label: string; qty: number; unit_price: number; value: number }> }> }>
 }
 export interface Debtors {
-  debtors: Array<{ customer: string; product: string; total_sales: string; received: string; balance: string; last_payment: string; credit_age: string }>
-  total_balance: string
+  debtors: Array<{ customer: string; product: string; total_sales: number; received: number; balance: number; last_payment: string; last_payment_date: string | null; credit_age: string; credit_age_days: number }>
+  total_balance: number
 }
 
 export interface EntitywiseFilters {
@@ -90,22 +90,43 @@ export interface EntitywiseFilters {
   entity: string
 }
 
-type Answer<T> = T & { success: boolean; error?: string }
+export interface EntitywiseEntities {
+  entities: EntityRef[]
+}
 
-async function read<T>(action: EntitywiseTab, f: EntitywiseFilters): Promise<T> {
+const ENTITYWISE_URL = '/custom/reports/fapi/entitywise_daily_report.php'
+
+export async function fetchEntitywiseAction<T>(action: EntitywiseTab, f: EntitywiseFilters, signal?: AbortSignal): Promise<T> {
   const today = new Date()
   const pad = (n: number) => String(n).padStart(2, '0')
   const todayIso = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
-  const params = new URLSearchParams({ action, start_date: f.from, end_date: f.to, date: f.from === f.to ? f.from : todayIso, entity_id: f.entity })
-  const res = await fetch(`/custom/reports/entitywise_daily_report_ajax.php?${params.toString()}`, { credentials: 'same-origin' })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  const json = await parseLegacyJson<Answer<T>>(res)
-  if (!json.success) throw new Error(json.error || 'The report could not be read.')
-  return json
+  return fapiGet<T>(ENTITYWISE_URL, {
+    action,
+    start_date: f.from,
+    end_date: f.to,
+    date: f.from === f.to ? f.from : todayIso,
+    entity_id: Number(f.entity),
+  }, signal)
+}
+
+export async function fetchEntitywiseEntities(signal?: AbortSignal): Promise<EntitywiseEntities> {
+  return fapiGet<EntitywiseEntities>(ENTITYWISE_URL, { action: 'get_entities' }, signal)
 }
 
 export function useEntitywise<T>(tab: EntitywiseTab, f: EntitywiseFilters) {
-  return useQuery({ queryKey: ['reports', 'entitywise', tab, f], queryFn: () => read<T>(tab, f), staleTime: 60_000 })
+  return useQuery({
+    queryKey: ['reports', 'entitywise', tab, f],
+    queryFn: ({ signal }) => fetchEntitywiseAction<T>(tab, f, signal),
+    staleTime: 60_000,
+  })
+}
+
+export function useEntitywiseEntities() {
+  return useQuery({
+    queryKey: ['reports', 'entitywise', 'entities'],
+    queryFn: ({ signal }) => fetchEntitywiseEntities(signal),
+    staleTime: 10 * 60_000,
+  })
 }
 
 // Rows of "Sales / Expense / Deposit by day": one line per outlet (its warehouses under it), one column per day of the period, and a total.

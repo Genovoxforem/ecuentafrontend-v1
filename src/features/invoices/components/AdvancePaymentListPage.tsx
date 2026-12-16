@@ -1,189 +1,123 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { HandCoins, Search } from 'lucide-react'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
 import { ROUTES } from '../../../routes'
-import { formatMoney } from '../../../utils/format'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
+import { ListDateRange, ListKpiCard, ListKpiRow } from '../../../shared/components/ListKpiCard'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
+import { isoInRange, usDateFromIso } from '../../../utils/dates'
+import { formatMoney, formatNumber } from '../../../utils/format'
 import { useAdvancePayments, type AdvancePaymentRow } from '../advancePayments.queries'
 
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
-
-type SortKey = 'ref' | 'date' | 'thirdParty' | 'paymentTypeLabel' | 'author' | 'amount'
-
-const COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Ref', key: 'ref' },
-  { label: 'Date', key: 'date' },
-  { label: 'Third-Party', key: 'thirdParty' },
-  { label: 'Payment Type', key: 'paymentTypeLabel' },
-  { label: 'Author', key: 'author' },
-  { label: 'Total Advance', key: 'amount' },
-]
-const COLUMN_LABELS = COLUMNS.map((c) => c.label)
-
-function fmtDate(v: string) {
-  const d = new Date(v)
-  if (Number.isNaN(d.getTime())) return v
-  return d.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })
-}
-
+// compta/facture/advance_list.php since the Dec 2026 server update, titled "Customer Advance Payments" (compta/facture/js/advance-list.js, an AcwsList
+// over advancelist_ajax.php): its search, payment-date range, four cards, columns and "Filtered totals" footer.
+// Not repeated here: the page's status tabs (the list component's default invoice tabs, sent as search_status to advancelist_ajax.php) and its
+// Action column (a cell the server renders) — newecuenta had no advance payment on 10 Dec 2026, so neither could be seen working.
 function matchesSearch(r: AdvancePaymentRow, query: string) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [r.ref, r.thirdParty ?? '', r.paymentTypeLabel ?? '', r.author ?? ''].some((field) => field.toLowerCase().includes(q))
+  return [r.ref, r.thirdParty ?? ''].some((field) => field.toLowerCase().includes(q))
 }
 
-function sortValue(r: AdvancePaymentRow, key: SortKey): string | number {
-  switch (key) {
-    case 'ref':
-      return r.ref
-    case 'date':
-      return r.date
-    case 'thirdParty':
-      return r.thirdParty ?? ''
-    case 'paymentTypeLabel':
-      return r.paymentTypeLabel ?? ''
-    case 'author':
-      return r.author ?? ''
-    case 'amount':
-      return r.amount
-  }
-}
-
-// Customer advance payments — the classic list's own data source (see
-// advancePayments.queries.ts).
 export function AdvancePaymentListPage() {
-  const { data, isLoading, isError } = useAdvancePayments()
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
+  const { data, isLoading, error, refetch } = useAdvancePayments()
   const [search, setSearch] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
 
-  const rows = useMemo(() => data?.items ?? [], [data])
-  const filteredRows = useMemo(() => rows.filter((r) => matchesSearch(r, search)), [rows, search])
-  const { sorted, sort, toggleSort } = useSortableRows<AdvancePaymentRow, SortKey>(filteredRows, sortValue)
-  const pageRows = sorted.slice((page - 1) * perPage, page * perPage)
-
-  function handleSearchChange(value: string) {
-    setSearch(value)
-    setPage(1)
+  const rows = useMemo(() => (data ? data.items.filter((r) => isoInRange(r.date, dateFrom, dateTo)) : undefined), [data, dateFrom, dateTo])
+  // Like the classic cards, these count what the table holds.
+  const shown = (rows ?? []).filter((r) => matchesSearch(r, search))
+  const cards = {
+    thirdParties: new Set(shown.map((r) => r.socid ?? r.thirdParty).filter(Boolean)).size,
+    amount: shown.reduce((sum, r) => sum + r.amount, 0),
+    remaining: shown.reduce((sum, r) => sum + r.remaining, 0),
   }
 
-  function handlePerPageChange(value: number) {
-    setPerPage(value)
-    setPage(1)
-  }
-
-  function getExportData() {
-    const exportRows = sorted.map((r) => [r.ref, fmtDate(r.date), r.thirdParty || '-', r.paymentTypeLabel || '-', r.author || '-', formatMoney(r.amount)])
-    return { headers: COLUMN_LABELS, rows: exportRows }
-  }
+  const columns = useMemo<DataColumn<AdvancePaymentRow>[]>(
+    () => [
+      { key: 'ref', header: 'Ref', sort: true },
+      { key: 'date', header: 'Date', sort: true, fit: true, cell: (r) => usDateFromIso(r.date) },
+      {
+        key: 'thirdParty',
+        header: 'Third-party',
+        sort: true,
+        value: (r) => r.thirdParty ?? '',
+        cell: (r) =>
+          r.socid ? (
+            <Link to={ROUTES.customerDetail.replace(':id', String(r.socid))} className="text-brand hover:underline">
+              {r.thirdParty}
+            </Link>
+          ) : (
+            r.thirdParty
+          ),
+      },
+      { key: 'paymentTypeLabel', header: 'Payment Mode', cell: (r) => r.paymentTypeLabel ?? '' },
+      { key: 'amount', header: 'Total Advance', sort: true, num: true, cell: (r) => formatMoney(r.amount) },
+      {
+        key: 'author',
+        header: 'Author',
+        sort: true,
+        value: (r) => r.author ?? '',
+        cell: (r) =>
+          r.authorId ? (
+            <Link to={ROUTES.userDetail.replace(':id', String(r.authorId))} className="text-brand hover:underline">
+              {r.author}
+            </Link>
+          ) : (
+            r.author
+          ),
+      },
+    ],
+    [],
+  )
 
   return (
     <div className="-m-6 flex-1 flex flex-col min-h-0">
-      <div className="sticky -top-6 z-10 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-6 py-3 dark:bg-gray-950">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <HandCoins size={20} className="text-brand" /> Customer Advance Payments
-        </h2>
+      <BannerNote>Advance payments received from customers</BannerNote>
+      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-[16px] py-4">
+        <ListKpiRow count={4}>
+          <ListKpiCard label="Advances" value={formatNumber(shown.length)} caption="in this view" />
+          <ListKpiCard label="Third parties" value={formatNumber(cards.thirdParties)} caption="with advance payments" />
+          <ListKpiCard label="Total advance" value={`${formatMoney(cards.amount)} ZMW`} caption="received" />
+          <ListKpiCard label="Remaining" value={`${formatMoney(cards.remaining)} ZMW`} caption="unused balance" tone="ok" />
+        </ListKpiRow>
+        <DataTable
+          mode="client"
+          columns={columns}
+          rows={rows}
+          loading={isLoading}
+          error={error}
+          onRetry={() => void refetch()}
+          getRowId={(r, i) => `${r.ref}|${i}`}
+          initialQuery={{ sort: 'date', dir: 'desc' }}
+          searchPlaceholder="Search ref or third-party…"
+          searchMatch={matchesSearch}
+          onSearch={setSearch}
+          resetKey={`${dateFrom}|${dateTo}`}
+          emptyTitle="No advance payments"
+          emptyText="Adjust the filters or record a new advance payment."
+          filters={<ListDateRange fromLabel="Payment date from" toLabel="Payment date to" from={dateFrom} to={dateTo} onFrom={setDateFrom} onTo={setDateTo} />}
+          canClear={Boolean(dateFrom || dateTo)}
+          onClear={() => {
+            setDateFrom('')
+            setDateTo('')
+          }}
+          exportTitle="Customer Advance Payments"
+          exportData={(list) => ({
+            headers: ['Ref', 'Date', 'Third-party', 'Payment Mode', 'Total Advance', 'Author'],
+            rows: list.map((r) => [r.ref, usDateFromIso(r.date), r.thirdParty ?? '', r.paymentTypeLabel ?? '', formatMoney(r.amount), r.author ?? '']),
+          })}
+          footerRow={(list) => (
+            <tr className="border-t border-border bg-surface font-bold text-text!">
+              <th colSpan={4} className="px-4 py-3 text-right">
+                Filtered totals ({formatNumber(list.length)} advances)
+              </th>
+              <th className="px-4 py-3 text-right tabular-nums">{formatMoney(list.reduce((sum, r) => sum + r.amount, 0))}</th>
+              <th />
+            </tr>
+          )}
+        />
       </div>
-
-      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
-        <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-          <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
-            <select
-              value={perPage}
-              onChange={(e) => handlePerPageChange(Number(e.target.value))}
-              className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <div className="relative w-48">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
-              />
-            </div>
-            <TableExportButtons title="Customer Advance Payments" getExportData={getExportData} />
-          </div>
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-10">
-                <TheadRow>
-                  {COLUMNS.map((col) => (
-                    <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort} align={col.key === 'amount' ? 'right' : 'left'}>
-                      {col.label}
-                    </Th>
-                  ))}
-                </TheadRow>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length} className="px-4 py-4 text-text-faint italic">
-                      Loading…
-                    </td>
-                  </tr>
-                ) : isError ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length} className="px-4 py-4 text-danger">
-                      Could not load advance payments.
-                    </td>
-                  </tr>
-                ) : rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length} className="px-4 py-4 text-text-faint italic">
-                      No Data Available In Table
-                    </td>
-                  </tr>
-                ) : filteredRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length} className="px-4 py-4 text-text-faint italic">
-                      No advance payments match "{search}".
-                    </td>
-                  </tr>
-                ) : (
-                  pageRows.map((r, i) => (
-                    <tr key={`${r.ref}-${i}`} className="border-b border-border last:border-0 hover:bg-surface-hover">
-                      <td className="px-4 py-3 text-brand font-medium">{r.ref}</td>
-                      <td className="px-4 py-3 text-text-muted whitespace-nowrap">{fmtDate(r.date)}</td>
-                      <td className="px-4 py-3">
-                        {r.socid ? (
-                          <Link to={ROUTES.customerDetail.replace(':id', String(r.socid))} className="text-brand hover:underline">
-                            {r.thirdParty || '-'}
-                          </Link>
-                        ) : (
-                          <span className="text-text!">{r.thirdParty || '-'}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-text-muted">{r.paymentTypeLabel || '-'}</td>
-                      <td className="px-4 py-3">
-                        {r.authorId ? (
-                          <Link to={ROUTES.userDetail.replace(':id', String(r.authorId))} className="text-brand hover:underline">
-                            {r.author}
-                          </Link>
-                        ) : (
-                          <span className="text-text-muted">{r.author || '-'}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-text!">{formatMoney(r.amount)}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      </div>
-      <ListPagination page={page} perPage={perPage} total={filteredRows.length} onPageChange={setPage} edgeToEdge />
     </div>
   )
 }

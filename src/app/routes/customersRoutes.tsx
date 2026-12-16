@@ -11,7 +11,6 @@ const AdvanceListModule = lazy(() => import('../../modules/customers/AdvanceList
 const ProspectsListModule = lazy(() => import('../../modules/customers/ProspectsListModule').then((m) => ({ default: m.ProspectsListModule })))
 const ProspectCreateModule = lazy(() => import('../../modules/customers/ProspectCreateModule').then((m) => ({ default: m.ProspectCreateModule })))
 const CustomerGroupListModule = lazy(() => import('../../modules/customers/CustomerGroupListModule').then((m) => ({ default: m.CustomerGroupListModule })))
-const CustomerGroupCreateModule = lazy(() => import('../../modules/customers/CustomerGroupCreateModule').then((m) => ({ default: m.CustomerGroupCreateModule })))
 const ContactCreateModule = lazy(() => import('../../modules/customers/ContactCreateModule').then((m) => ({ default: m.ContactCreateModule })))
 const ContactListModule = lazy(() => import('../../modules/customers/ContactListModule').then((m) => ({ default: m.ContactListModule })))
 const ContactDetailModule = lazy(() => import('../../modules/customers/ContactDetailModule').then((m) => ({ default: m.ContactDetailModule })))
@@ -91,7 +90,7 @@ export function customersRoutes() {
         path={ROUTES.customerGroupCreate}
         element={
           <RouteBoundary>
-            <CustomerGroupCreateModule />
+            <CustomerGroupListModule />
           </RouteBoundary>
         }
       />
@@ -99,7 +98,7 @@ export function customersRoutes() {
         path={ROUTES.customerGroupEdit}
         element={
           <RouteBoundary>
-            <CustomerGroupCreateModule />
+            <CustomerGroupListModule />
           </RouteBoundary>
         }
       />

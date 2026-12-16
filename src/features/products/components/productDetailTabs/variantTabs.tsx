@@ -117,7 +117,7 @@ export function ProductCombinationsTab({ id }: { id: string | undefined }) {
           <div className="space-y-3">
             {data.attributes.map((a) => (
               <div key={a.id}>
-                <p className="text-[10px] font-semibold text-text-faint uppercase tracking-wide mb-1.5">{a.label}</p>
+                <p className="text-xs font-semibold text-text-faint uppercase tracking-wide mb-1.5">{a.label}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {a.values.map((v) => (
                     <span key={v.id} className="px-2 py-0.5 rounded-md border border-border bg-surface-alt text-xs text-text!">

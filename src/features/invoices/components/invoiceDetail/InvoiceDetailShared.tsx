@@ -40,6 +40,7 @@ export const TONE_CLS: Record<string, string> = {
   danger: 'bg-danger text-white hover:opacity-90',
   outline: 'border border-input-border text-text hover:bg-surface-hover',
   'outline-success': 'border border-success text-success hover:bg-success-bg',
+  'outline-warning': 'border border-warning text-warning-fg hover:bg-warning-bg',
 }
 
 export function ActionButton({

@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ROUTES } from '../../../routes'
 import { inputClasses } from '../../../shared/components/forms/FormField'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
-import { Badge } from '../../fixedAsset/components/AssetUi'
+import { Badge, PageHeading } from '../../fixedAsset/components/AssetUi'
 import { STATUS_LABEL, STATUS_TONE } from '../installmentHelpers'
 
 // Building blocks shared by the Installment Sales pages: the in-page tab strip of the classic pages, status badges, the progress meter and
@@ -13,18 +13,26 @@ export type InstallmentNavKey = 'dashboard' | 'list' | 'new' | 'payments' | 'rec
 
 const TABS: Array<[InstallmentNavKey, string, string]> = [
   ['dashboard', 'Dashboard', ROUTES.installmentDashboard],
-  ['list', 'Installments', ROUTES.installmentList],
+  ['list', 'Laybys', ROUTES.installmentList],
   ['new', '+ Create', ROUTES.installmentNew],
   ['payments', 'Payments', ROUTES.installmentPayments],
-  ['receipts', 'Receipts', ROUTES.installmentReceipts],
   ['reports', 'Reports', ROUTES.installmentReports],
   ['settings', 'Settings', ROUTES.installmentSettings],
 ]
 
+// Page heading of every Installment Sales page: the title row as before, but the one-line description goes into the banner (BannerNote).
+export function InstallmentHeading({ icon, title, action, children }: { icon: ComponentType<{ size?: number; className?: string }>; title: string; action?: ReactNode; children?: ReactNode }) {
+  return (
+    <PageHeading icon={icon} title={title} action={action} inBanner>
+      {children}
+    </PageHeading>
+  )
+}
+
 export function InstallmentSubNav({ active }: { active?: InstallmentNavKey }) {
   return (
-    <nav aria-label="Installment sales" className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-alt p-1.5">
-      <span className="px-2 text-[11px] font-bold uppercase tracking-wider text-text-muted">Installment sales</span>
+    <nav aria-label="Layby" className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-alt p-1.5">
+      <span className="px-2 text-[11px] font-bold uppercase tracking-wider text-text-muted">Layby</span>
       {TABS.map(([key, text, to]) => (
         <Link key={key} to={to} data-keep-visible aria-current={active === key ? 'page' : undefined} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${active === key ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
           {text}

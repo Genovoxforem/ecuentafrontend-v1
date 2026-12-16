@@ -259,14 +259,14 @@ interface ThirdPartyRecord {
   extended: ThirdPartyExtended
   categories?: ThirdPartyExtra['categories']
 }
+// Shared by every reader of this record (the invoice form's customer defaults ask for it too), so one page load makes one request.
+export const thirdPartyRecordOptions = (id: string | undefined) => ({
+  queryKey: ['customers', 'detail', id] as const,
+  queryFn: () => fapiGet<ThirdPartyRecord>('/societe/fapi/get.php', { id }),
+  staleTime: 1000 * 30,
+})
 function useThirdPartyRecord<T>(id: string | undefined, select: (d: ThirdPartyRecord) => T) {
-  return useQuery({
-    queryKey: ['customers', 'detail', id],
-    queryFn: () => fapiGet<ThirdPartyRecord>('/societe/fapi/get.php', { id }),
-    select,
-    enabled: !!id,
-    staleTime: 1000 * 30,
-  })
+  return useQuery({ ...thirdPartyRecordOptions(id), select, enabled: !!id })
 }
 
 // societe/fapi/get.php carries the `profile` block this card maps (key-authenticated; societe/api/societe.php needs a PHP session).

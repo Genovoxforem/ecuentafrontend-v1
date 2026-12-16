@@ -1,6 +1,6 @@
 import { X } from 'lucide-react'
 import { useZraUpdateImport, type AsycudaUpdateItem } from '../asycudaImport.queries'
-import type { SimilarProduct } from '../asycudaRowParser'
+import type { SimilarProduct } from '../asycudaImportMapper'
 
 // Real backend match: zra-import_ajax.php only shows this state (instead of
 // a plain Approve button) when the imported item's name doesn't exactly

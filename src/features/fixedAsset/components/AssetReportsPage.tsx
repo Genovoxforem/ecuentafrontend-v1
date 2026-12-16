@@ -1,15 +1,13 @@
 import { useMemo, useState, type ComponentType, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Download } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { inputClasses } from '../../../shared/components/forms/FormField'
-import { downloadSemicolonCsv } from '../../../utils/csvDownload'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useAssetOptions } from '../assetList.data'
 import { useForecastReport, useInsuranceReport, useReconcileReport, useRegisterReport, useRollForwardReport } from '../assetReports.data'
-import { fmtDate, int, isoDate, money } from '../assetModels'
-import { AssetKpi, Badge, Banner, Cur, EmptyState, KpiRow, LineChart, PageHeading, AssetSubNav, ClassicViewLink } from './AssetUi'
-import { assetViewPath, GHOST_BTN, TD, TDR, TH, THR } from '../assetUiHelpers'
+import { fmtDate, int, isoDate, METHOD_LABEL, money, type DepMethod } from '../assetModels'
+import { AssetKpi, Badge, Banner, Cur, EmptyState, KpiRow, LineChart, PageHeading, PagerFooter, PerPageSelect, AssetSubNav } from './AssetUi'
+import { assetViewPath, TD, TDR, TH, THR } from '../assetUiHelpers'
 
 type Tab = 'register' | 'rollforward' | 'forecast' | 'insurance' | 'reconcile'
 const TABS: Array<[Tab, string]> = [['register', 'Register'], ['rollforward', 'Roll-forward'], ['forecast', 'Forecast'], ['insurance', 'Insurance'], ['reconcile', 'Ledger reconciliation']]
@@ -21,68 +19,89 @@ interface Col<R> {
   render?: (value: unknown, row: R) => ReactNode
 }
 
-// One report table as the classic page draws it: a row count, a CSV button, the rows, and a Total row when the answer has totals.
-function ReportTable<R extends object>({ cols, rows, foot, file }: { cols: Array<Col<R>>; rows: R[]; foot?: Record<string, unknown> | null; file: string }) {
+
+// One report table as the classic page draws it (reports.js table() wrapped by asset-ui.js acwsTable, newecuenta Dec 2026): the rows with a
+// Total row when the answer has totals, 15 rows a page (15 / 25 / 50 / 100), a search box once there are more than 15 rows, and the
+// "1–3 of 3" / Prev / Page / Next footer. The report tables have no CSV button and no row count any more.
+function ReportTable<R extends object>({ cols, rows, foot }: { cols: Array<Col<R>>; rows: R[]; foot?: Record<string, unknown> | null }) {
+  const [perPage, setPerPage] = useState(15)
+  const [page, setPage] = useState(1)
+  const [q, setQ] = useState('')
   const get = (r: R, k: string) => (r as Record<string, unknown>)[k]
+  const needle = q.trim().toLowerCase()
+  const shown = needle ? rows.filter((r) => cols.some((c) => String(get(r, c.key) ?? '').toLowerCase().includes(needle))) : rows
+  const pages = Math.max(1, Math.ceil(shown.length / perPage))
+  const current = Math.min(page, pages)
+  const slice = shown.slice((current - 1) * perPage, current * perPage)
   return (
     <Card className="!h-auto !p-0">
-      <div className="flex items-center justify-between border-b border-border p-3">
-        <span className="text-sm text-text-muted">{int(rows.length)} row(s)</span>
-        <button
-          type="button"
-          className={GHOST_BTN}
-          onClick={() =>
-            downloadSemicolonCsv(
-              file,
-              cols.map((c) => [c.key, c.header]),
-              rows as unknown as Array<Record<string, unknown>>,
-            )
-          }
-        >
-          <Download size={14} /> CSV
-        </button>
-      </div>
       {rows.length === 0 ? (
         <EmptyState title="Nothing to show" />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-surface">
-                {cols.map((c) => (
-                  <th key={c.key} className={c.num ? THR : TH}>
-                    {c.header}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={i} className="border-b border-border last:border-0">
-                  {cols.map((c) => {
-                    const v = get(r, c.key)
-                    return (
-                      <td key={c.key} className={c.num ? TDR : TD}>
-                        {c.render ? c.render(v, r) : c.num ? money(v as number) : v === null || v === undefined ? '' : String(v)}
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
-            </tbody>
-            {foot && (
-              <tfoot>
-                <tr className="border-t border-border font-bold">
-                  {cols.map((c, i) => (
-                    <td key={c.key} className={c.num ? TDR : TD}>
-                      {i === 0 ? 'Total' : c.num && foot[c.key] != null ? money(foot[c.key] as number) : ''}
-                    </td>
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border p-3">
+            {rows.length > 15 ? (
+              <input
+                value={q}
+                onChange={(e) => {
+                  setQ(e.target.value)
+                  setPage(1)
+                }}
+                placeholder="Search…"
+                aria-label="Search"
+                className={`${inputClasses} !w-72`}
+              />
+            ) : (
+              <span />
+            )}
+            <PerPageSelect
+              value={perPage}
+              onChange={(n) => {
+                setPerPage(n)
+                setPage(1)
+              }}
+            />
+          </div>
+          <div className="overflow-x-auto" data-no-autopage>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-surface">
+                  {cols.map((c) => (
+                    <th key={c.key} className={c.num ? THR : TH}>
+                      {c.header}
+                    </th>
                   ))}
                 </tr>
-              </tfoot>
-            )}
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {slice.map((r, i) => (
+                  <tr key={i} className="border-b border-border last:border-0">
+                    {cols.map((c) => {
+                      const v = get(r, c.key)
+                      return (
+                        <td key={c.key} className={c.num ? TDR : TD}>
+                          {c.render ? c.render(v, r) : c.num ? money(v as number) : v === null || v === undefined ? '' : String(v)}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+              {foot && (
+                <tfoot>
+                  <tr className="border-t border-border font-bold">
+                    {cols.map((c, i) => (
+                      <td key={c.key} className={c.num ? TDR : TD}>
+                        {i === 0 ? 'Total' : c.num && foot[c.key] != null ? money(foot[c.key] as number) : ''}
+                      </td>
+                    ))}
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+          <PagerFooter page={current} pages={pages} total={shown.length} perPage={perPage} setPage={setPage} />
+        </>
       )}
     </Card>
   )
@@ -132,13 +151,13 @@ function RegisterTab({ currency }: { currency?: string }) {
             <AssetKpi label="Net book value" value={<Cur value={d.totals.nbv} currency={currency} />} note={`as of ${fmtDate(d.as_of)}`} tone="ok" />
           </KpiRow>
           <ReportTable
-            file={`asset-register-${d.as_of}.csv`}
             foot={d.totals}
             rows={d.rows}
             cols={[
               { key: 'ref', header: 'Ref', render: (v, r) => assetLink(r.id)(v) },
               { key: 'label', header: 'Asset' },
               { key: 'type', header: 'Type' },
+              { key: 'method', header: 'Method', render: (v) => METHOD_LABEL[v as DepMethod] ?? String(v ?? '') },
               { key: 'group', header: 'Group' },
               { key: 'location', header: 'Location' },
               { key: 'acquired', header: 'Acquired', render: (v) => fmtDate(v as string) },
@@ -171,7 +190,6 @@ function RollForwardTab() {
       <Status query={q} />
       {d && (
         <ReportTable
-          file={`asset-rollforward-${d.from}-${d.to}.csv`}
           foot={d.totals}
           rows={d.rows}
           cols={[
@@ -214,8 +232,8 @@ function ForecastTab({ currency }: { currency?: string }) {
           <KpiRow>
             <AssetKpi label={`Next ${d.months.length} months`} value={<Cur value={d.total} currency={currency} />} note="planned charge" />
           </KpiRow>
-          <ReportTable file="asset-forecast.csv" foot={{ amount: d.total }} rows={d.months} cols={[{ key: 'period', header: 'Month' }, { key: 'amount', header: 'Planned', num: true }]} />
-          <ReportTable file="asset-forecast-by-type.csv" rows={d.by_type} cols={[{ key: 'type', header: 'Type' }, { key: 'amount', header: 'Planned', num: true }]} />
+          <ReportTable foot={{ amount: d.total }} rows={d.months} cols={[{ key: 'period', header: 'Month' }, { key: 'amount', header: 'Planned', num: true }]} />
+          <ReportTable rows={d.by_type} cols={[{ key: 'type', header: 'Type' }, { key: 'amount', header: 'Planned', num: true }]} />
         </>
       )}
     </div>
@@ -242,7 +260,7 @@ function InsuranceTab() {
             <AssetKpi label="Uninsured in service" value={int(d.uninsured.length)} tone={d.uninsured.length ? 'bad' : 'ok'} />
           </KpiRow>
           <ReportTable
-            file="asset-insurance-expiring.csv"
+           
             rows={d.expiring}
             cols={[
               { key: 'ref', header: 'Asset', render: (v, r) => assetLink(r.id ?? r.asset_id)(v) },
@@ -261,7 +279,7 @@ function InsuranceTab() {
               { key: 'cover', header: 'Cover', num: true },
             ]}
           />
-          <ReportTable file="asset-uninsured.csv" rows={d.uninsured} cols={[{ key: 'ref', header: 'Uninsured asset', render: (v, r) => assetLink(r.asset_id)(v) }, { key: 'label', header: 'Name' }]} />
+          <ReportTable rows={d.uninsured} cols={[{ key: 'ref', header: 'Uninsured asset', render: (v, r) => assetLink(r.asset_id)(v) }, { key: 'label', header: 'Name' }]} />
         </>
       )}
     </div>
@@ -281,7 +299,7 @@ function ReconcileTab() {
         <>
           <Banner>{d.note}</Banner>
           <ReportTable
-            file="asset-reconciliation.csv"
+           
             rows={d.rows}
             cols={[
               { key: 'account', header: 'Account' },
@@ -297,7 +315,7 @@ function ReconcileTab() {
 }
 
 // Asset reports (classic asset/reports.php): register, roll-forward, forecast, insurance and ledger reconciliation, each a read of
-// asset/api/reports.php?action=… with its own parameter; the open tab is kept in the address (?tab=).
+// asset/fapi/reports.php?action=… with its own parameter; the open tab is kept in the address (?tab=).
 export function AssetReportsPage({ icon }: { icon: ComponentType<{ size?: number; className?: string }> }) {
   const [params, setParams] = useSearchParams()
   const requested = params.get('tab') as Tab | null
@@ -305,7 +323,7 @@ export function AssetReportsPage({ icon }: { icon: ComponentType<{ size?: number
   const currency = useAssetOptions().data?.currency
   return (
     <div className="space-y-4">
-      <PageHeading icon={icon} title="Asset reports" action={<ClassicViewLink view="list" />}>
+      <PageHeading icon={icon} title="Asset reports">
         Register, roll-forward, forecast, insurance and ledger reconciliation.
       </PageHeading>
       <AssetSubNav group="main" active="reports" />

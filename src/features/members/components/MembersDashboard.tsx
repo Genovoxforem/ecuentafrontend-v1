@@ -1,12 +1,15 @@
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, CartesianGrid, ResponsiveContainer } from 'recharts'
-import { Users, CalendarCheck, CalendarX, FileText, UserX, Coins, UserPlus, List, FileCheck2, UserCheck, ChevronDown, IdCard, PlusCircle, Tag, BarChart3, Info } from 'lucide-react'
+import { Users, CalendarCheck, CalendarX, FileText, UserX, Coins, UserPlus, List, FileCheck2, UserCheck, ChevronDown, IdCard, PlusCircle, Tag, BarChart3 } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ROUTES } from '../../../routes'
-import { useMembersDashboard } from '../members.queries'
-import { MEMBER_PAGES, useMemberTables, type MemberTable } from '../membersClassic.data'
+import { fmt } from '../../reports/reportFormat'
+import { loadMemberArea } from '../membersApi.data'
 import { MemberClassicTable } from './MemberClassicTable'
+import { MembersModuleOffNote } from './MembersModuleOffNote'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
+import { fontPx } from '../../../shared/fontScale'
 
 const STATUS_COLORS = { outOfDate: '#bc9526', upToDate: '#25a580', resiliated: '#d9534f', draft: '#cbd3d3' }
 
@@ -30,49 +33,32 @@ function QuickLinkTile({ icon: Icon, label, to }: { icon: typeof Users; label: s
   return (
     <Link to={to} className="flex h-[88px] w-[84px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg bg-surface-hover text-text-muted text-center hover:bg-brand/10 hover:text-brand transition-colors">
       <Icon size={18} />
-      <span className="text-[11px] leading-tight px-1">{label}</span>
+      <span className="text-sm leading-tight px-1">{label}</span>
     </Link>
   )
 }
 
-function NoApiNote({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex items-start gap-2 p-3">
-      <Info size={14} className="text-info-fg mt-0.5 shrink-0" />
-      <p className="text-xs text-info-fg">{children}</p>
-    </div>
-  )
-}
-
-// The counts come from the members list (adherents/fapi/list.php, see members.queries.ts's useMembersDashboard). The classic Members area
-// (adherents/index.php) also prints the subscriptions per year, the last modified members and the last subscriptions; the backend has no JSON
-// for them, so those three tables are read from the classic page (membersClassic.data.ts) and the cards keep the "no API" note when that page
-// cannot be read (no classic session).
-const tableStarting = (tables: MemberTable[] | undefined, head: string) => tables?.find((t) => t.headers[0] === head)
-
+// The Members area (classic adherents/index.php) on adherents/fapi/area.php (API #481, M-1): the counts, the "Members types" status table, the
+// "Subscriptions / Year" block and the latest modified members / subscriptions, each with the classic columns, titles and "None".
 export function MembersDashboard() {
-  const { data, isLoading, isError, error, refetch } = useMembersDashboard()
-  const area = useMemberTables(MEMBER_PAGES.area)
-  const perYear = tableStarting(area.data, 'Year')
-  const lastMembers = tableStarting(area.data, 'Member')
-  const lastSubscriptions = tableStarting(area.data, 'Subscription')
-  const amountColumn = perYear?.headers.findIndex((h) => /^total amount$/i.test(h)) ?? -1
-  const subscriptionsTotal = amountColumn > 0 ? perYear?.rows.find((r) => r[0] === 'Total')?.[amountColumn] : undefined
+  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['members', 'area'], queryFn: loadMemberArea, staleTime: 1000 * 30 })
+  const k = data?.kpis
 
   return (
     <div className="space-y-4">
       {isLoading && <LegacyLoadingCard label="Loading members…" />}
       {isError && <LegacyErrorCard title="Couldn't load members" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}
 
-      {data && (
+      {data && k && (
         <>
+          <MembersModuleOffNote off={!data.moduleEnabled} />
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            <KpiCard icon={Users} value={data.total} label="Total" color="#397db9" />
-            <KpiCard icon={CalendarCheck} value={data.upToDate} label="Up-to-date" color="#25a580" />
-            <KpiCard icon={CalendarX} value={data.outOfDate} label="Out-of-date" color="#bc9526" />
-            <KpiCard icon={FileText} value={data.draft} label="Draft members" color="#8a94a6" />
-            <KpiCard icon={UserX} value={data.resiliated} label="Terminated members" color="#d9534f" />
-            <KpiCard icon={Coins} value={subscriptionsTotal ?? '—'} label="Subscriptions" color="#88b337" />
+            <KpiCard icon={Users} value={k.total} label={k.labels.total ?? 'Total'} color="#397db9" />
+            <KpiCard icon={CalendarCheck} value={k.upToDate} label={k.labels.up_to_date ?? 'Up-to-date'} color="#25a580" />
+            <KpiCard icon={CalendarX} value={k.outOfDate} label={k.labels.out_of_date ?? 'Out-of-date'} color="#bc9526" />
+            <KpiCard icon={FileText} value={k.draft} label={k.labels.draft ?? 'Draft members'} color="#8a94a6" />
+            <KpiCard icon={UserX} value={k.terminated} label={k.labels.terminated ?? 'Terminated members'} color="#d9534f" />
+            <KpiCard icon={Coins} value={fmt(k.subscriptionsAmount)} label={k.labels.subscriptions_amount ?? 'Subscriptions'} color="#88b337" />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -85,10 +71,10 @@ export function MembersDashboard() {
                   <PieChart>
                     <Pie
                       data={[
-                        { name: 'Out-of-date', value: data.outOfDate },
-                        { name: 'Up-to-date', value: data.upToDate },
-                        { name: 'Terminated members', value: data.resiliated },
-                        { name: 'Draft members', value: data.draft },
+                        { name: 'Out-of-date', value: k.outOfDate },
+                        { name: 'Up-to-date', value: k.upToDate },
+                        { name: 'Terminated members', value: k.terminated },
+                        { name: 'Draft members', value: k.draft },
                       ]}
                       dataKey="value"
                       nameKey="name"
@@ -101,7 +87,8 @@ export function MembersDashboard() {
                       <Cell fill={STATUS_COLORS.draft} />
                     </Pie>
                     <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: 11.55 }} />
+                    {/* the classic legend keeps the data order: Out-of-date, Up-to-date, Terminated members, Draft members */}
+                    <Legend itemSorter={null} wrapperStyle={{ fontSize: fontPx('sm') }} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -109,13 +96,21 @@ export function MembersDashboard() {
 
             <Card className="!h-auto !p-0 overflow-hidden">
               <div className="px-4 py-3 border-b border-border">
-                <h3 className="text-sm font-semibold text-text!">Subscriptions / Year — Total amount</h3>
+                <h3 className="text-sm font-semibold text-text!">{data.perYear.title} — Total amount</h3>
               </div>
-              {perYear ? (
-                <MemberClassicTable table={perYear} title="" />
-              ) : (
-                <NoApiNote>The subscription figures are read from the classic Members area page, which could not be read{area.error instanceof Error ? `: ${area.error.message}` : ''}.</NoApiNote>
-              )}
+              {/* adherents/index.php draws this box as a bar chart only (empty axes when there is no subscription); the year table is the
+                  separate "Subscriptions / Year" box at the bottom, next to "Members types". */}
+              <div className="p-3" style={{ height: 220 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data.yearBars}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="year" tick={{ fontSize: fontPx('sm') }} />
+                    <YAxis tick={{ fontSize: fontPx('sm') }} width={48} />
+                    <Tooltip />
+                    <Bar dataKey="amount" fill={STATUS_COLORS.upToDate} name="Total amount" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             </Card>
 
             <Card className="!h-auto !p-0 overflow-hidden">
@@ -126,13 +121,14 @@ export function MembersDashboard() {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.byType}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="type" tick={{ fontSize: 10.5 }} />
-                    <YAxis tick={{ fontSize: 10.5 }} width={24} allowDecimals={false} />
+                    <XAxis dataKey="type" tick={{ fontSize: fontPx('sm') }} />
+                    <YAxis tick={{ fontSize: fontPx('sm') }} width={24} allowDecimals={false} />
                     <Tooltip />
                     <Bar dataKey="draft" stackId="a" fill={STATUS_COLORS.draft} name="Draft members" />
                     <Bar dataKey="outOfDate" stackId="a" fill={STATUS_COLORS.outOfDate} name="Out-of-date" />
                     <Bar dataKey="upToDate" stackId="a" fill={STATUS_COLORS.upToDate} name="Up-to-date" />
-                    <Bar dataKey="resiliated" stackId="a" fill={STATUS_COLORS.resiliated} name="Terminated members" />
+                    <Bar dataKey="terminated" stackId="a" fill={STATUS_COLORS.resiliated} name="Terminated members" />
+                    <Legend itemSorter={null} wrapperStyle={{ fontSize: fontPx('sm') }} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -164,7 +160,7 @@ export function MembersDashboard() {
                 <h4 className="text-sm font-semibold text-text!">Subscriptions</h4>
               </div>
               <div className="flex flex-wrap gap-2 p-3">
-                <QuickLinkTile icon={PlusCircle} label="New subscription" to={ROUTES.memberSubscriptions} />
+                <QuickLinkTile icon={PlusCircle} label="New subscription" to={ROUTES.memberListNewSubscription} />
                 <QuickLinkTile icon={List} label="List" to={ROUTES.memberSubscriptions} />
                 <QuickLinkTile icon={BarChart3} label="Statistics" to={ROUTES.memberStatistics} />
               </div>
@@ -174,7 +170,7 @@ export function MembersDashboard() {
                 <h4 className="text-sm font-semibold text-text!">Tags/Categories</h4>
               </div>
               <div className="flex flex-wrap gap-2 p-3">
-                <QuickLinkTile icon={Tag} label="New Category" to={ROUTES.memberList} />
+                <QuickLinkTile icon={Tag} label="New tag/category" to={`${ROUTES.memberTags}?action=create`} />
               </div>
             </Card>
             <Card className="!h-auto !p-0 overflow-hidden">
@@ -182,112 +178,20 @@ export function MembersDashboard() {
                 <h4 className="text-sm font-semibold text-text!">Members types</h4>
               </div>
               <div className="flex flex-wrap gap-2 p-3">
-                <QuickLinkTile icon={PlusCircle} label="New" to={ROUTES.memberTypes} />
+                <QuickLinkTile icon={PlusCircle} label="New" to={`${ROUTES.memberTypes}?new=1`} />
                 <QuickLinkTile icon={List} label="List" to={ROUTES.memberTypes} />
               </div>
             </Card>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <Card className="!h-auto !p-0 overflow-hidden">
-              <div className="px-4 py-3 border-b border-border">
-                <h3 className="text-sm font-semibold text-text!">Members types</h3>
-              </div>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
-                    <th className="font-medium px-3 py-2">Members Types</th>
-                    <th className="font-medium px-3 py-2 text-right">Draft Members</th>
-                    <th className="font-medium px-3 py-2 text-right">Out-Of-Date</th>
-                    <th className="font-medium px-3 py-2 text-right">Up-To-Date</th>
-                    <th className="font-medium px-3 py-2 text-right">Terminated Members</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.byType.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-4 text-text-faint italic">
-                        No member types with members on this instance yet.
-                      </td>
-                    </tr>
-                  ) : (
-                    data.byType.map((t) => (
-                      <tr key={t.type} className="border-b border-border last:border-0">
-                        <td className="px-3 py-2 text-text!">{t.type}</td>
-                        <td className="px-3 py-2 text-right text-text-muted">{t.draft}</td>
-                        <td className="px-3 py-2 text-right text-text-muted">{t.outOfDate}</td>
-                        <td className="px-3 py-2 text-right text-text-muted">{t.upToDate}</td>
-                        <td className="px-3 py-2 text-right text-text-muted">{t.resiliated}</td>
-                      </tr>
-                    ))
-                  )}
-                  <tr className="bg-surface font-semibold">
-                    <td className="px-3 py-2">Total</td>
-                    <td className="px-3 py-2 text-right">{data.draft}</td>
-                    <td className="px-3 py-2 text-right">{data.outOfDate}</td>
-                    <td className="px-3 py-2 text-right">{data.upToDate}</td>
-                    <td className="px-3 py-2 text-right">{data.resiliated}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </Card>
-
+            <MemberClassicTable table={data.byTypeTable} />
+            <MemberClassicTable table={data.perYear} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {lastMembers && <MemberClassicTable table={lastMembers} title="Latest 3 modified members" />}
-            {!lastMembers && (
-            <Card className="!h-auto !p-0 overflow-hidden">
-              <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-text!">Recent members</h3>
-                <UserCheck size={14} className="text-text-faint" />
-              </div>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
-                    <th className="font-medium px-3 py-2">Member</th>
-                    <th className="font-medium px-3 py-2">Type</th>
-                    <th className="font-medium px-3 py-2 text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.recentMembers.length === 0 ? (
-                    <tr>
-                      <td colSpan={3} className="px-3 py-4 text-text-faint italic">
-                        None
-                      </td>
-                    </tr>
-                  ) : (
-                    data.recentMembers.map((m, i) => (
-                      <tr key={i} className="border-b border-border last:border-0">
-                        <td className="px-3 py-2 text-text!">
-                          {m.firstname} {m.lastname}
-                        </td>
-                        <td className="px-3 py-2 text-text-muted">{m.type}</td>
-                        <td className="px-3 py-2 text-right text-text-muted">{m.status}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-              {data.recentMembers.length > 0 && (
-                <p className="px-3 py-2 text-[11px] text-text-faint italic border-t border-border">
-                  Real member rows, but not sorted by modification date — that column isn't exposed by the real API.
-                </p>
-              )}
-            </Card>
-            )}
-
-            {lastSubscriptions ? (
-              <MemberClassicTable table={lastSubscriptions} title="Latest 3 modified subscriptions" />
-            ) : (
-              <Card className="!h-auto !p-0 overflow-hidden">
-                <div className="px-4 py-3 border-b border-border">
-                  <h3 className="text-sm font-semibold text-text!">Latest 3 modified subscriptions</h3>
-                </div>
-                <NoApiNote>The subscriptions are read from the classic Members area page, which could not be read{area.error instanceof Error ? `: ${area.error.message}` : ''}.</NoApiNote>
-              </Card>
-            )}
+            <MemberClassicTable table={data.latestMembers} />
+            <MemberClassicTable table={data.latestSubscriptions} />
           </div>
         </>
       )}

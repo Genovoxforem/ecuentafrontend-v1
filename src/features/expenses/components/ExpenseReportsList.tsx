@@ -162,7 +162,6 @@ export function ExpenseReportsList() {
             <CheckCheck size={20} className="text-brand" /> Expense List
           </h2>
           <div className="flex flex-wrap items-center gap-3">
-            {data && <TableExportButtons title="Expense List" getExportData={getExportData} />}
             <PerPageSelect value={perPage} onChange={restart(setPerPage)} label="" />
             <SearchBox value={searchInput} onChange={restart(setSearchInput)} placeholder="Search…" />
             <select value={status} onChange={(e) => restart(setStatus)(e.target.value)} className={controlCls} aria-label="Status">
@@ -190,6 +189,7 @@ export function ExpenseReportsList() {
                 aria-label="To"
               />
             </div>
+            {data && <div className="ml-auto"><TableExportButtons title="Expense List" getExportData={getExportData} /></div>}
           </div>
         </>
       }
@@ -247,7 +247,7 @@ export function ExpenseReportsList() {
                     <td className="whitespace-nowrap px-3 py-2 text-text-muted">{r.dateCreate}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                       <div className="font-semibold text-text!">{r.totalTtc}</div>
-                      <div className="text-[11px] text-text-faint">
+                      <div className="text-sm text-text-faint">
                         HT {r.totalHt} · VAT {r.totalTva}
                       </div>
                     </td>

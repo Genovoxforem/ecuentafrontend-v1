@@ -2,69 +2,12 @@ import { useMemo, useState } from 'react'
 import { BookOpen, Database, CheckCircle2, Clock, Activity, Search, List, LayoutGrid, Eye, Pencil, Info, HelpCircle, Zap, Lightbulb, RefreshCw, ShieldCheck, Plus, X } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { useProductFormOptions } from '../../products/productFormOptions.queries'
+import { useDictionaries, useDictionaryRows, type DictionaryEntry } from '../dictionaries.data'
 import { useAuth } from '../../auth/AuthContext'
 
-// The reference app's own real dictionary catalog (its GET /admin/dict.php
-// content — dictionary label + real llx_c_* table name). Descriptions are
-// each dictionary's genuine real-world purpose (standard Dolibarr reference
-// tables), not invented copy. "Status" is 'enabled' for every entry because
-// every one of these is a real, currently-shown dictionary in this app —
-// there's no per-dictionary disable feature anywhere on this backend, so
-// Enabled always equals the total rather than a fabricated subset.
-interface DictEntry {
-  key: string
-  label: string
-  table: string
-  description: string
-}
-// Labels are verbatim from the live admin/dict.php page (confirmed by
-// fetching it directly) — including "DictionaryTicketType"/Severity/
-// Category, which really do render as raw untranslated i18n keys on that
-// real page (a genuine missing-translation bug there, not a typo here).
-// "Website - Type of website pages/containers" was missing from this list
-// entirely until cross-checked against that live fetch — it's real (id=25,
-// llx_c_type_container), between Nature Of product and the ticket group.
-const DICTIONARIES: DictEntry[] = [
-  { key: 'currencies', label: 'Currencies', table: 'llx_c_currencies', description: 'List of available currencies' },
-  { key: 'countries', label: 'Countries', table: 'llx_c_country', description: 'List of countries' },
-  { key: 'regions', label: 'Regions', table: 'llx_c_regions', description: 'List of regions' },
-  { key: 'states', label: 'States/Provinces', table: 'llx_c_departements', description: 'List of states or provinces' },
-  { key: 'legal_entities', label: 'Third-party legal entities', table: 'llx_c_forme_juridique', description: 'Legal entity types for third parties' },
-  { key: 'thirdparty_types', label: 'Third-party types', table: 'llx_c_typent', description: 'Types of third parties (customers, suppliers, etc.)' },
-  { key: 'employees', label: 'Number of Employees', table: 'llx_c_effectif', description: 'Employee count range' },
-  { key: 'prospect_level', label: 'Prospect potential level for companies', table: 'llx_c_prospectlevel', description: 'Potential level for company prospects' },
-  { key: 'prospect_status', label: 'Prospect status for companies', table: 'llx_c_stcomm', description: 'Status of company prospects' },
-  { key: 'social_networks', label: 'Social Networks', table: 'llx_c_socialnetworks', description: 'List of social networks' },
-  { key: 'civility', label: 'Honorific titles', table: 'llx_c_civility', description: 'Titles (Mr, Mrs, Dr, etc.)' },
-  { key: 'contact_types', label: 'Contact/Address types', table: 'llx_c_type_contact', description: 'Types of contacts and addresses' },
-  { key: 'public_holidays', label: 'HRM - Public holidays', table: 'llx_c_hrm_public_holiday', description: 'List of public holidays' },
-  { key: 'departments', label: 'HRM - Department list', table: 'llx_c_hrm_department', description: 'List of departments' },
-  { key: 'job_positions', label: 'HRM - Job positions', table: 'llx_c_hrm_function', description: 'List of job positions/functions' },
-  { key: 'agenda_events', label: 'Types of agenda events', table: 'llx_c_actioncomm', description: 'Categories for calendar/agenda events' },
-  { key: 'lead_status', label: 'Lead status for project/lead', table: 'llx_c_lead_status', description: 'Status values for leads and projects' },
-  { key: 'social_taxes', label: 'Types of social or fiscal taxes', table: 'llx_c_chargesociales', description: 'Categories of social/fiscal charges' },
-  { key: 'resource_types', label: 'Type of resources', table: 'llx_c_type_resource', description: 'Types of bookable resources' },
-  { key: 'leave_types', label: 'Types of leave', table: 'llx_c_holiday_types', description: 'Categories of employee leave' },
-  { key: 'expense_fee_types', label: 'Expense report - Types of expense report lines', table: 'llx_c_type_fees', description: 'Expense categories for expense report lines' },
-  { key: 'expense_transport_cat', label: 'Expense report - Transportation categories', table: 'llx_c_exp_tax_cat', description: 'Transportation categories for mileage expenses' },
-  { key: 'expense_transport_range', label: 'Expense report - Range by transportation category', table: 'llx_c_exp_tax_range', description: 'Distance ranges per transportation category' },
-  { key: 'vat_rates', label: 'VAT Rates or Sales Tax Rates', table: 'llx_c_tva', description: 'VAT/sales tax rate values' },
-  { key: 'tax_stamps', label: 'Amount of tax stamps', table: 'llx_c_revenuestamp', description: 'Fixed tax stamp amounts' },
-  { key: 'payment_terms', label: 'Payment Terms', table: 'llx_c_payment_term', description: 'Payment term options (e.g. Net 30)' },
-  { key: 'payment_modes', label: 'Payment Modes', table: 'llx_c_paiement', description: 'Payment method options' },
-  { key: 'input_reason', label: 'Origin of Quotations/orders', table: 'llx_c_input_reason', description: 'Source/origin of quotations and orders' },
-  { key: 'ordering_methods', label: 'Ordering methods', table: 'llx_c_input_method', description: 'Methods customers use to place orders' },
-  { key: 'shipping_methods', label: 'Shipping methods', table: 'llx_c_shipment_mode', description: 'Delivery/shipping method options' },
-  { key: 'delivery_delay', label: 'Delivery delay', table: 'llx_c_availability', description: 'Expected delivery delay options' },
-  { key: 'paper_formats', label: 'Paper formats', table: 'llx_c_paper_format', description: 'Paper size formats for documents' },
-  { key: 'units', label: 'Measuring Units', table: 'llx_c_units', description: 'Units of measure' },
-  { key: 'product_nature', label: 'Nature of product', table: 'llx_c_product_nature', description: 'Product nature classification' },
-  { key: 'website_containers', label: 'Website - Type of website pages/containers', table: 'llx_c_type_container', description: 'Types of website pages/containers' },
-  { key: 'ticket_type', label: 'DictionaryTicketType', table: 'llx_c_ticket_type', description: 'Ticket type categories' },
-  { key: 'ticket_severity', label: 'DictionaryTicketSeverity', table: 'llx_c_ticket_severity', description: 'Ticket severity levels' },
-  { key: 'ticket_category', label: 'DictionaryTicketCategory', table: 'llx_c_ticket_category', description: 'Ticket category classification' },
-]
+// Setup > Dictionaries: the dictionaries of the classic admin/dict.php, read from admin/fapi/dict.php (dictionaries.data.ts, 3 Dec 2026): the list
+// (label, table, number of entries) and, when one is opened, its rows as the classic table prints them. Editing the rows is not built yet.
+type DictEntry = DictionaryEntry
 
 const KPI_ICON_STYLES: Record<string, string> = {
   blue: 'bg-blue-50 text-blue-500 dark:bg-blue-500/10 dark:text-blue-400',
@@ -88,55 +31,66 @@ function KpiTile({ icon: Icon, color, label, value, sub }: { icon: React.Compone
   )
 }
 
-// Same overlay pattern as BankEntryDetail.tsx's VoucherModal. Countries is
-// the one real live dictionary here (GET /api/zra/product-form-options',
-// the same Form::select_country source the Product form's Country field
-// uses) — every other entry honestly says it isn't wired to a real endpoint
-// yet, rather than showing invented rows.
+// Same overlay pattern as BankEntryDetail.tsx's VoucherModal: the rows of one dictionary, with its own columns and the status of each row.
 function DictionaryDetailModal({ entry, onClose }: { entry: DictEntry; onClose: () => void }) {
-  const { data: formOptions, isLoading } = useProductFormOptions()
+  const q = useDictionaryRows(entry.id)
+  const d = q.data
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-lg bg-surface border border-border shadow-xl max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-4xl rounded-lg bg-surface border border-border shadow-xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b border-border">
           <div>
             <h3 className="text-sm font-semibold text-text!">{entry.label}</h3>
-            <p className="text-xs text-text-faint font-mono">{entry.table}</p>
+            <p className="text-xs text-text-faint font-mono">
+              {entry.table}
+              {d ? ` · ${d.total} entries` : ''}
+            </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 rounded-md text-text-faint hover:bg-surface-hover hover:text-text">
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-2">
+            {d && <TableExportButtons title={entry.label} getExportData={() => ({ headers: [...d.columns.map((c) => c.label), 'Status'], rows: d.rows.map((r) => [...r.cells, r.active ? 'Enabled' : 'Disabled']) })} />}
+            <button type="button" onClick={onClose} className="p-1 rounded-md text-text-faint hover:bg-surface-hover hover:text-text" aria-label="Close">
+              <X size={16} />
+            </button>
+          </div>
         </div>
-        <div className="p-4">
-          {entry.key === 'countries' ? (
-            <div className="max-h-96 overflow-y-auto soft-scrollbar">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-surface">
-                  <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border">
-                    <th className="font-medium py-2">ID</th>
-                    <th className="font-medium py-2">Label</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {isLoading ? (
-                    <tr>
-                      <td colSpan={2} className="py-3 text-text-faint italic">
-                        Loading…
-                      </td>
-                    </tr>
-                  ) : (
-                    (formOptions?.countries ?? []).map((c) => (
-                      <tr key={c.value} className="border-b border-border last:border-0">
-                        <td className="py-1.5 text-text-muted">{c.value}</td>
-                        <td className="py-1.5 text-text!">{c.label}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+        <div className="min-h-0 flex-1 overflow-auto soft-scrollbar p-4">
+          {q.isLoading ? (
+            <p className="py-6 text-center text-sm text-text-faint italic">Loading…</p>
+          ) : q.isError || !d ? (
+            <p className="py-6 text-center text-sm text-danger-fg">{q.error instanceof Error ? q.error.message : 'Could not load this dictionary.'}</p>
           ) : (
-            <p className="text-sm text-text-faint italic py-6 text-center">Not built yet — no endpoint exists on this backend for this dictionary.</p>
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-surface">
+                <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border">
+                  {d.columns.map((c) => (
+                    <th key={c.key} className="font-medium py-2 pr-3">
+                      {c.label}
+                    </th>
+                  ))}
+                  <th className="font-medium py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={d.columns.length + 1} className="py-6 text-center text-text-faint italic">
+                      No entries
+                    </td>
+                  </tr>
+                ) : (
+                  d.rows.map((r) => (
+                    <tr key={r.id} className="border-b border-border last:border-0">
+                      {r.cells.map((c, i) => (
+                        <td key={i} className="py-1.5 pr-3 text-text!">
+                          {c}
+                        </td>
+                      ))}
+                      <td className="py-1.5 text-xs">{r.active ? <span className="text-success-fg">Enabled</span> : <span className="text-text-faint">Disabled</span>}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           )}
         </div>
       </div>
@@ -154,7 +108,7 @@ function formatKpiDate(d: Date) {
 
 export function DictionarySetup() {
   const { user } = useAuth()
-  const { isError, dataUpdatedAt, refetch } = useProductFormOptions()
+  const { data: dictionaries = [], isError, isLoading, dataUpdatedAt, refetch } = useDictionaries()
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all')
@@ -163,20 +117,20 @@ export function DictionarySetup() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return DICTIONARIES.filter((d) => {
+    return dictionaries.filter((d) => {
       if (statusFilter === 'disabled') return false
       if (!q) return true
-      return `${d.label} ${d.description} ${d.table}`.toLowerCase().includes(q)
+      return `${d.label} ${d.table}`.toLowerCase().includes(q)
     })
-  }, [search, statusFilter])
+  }, [dictionaries, search, statusFilter])
 
   const userName = user ? `${user.firstname} ${user.lastname}`.trim() || user.login : '—'
   const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt) : new Date()
 
   function getExportData() {
     return {
-      headers: ['#', 'Dictionary Name', 'Description', 'Table', 'Status'],
-      rows: filtered.map((d, i) => [String(i + 1), d.label, d.description, d.table, 'Enabled']),
+      headers: ['#', 'Dictionary Name', 'Entries', 'Table', 'Status'],
+      rows: filtered.map((d, i) => [String(i + 1), d.label, String(d.count), d.table, 'Enabled']),
     }
   }
 
@@ -199,15 +153,15 @@ export function DictionarySetup() {
 
       <div className="flex-1 flex flex-col min-h-0 -mx-6 px-6 py-4 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <KpiTile icon={Database} color="blue" label="Total Dictionaries" value={String(DICTIONARIES.length)} sub="Reference data categories" />
-          <KpiTile icon={CheckCircle2} color="green" label="Enabled" value={String(DICTIONARIES.length)} sub="Active dictionaries" />
+          <KpiTile icon={Database} color="blue" label="Total Dictionaries" value={String(dictionaries.length)} sub="Reference data categories" />
+          <KpiTile icon={CheckCircle2} color="green" label="Enabled" value={String(dictionaries.length)} sub="Active dictionaries" />
           <KpiTile icon={Clock} color="violet" label="Last Updated" value={formatKpiDate(lastUpdated)} sub={`By ${userName}`} />
           <KpiTile
             icon={Activity}
             color={isError ? 'rose' : 'green'}
             label="System Status"
             value={isError ? 'Degraded' : 'Healthy'}
-            sub={isError ? 'Some data unavailable' : 'All dictionaries loaded'}
+            sub={isError ? 'The dictionaries could not be loaded' : isLoading ? 'Loading…' : 'All dictionaries loaded'}
           />
         </div>
 
@@ -258,7 +212,7 @@ export function DictionarySetup() {
                       <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
                         <th className="font-medium px-4 py-2.5 w-10">#</th>
                         <th className="font-medium px-4 py-2.5">Dictionary Name</th>
-                        <th className="font-medium px-4 py-2.5">Description</th>
+                        <th className="font-medium px-4 py-2.5">Entries</th>
                         <th className="font-medium px-4 py-2.5">Table</th>
                         <th className="font-medium px-4 py-2.5">Status</th>
                         <th className="font-medium px-4 py-2.5 text-right">Actions</th>
@@ -273,14 +227,14 @@ export function DictionarySetup() {
                         </tr>
                       ) : (
                         filtered.map((d, i) => (
-                          <tr key={d.key} className="border-b border-border last:border-0">
+                          <tr key={d.id} className="border-b border-border last:border-0">
                             <td className="px-4 py-2.5 text-text-muted">{i + 1}</td>
                             <td className="px-4 py-2.5">
                               <button type="button" onClick={() => setSelected(d)} className="text-brand hover:underline font-medium text-left">
                                 {d.label}
                               </button>
                             </td>
-                            <td className="px-4 py-2.5 text-text-muted">{d.description}</td>
+                            <td className="px-4 py-2.5 text-text-muted">{d.count}</td>
                             <td className="px-4 py-2.5 text-text-faint font-mono text-xs">{d.table}</td>
                             <td className="px-4 py-2.5">
                               <span className="inline-flex items-center gap-1 rounded-full bg-success-bg text-success-fg px-2 py-0.5 text-xs font-medium">
@@ -316,7 +270,7 @@ export function DictionarySetup() {
                     <p className="text-sm text-text-faint italic py-6 text-center col-span-full">No dictionaries match this search.</p>
                   ) : (
                     filtered.map((d) => (
-                      <Card key={d.key} className="!h-auto">
+                      <Card key={d.id} className="!h-auto">
                         <div className="flex items-start justify-between gap-2">
                           <button type="button" onClick={() => setSelected(d)} className="text-brand hover:underline font-semibold text-sm text-left">
                             {d.label}
@@ -325,7 +279,7 @@ export function DictionarySetup() {
                             <span className="w-1.5 h-1.5 rounded-full bg-success-fg" /> Enabled
                           </span>
                         </div>
-                        <p className="text-xs text-text-muted mt-1.5">{d.description}</p>
+                        <p className="text-xs text-text-muted mt-1.5">{d.count} entries</p>
                         <p className="text-xs text-text-faint font-mono mt-2">{d.table}</p>
                         <div className="flex items-center gap-1 mt-3">
                           <button type="button" onClick={() => setSelected(d)} title="View" className="p-1.5 rounded-md text-text-muted hover:bg-surface-hover hover:text-brand">

@@ -51,13 +51,14 @@ const COLUMNS = [
     { key: "total_tva", label: "VAT", num: true, value: (e) => e.total_tva, cell: (e) => formatAmount(e.total_tva) },
     { key: "total_ttc", label: "Total", num: true, bold: true, value: (e) => e.total_ttc, cell: (e) => formatAmount(e.total_ttc) },
     { key: "pending", label: "Pending", num: true, value: (e) => e.pending, cell: (e) => <span className={e.pending > 0 ? "font-bold text-amber-600" : ""}>{formatAmount(e.pending)}</span> },
-    { key: "change", label: "Change", num: true, value: (e) => e.change, cell: (e) => formatAmount(e.change) },
+    // No JSON field carries the change given at the till (see posHistory.data.ts), so it is shown as "—" and not added up.
+    { key: "change", label: "Change", num: true, value: (e) => e.change ?? 0, cell: (e) => (e.change === null || e.change === undefined ? "—" : formatAmount(e.change)) },
     { key: "received", label: "Received", num: true, value: (e) => e.received, cell: (e) => formatAmount(e.received) },
     { key: "author", label: "Author", value: (e) => e.author, cell: (e) => e.author },
     { key: "currency", label: "Currency", value: (e) => e.currency, cell: (e) => e.currency },
     { key: "status", label: "Status", value: (e) => e.status || "", cell: (e) => <StatusBadge status={e.status} entry={e} /> },
 ];
-const SUM_KEYS = ["total_ht", "total_tva", "total_ttc", "pending", "change", "received"];
+const SUM_KEYS = ["total_ht", "total_tva", "total_ttc", "pending", "received"];
 const PAGE_SIZES = [10, 25, 50, 100, "All"];
 
 function Stat({ icon: Icon, label, value, tone }) {
@@ -104,7 +105,7 @@ export default function InvoiceHistoryV2({ onClose }) {
     const load = useCallback(async (f, t, q) => {
         setState((s) => ({ ...s, loading: true, error: "" }));
         try {
-            const r = await getReportsInRange({ startDate: f, endDate: t, search: q });
+            const r = await getReportsInRange({ startDate: f, endDate: t, search: q, terminal });
             if (!r) throw new Error("Could not load invoices from the server.");
             // Drafts never completed a sale — leave them out, as POS V1 does.
             const entries = r.entries.filter((e) => e.status !== "Draft" && !String(e.ref).startsWith("(PROV"));
@@ -115,7 +116,7 @@ export default function InvoiceHistoryV2({ onClose }) {
         } catch (e) {
             setState({ loading: false, error: e.message || "Could not load invoices", entries: [], totals: null, payments: null });
         }
-    }, []);
+    }, [terminal]);
 
     useEffect(() => { load(from, to, ""); /* initial period only */ // eslint-disable-line react-hooks/exhaustive-deps
     }, []);

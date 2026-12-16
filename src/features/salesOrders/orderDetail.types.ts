@@ -73,6 +73,8 @@ export interface OrderDetail {
   refCustomer: string
   statusLabel: string
   statusBadgeNumber: number | null
+  // fk_statut 0: only a draft's reference can be changed (set_ref)
+  isDraft: boolean
   thirdPartyName: string
   thirdPartySocid: number | null
   projectRef: string
@@ -94,10 +96,6 @@ export interface OrderDetail {
   totalHt: number
   totalVat: number
   totalTtc: number
-  editUrl: string
-  refEditUrl: string
-  refCustomerEditUrl: string
-  projectEditUrl: string
   otherOrdersUrl: string
   actions: OrderAction[]
   relatedObjects: RelatedObjectRow[]
@@ -112,8 +110,6 @@ export interface OrderDetail {
 export interface OrderNotes {
   notePublic: string
   notePrivate: string
-  notePublicEditUrl: string
-  notePrivateEditUrl: string
 }
 
 export interface OrderDocumentRow {

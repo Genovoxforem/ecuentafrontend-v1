@@ -86,10 +86,29 @@ export function createdSummary(c: ActivityCreated): string {
     .join(', ')
 }
 
+// The live Activity Log (custom/reports/log_report.php, redesigned, read 14 Dec 2026) shows Date | User | Login | IP | Details | Docs Created, Details being
+// "Entity: 1 · Browser: {...}" and Docs Created "Users 4, Customers 4, Orders 1, Invoices 130". The answer has no login name and no entity, so those are left out
+// (BUG-243); Docs Created is the counts of the session (the live figures look like totals per user: NOT VERIFIED), with the live words where the live page shows them.
+const DOCS_LABEL: Array<[keyof ActivityCreated, string]> = [
+  ['employees', 'Users'],
+  ['third_parties', 'Customers'],
+  ['sales_orders', 'Orders'],
+  ['sales_invoices', 'Invoices'],
+  ['purchase_orders', 'Purchase orders'],
+  ['purchase_invoices', 'Purchase invoices'],
+  ['contracts', 'Contracts'],
+  ['expense_reports', 'Expense reports'],
+]
+export function docsCreated(c: ActivityCreated): string {
+  return DOCS_LABEL.filter(([k]) => (c[k] ?? 0) > 0)
+    .map(([k, label]) => `${label} ${c[k]}`)
+    .join(', ')
+}
+
 export function activityTable(items: ActivitySession[]): ReportTable {
   return {
-    headers: ['Date', 'User', 'Action', 'IP Address', 'Browser Address', 'Logout', 'Created In The Session'],
-    rows: items.map((s) => [utcDateTime(s.login), s.user?.name ?? '', s.description ?? '', s.ip ?? '', s.browser ?? '', utcDateTime(s.logout), createdSummary(s.created)]),
+    headers: ['Date', 'User', 'IP', 'Details', 'Docs Created'],
+    rows: items.map((s) => [utcDateTime(s.login), s.user?.name ?? '', s.ip ?? '', s.browser ? `Browser: ${s.browser}` : '', docsCreated(s.created)]),
   }
 }
 

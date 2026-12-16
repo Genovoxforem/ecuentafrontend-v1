@@ -29,3 +29,16 @@ export function usDateFromIso(iso: string | null | undefined): string {
   const [y, m, d] = (iso ?? '').slice(0, 10).split('-')
   return y && m && d ? `${m}/${d}/${y}` : ''
 }
+
+// "MM/DD/YYYY" or "M/D/YYYY" (the lists' display dates) -> "YYYY-MM-DD", to compare with a date field's value.
+export function usDateToIso(value: string): string {
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(value)
+  return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : value.slice(0, 10)
+}
+
+/** True when the ISO date lies in [from, to]; an empty bound is open. */
+export function isoInRange(iso: string, from: string, to: string): boolean {
+  if (from && (!iso || iso < from)) return false
+  if (to && (!iso || iso > to)) return false
+  return true
+}

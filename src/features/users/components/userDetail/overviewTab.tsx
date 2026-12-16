@@ -1,118 +1,161 @@
-import { useState, type ComponentType, type ReactNode } from 'react'
-import { ChevronUp, UserRound, IdCard, Mail, Phone, Briefcase, MapPin, ShieldCheck, CheckCircle2, UsersRound, PhoneCall, Database, WalletCards, FileText, CalendarClock, Clock } from 'lucide-react'
-import { useUser, useUserDetail } from '../../users.queries'
-import { formatDate, formatMoney } from '../../../../utils/format'
-import { Field } from './UserDetailShared'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { ROUTES } from '../../../../routes'
+import { formatDate, formatMoney, formatServerDateTime } from '../../../../utils/format'
+import { entityGlance } from '../../userGlance.data'
+import type { UserBriefRef, useUser, useUserDetail } from '../../users.queries'
 
-// Collapsible section shell used by OverviewTab's Basic Information/Work
-// Profile/Groups/Validators cards — purely a local UI affordance (no data
-// dependency), defaults open so nothing is hidden on first load.
-function CollapsibleSection({ icon: Icon, title, children }: { icon: ComponentType<{ size?: number; className?: string }>; title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(true)
+// The Overview tab of the classic profile (userprofile/assets/js/components/user-card.js): two columns of cards, each a list of label / value rows
+// with a dash for an empty value. Identification and Contact & address on the left; Groups & entity, Validators, Work profile (only the rows that have
+// a value) and Links & social (only when the user has some) on the right. The classic page has Work profile on the left; it is on the right here by request.
+// The classic cards carry Edit buttons (the classic edit form, groups / entity and time sheet device) — editing is not built in this app, so there are none.
+
+function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-border overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 border-b border-border bg-surface px-4 py-3 text-left"
-      >
-        <Icon size={15} className="text-brand" />
-        <h3 className="text-sm font-semibold text-text! flex-1">{title}</h3>
-        <ChevronUp size={14} className={`text-text-faint transition-transform ${open ? '' : 'rotate-180'}`} />
-      </button>
-      {open && <div className="px-4">{children}</div>}
+    <section className="rounded-xl border border-border bg-surface-alt">
+      <header className="px-5 py-4">
+        <h2 className="text-base font-semibold text-text!">{title}</h2>
+      </header>
+      <dl className="px-5 pb-2">{children}</dl>
     </section>
   )
 }
 
-// Fields from userprofile/api/user.php (see users.queries.ts's
-// useUserDetail), including the supervisor/expense validator/NRC fields.
+function Row({ label, children }: { label: string; children?: ReactNode }) {
+  const empty = children === undefined || children === null || children === ''
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-4 border-t border-border py-3 text-sm first:border-t-0">
+      <dt className="text-text-muted">{label}</dt>
+      <dd className="font-medium text-text! break-words">{empty ? <span className="text-text-faint">—</span> : children}</dd>
+    </div>
+  )
+}
+
+function PersonLink({ person }: { person: UserBriefRef | null | undefined }) {
+  if (!person) return undefined
+  return (
+    <span>
+      <Link to={ROUTES.userDetail.replace(':id', String(person.id))} className="text-brand hover:underline">
+        {person.name}
+      </Link>{' '}
+      <span className="text-xs font-normal text-text-faint">@{person.login}</span>
+    </span>
+  )
+}
+
+const capitalize = (s: string | null | undefined) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '')
+
 export function OverviewTab({ user, detail }: { user: NonNullable<ReturnType<typeof useUser>['user']>; detail: ReturnType<typeof useUserDetail>['detail'] }) {
   const groups = detail?.groups ?? []
+  const entity = entityGlance(detail?.entity)
+  const start = detail?.dateEmployment ? formatDate(detail.dateEmployment) : ''
+  const end = detail?.dateEmploymentEnd ? formatDate(detail.dateEmploymentEnd) : ''
+  const employment = start && end ? `${start} → ${end}` : start || end
+  const device = detail?.timesheetDevice
+
+  const workItems: Array<[string, ReactNode]> = [
+    ['Default language', detail?.defaultLang],
+    ['Weekly hours', detail?.weeklyHours ? String(detail.weeklyHours) : ''],
+    ['THM', detail?.hourlyCost ? `${formatMoney(detail.hourlyCost)} ZMW` : ''],
+    ['TJM', detail?.dailyCost ? `${formatMoney(detail.dailyCost)} ZMW` : ''],
+    ['Login valid from', detail?.dateStartValidity ? formatDate(detail.dateStartValidity) : ''],
+    ['Login valid to', detail?.dateEndValidity ? formatDate(detail.dateEndValidity) : ''],
+    ['Last login', user.lastLogin],
+    ['Previous login', detail?.previousLogin ? formatServerDateTime(detail.previousLogin) : ''],
+    ['Office fax', detail?.officeFax],
+    ['Color', detail?.color ? <span key="c" className="inline-flex items-center gap-2"><span className="inline-block h-4 w-4 rounded border border-border" style={{ background: detail.color }} />{detail.color}</span> : ''],
+    ['Signature', detail?.signature],
+  ]
+  const shownWork = workItems.filter(([, v]) => v !== undefined && v !== null && v !== '')
   const socialLinks = detail?.socialLinks ?? []
-  const basicFields = [
-    ['Username', user.login, UserRound],
-    ['Email Address', user.email, Mail],
-    ['Office Phone', user.phone, Phone],
-    ['Mobile', detail?.mobile ?? '', PhoneCall],
-    ['Job Position', user.designation, Briefcase],
-    ['Employee', user.employee ? 'Yes' : 'No', CheckCircle2],
-    ['Employee NRC', detail?.employeeNrc ?? '', IdCard],
-    ['Gender', user.gender, UserRound],
-    ['Supervisor', detail?.supervisor?.name ?? '', UsersRound],
-    ['Force Expense Report Validator', detail?.expenseValidator?.name ?? '', FileText],
-    ['Holiday Validator', detail?.holidayValidator?.name ?? '', CalendarClock],
-  ] as const
-  const workFields = [
-    ['Last Login', user.lastLogin, Clock],
-    ['Employment Date', detail?.dateEmployment ? formatDate(detail.dateEmployment) : '', CalendarClock],
-    ['Date Of Birth', detail?.birth ? formatDate(detail.birth) : '', CalendarClock],
-    ['Average Hourly Rate', detail?.hourlyCost != null ? `${formatMoney(detail.hourlyCost)} ZMW` : '', WalletCards],
-    ['Average Daily Rate', detail?.dailyCost != null ? `${formatMoney(detail.dailyCost)} ZMW` : '', WalletCards],
-    ['Hours Worked (Per Week)', detail?.weeklyHours != null ? String(detail.weeklyHours) : '', Clock],
-    ['Timesheet Device', detail?.timesheetDevice ? `${detail.timesheetDevice.name}${detail.timesheetDevice.brand ? ` (${detail.timesheetDevice.brand})` : ''}` : '', Database],
-    ['Address', [detail?.address, detail?.zip, detail?.town].filter(Boolean).join(', '), MapPin],
-  ] as const
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.7fr)_minmax(260px,0.8fr)] gap-5">
-      <div className="space-y-5">
-        <CollapsibleSection icon={IdCard} title="Basic Information">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
-            {basicFields.map(([label, value, icon]) => <Field key={label} label={label} value={value} icon={icon} />)}
-          </div>
-        </CollapsibleSection>
-
-        <CollapsibleSection icon={Briefcase} title="Work Profile">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
-            {workFields.map(([label, value, icon]) => <Field key={label} label={label} value={value} icon={icon} />)}
-          </div>
-        </CollapsibleSection>
-      </div>
-
-      <div className="space-y-5">
-        <CollapsibleSection icon={UsersRound} title="Groups">
-          {groups.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5 py-3">
-              {groups.map((g) => <span key={g} className="rounded-full bg-brand/10 px-2.5 py-1 text-xs text-brand">{g}</span>)}
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-2 py-8 text-center">
-              <span className="flex items-center justify-center w-12 h-12 rounded-full bg-surface text-text-faint">
-                <UsersRound size={22} />
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+      <div className="space-y-4">
+        <Card title="Identification">
+          <Row label="Username">{user.login}</Row>
+          <Row label="Job title">{user.designation}</Row>
+          <Row label="Employee NRC">{detail?.employeeNrc}</Row>
+          <Row label="Employee">{user.employee ? 'Yes' : 'No'}</Row>
+          <Row label="Gender">{capitalize(user.gender)}</Row>
+          <Row label="Date of birth">{detail?.birth ? formatDate(detail.birth) : ''}</Row>
+          <Row label="Employment">{employment}</Row>
+          <Row label="Time sheet device">
+            {device ? (
+              <span>
+                {device.name}
+                {device.brand && <span className="block text-xs font-normal text-text-muted">Brand: {device.brand}</span>}
               </span>
-              <p className="text-sm text-text-faint">No groups assigned.</p>
-            </div>
-          )}
-        </CollapsibleSection>
+            ) : undefined}
+          </Row>
+        </Card>
 
-        <CollapsibleSection icon={ShieldCheck} title="Validators">
-          <div className="text-sm">
-            <Field label="Supervisor" value={detail?.supervisor?.name ?? ''} icon={UserRound} />
-            <Field label="Force expense report validator" value={detail?.expenseValidator?.name ?? ''} icon={FileText} />
-            <Field label="Leave request validator" value={detail?.holidayValidator?.name ?? ''} icon={UserRound} />
-          </div>
-        </CollapsibleSection>
+        <Card title="Contact & address">
+          <Row label="E-mail">
+            {user.email ? (
+              <a href={`mailto:${user.email}`} className="text-brand hover:underline">
+                {user.email}
+              </a>
+            ) : undefined}
+          </Row>
+          <Row label="Office phone">{user.phone || detail?.officePhone}</Row>
+          <Row label="Mobile">{detail?.mobile}</Row>
+          <Row label="Address">{detail?.address}</Row>
+          <Row label="Zip">{detail?.zip}</Row>
+          <Row label="Town">{detail?.town}</Row>
+        </Card>
       </div>
 
-      {socialLinks.length > 0 && (
-        <div className="xl:col-span-2">
-          <p className="font-semibold text-text! mb-2">Social Links</p>
-          <div className="flex flex-wrap gap-2">
-            {socialLinks.map((s) => (
-              <a
-                key={s.key}
-                href={s.url || undefined}
-                target="_blank"
-                rel="noreferrer"
-                className={`text-xs rounded-md border border-border px-2 py-1 ${s.url ? 'text-brand hover:underline' : 'text-text-muted'}`}
-              >
-                {s.label}: {s.value}
-              </a>
+      <div className="space-y-4">
+        <Card title="Groups & entity">
+          <Row label="Groups">
+            {groups.length > 0 ? (
+              <span className="flex flex-wrap gap-1.5">
+                {groups.map((g) => (
+                  <span key={g} className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs font-medium text-text">
+                    {g}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <span className="text-text-faint">Not in any group</span>
+            )}
+          </Row>
+          <Row label="Entity">{entity?.value}</Row>
+        </Card>
+
+        <Card title="Validators">
+          <Row label="Supervisor">{PersonLink({ person: detail?.supervisor })}</Row>
+          {detail?.modules.expensereport && <Row label="Expense report validator">{PersonLink({ person: detail.expenseValidator })}</Row>}
+          {detail?.modules.holiday && <Row label="Leave request validator">{PersonLink({ person: detail.holidayValidator })}</Row>}
+        </Card>
+
+        {shownWork.length > 0 && (
+          <Card title="Work profile">
+            {shownWork.map(([label, value]) => (
+              <Row key={label} label={label}>
+                {value}
+              </Row>
             ))}
-          </div>
-        </div>
-      )}
+          </Card>
+        )}
+
+        {socialLinks.length > 0 && (
+          <Card title="Links & social">
+            {socialLinks.map((s) => (
+              <Row key={s.key} label={s.label}>
+                {s.url ? (
+                  <a href={s.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                    {s.value}
+                  </a>
+                ) : (
+                  s.value
+                )}
+              </Row>
+            ))}
+          </Card>
+        )}
+      </div>
     </div>
   )
 }

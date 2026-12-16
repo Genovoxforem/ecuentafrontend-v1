@@ -41,7 +41,7 @@ export function QuotationStatistics() {
     <SalesStatsPage
       icon={ChartPie}
       title="Quotation's Statistics"
-      entityLabel="Quotations"
+      labels={{ count: 'Number of Quotations', countChart: 'Number by month', amountChart: 'Amount by month (excl. tax)', averageChart: 'Average amount' }}
       stats={stats}
       isLoading={isLoading}
       year={year}

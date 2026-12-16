@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBankAccountDictionary, usePaymentModeDictionary } from '../../api/lookups'
 import { api, fapi } from '../../api/axios'
 import { customerLookupsQuery, type CustomerLookups } from '../customers/thirdPartyOptions.queries'
+import { thirdPartyRecordOptions } from '../customers/customerDetail.queries'
 
 // ── Dictionary options (same pattern as OrderCreateForm's useDictionary) ──
 
@@ -53,10 +54,12 @@ export interface CustomerInvoiceDefaults {
 }
 
 export function useCustomerInvoiceDefaults(socid: string) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: ['invoice', 'customer-defaults', socid],
     queryFn: async (): Promise<CustomerInvoiceDefaults> => {
-      const { data } = await api.get<{
+      // The three reads do not depend on each other, so they go out together (they used to run one after another: three round trips in a row).
+      const customerCall = api.get<{
         success: boolean
         data: {
           fk_account: string | number | null
@@ -68,22 +71,24 @@ export function useCustomerInvoiceDefaults(socid: string) {
           outstanding_balance?: string | number | null
         }
       }>('/salesorder/?action=get_customer', { params: { id: socid } })
-      const d = data.data
       // What the customer still owes (get_customer returns it) and the advance payments they have left
       // (compta/facture/fapi/advances.php totals); the classic page shows both on its customer card.
-      const advance = await fapi
+      const advanceCall = fapi
         .get<{ data?: { totals?: { remaining_amount?: number } } }>('/compta/facture/fapi/advances.php', { params: { socid, limit: 1 } })
         .then((r) => Number(r.data?.data?.totals?.remaining_amount) || 0)
         .catch(() => 0)
       // societe/fapi/get.php reports the figure from Societe::getOutstandingBills() (62.00 on newecuenta);
       // get_customer's own figure ignores payments (84.00), so it is only the fallback.
-      const outstanding = await fapi
-        .get<{ data?: { outstanding?: { opened?: number }; outstanding_balance?: number } }>('/societe/fapi/get.php', { params: { id: socid } })
-        .then((r) => {
-          const v = r.data?.data
+      // Read through the shared third-party record (the customer card and this form use the same request).
+      const outstandingCall = queryClient
+        .fetchQuery(thirdPartyRecordOptions(socid))
+        .then((record) => {
+          const v = record as unknown as { outstanding?: { opened?: number }; outstanding_balance?: number }
           return v?.outstanding?.opened ?? (typeof v?.outstanding_balance === 'number' && v.outstanding_balance !== 1 ? v.outstanding_balance : undefined)
         })
         .catch(() => undefined)
+      const [{ data }, advance, outstanding] = await Promise.all([customerCall, advanceCall, outstandingCall])
+      const d = data.data
       return {
         fkAccount: d.fk_account ? String(d.fk_account) : null,
         bankAccountName: d.bank_account ?? '',

@@ -395,7 +395,7 @@ export interface SettingsData {
 }
 
 export const REPORTS: Array<[key: string, label: string]> = [
-  ['summary', 'Installment summary'],
+  ['summary', 'Layby summary'],
   ['collection', 'Collection report'],
   ['outstanding', 'Outstanding installments'],
   ['overdue', 'Overdue installments'],

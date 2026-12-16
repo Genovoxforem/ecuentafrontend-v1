@@ -7,10 +7,8 @@ import {
   StickyNote,
   Paperclip,
   CalendarClock,
-  Pencil,
   type LucideIcon,
 } from 'lucide-react'
-import { stripBackendPrefix } from '../../customers/customerDetailTabs.queries'
 import { fapi } from '../../../api/axios'
 import { preferNewApi, requireJson } from '../orderApi'
 import type { ConfirmInput } from '../../../shared/components/ConfirmDialog'
@@ -24,18 +22,6 @@ function InfoRow({ label, value }: { label: string; value: ReactNode }) {
   )
 }
 
-// Small inline pencil used next to the Ref./Ref. customer/Project labels —
-// each has its own real per-field edit link (action=editref,
-// action=editref_client, action=classify), distinct from the header's
-// whole-order action=modif pencil.
-function EditPencil({ url, title }: { url: string; title: string }) {
-  return (
-    <a href={stripBackendPrefix(url)} target="_blank" rel="noreferrer" title={title} className="text-text-faint hover:text-brand">
-      <Pencil size={11} />
-    </a>
-  )
-}
-
 function EventByAvatar({ name }: { name: string }) {
   if (!name) return null
   const initials = name
@@ -46,7 +32,7 @@ function EventByAvatar({ name }: { name: string }) {
     .join('')
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span className="flex items-center justify-center w-5 h-5 rounded-full bg-teal-600 text-white text-[10px] font-semibold shrink-0">{initials}</span>
+      <span className="flex items-center justify-center w-5 h-5 rounded-full bg-teal-600 text-white text-xs font-semibold shrink-0">{initials}</span>
       {name}
     </span>
   )
@@ -100,5 +86,5 @@ async function deleteOrderDocument(orderId: string | undefined, name: string, re
   refetch()
 }
 
-export { InfoRow, EditPencil, EventByAvatar, StatCard, deleteOrderDocument, TABS }
+export { InfoRow, EventByAvatar, StatCard, deleteOrderDocument, TABS }
 export type { TabKey }

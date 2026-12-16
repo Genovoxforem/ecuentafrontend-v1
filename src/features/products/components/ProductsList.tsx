@@ -1,342 +1,331 @@
-import { useDeferredValue, useMemo, useState } from 'react'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
+import { useMemo, useState } from 'react'
+import { InBanner, BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { Link } from 'react-router-dom'
-import { Package, Wrench, Search, Plus, Filter } from 'lucide-react'
-import { Card, ICON_STYLES } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
+import { Plus, Tag, TriangleAlert } from 'lucide-react'
+import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
+import { StatusTabs } from '../../../shared/components/StatusTabs'
 import { formatMoney } from '../../../utils/format'
 import { ROUTES } from '../../../routes'
-import { useAllProductsRich, useZraEnabled, type ProductRow, type ProductsSummary, type RichProductRow } from '../products.queries'
+import { useAllProductsRich, useProductRows, useZraEnabled, type ProductRow, type ProductsSummary, type RichProductRow } from '../products.queries'
 import { useProductFormOptions } from '../productFormOptions.queries'
 import { ProductAvatar } from './ProductAvatar'
-import { ProductFilterModal } from './ProductFilterModal'
 import { ProductDetailPanel } from './ProductDetailPanel'
 import { DEFAULT_PRODUCT_FILTERS, activeFilterCount, matchesProductFilters, type ProductFilters } from '../productFilters'
 
-type SortKey = 'product' | 'category' | 'nature' | 'vatCode' | 'price' | 'stock' | 'classification' | 'zraStatus' | 'lotStatus' | 'country' | 'created'
-
-// Extra columns beyond the base /api/products/ fields mirror the legacy
-// "All Products" report (product/allproducts.php) — see useAllProductsRich.
-// Best-effort enrichment: falls back to "—" per row when that fetch hasn't
-// resolved yet or a ref isn't found in it, rather than blocking the table.
-// The classic list has one Selling Price column in the product's own base ("45.00 Inc. Tax") and no ZRA column while ZRA is
-// switched off, so the list is built the same way (see useZraEnabled).
-const ALL_COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Product', key: 'product' },
-  { label: 'Category', key: 'category' },
-  { label: 'Nature', key: 'nature' },
-  { label: 'VAT Code', key: 'vatCode' },
-  { label: 'Selling Price', key: 'price' },
-  { label: 'Stock', key: 'stock' },
-  { label: 'Classification', key: 'classification' },
-  { label: 'ZRA Status', key: 'zraStatus' },
-  { label: 'Lot Status', key: 'lotStatus' },
-  { label: 'Country', key: 'country' },
-  { label: 'Created Date', key: 'created' },
-]
-const priceSuffix = (base: 'HT' | 'TTC') => (base === 'TTC' ? 'Inc. Tax' : 'Excl. Tax')
 const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
+const SELECT = 'rounded-md border border-input-border bg-input-bg px-2 py-1.5 text-sm text-text'
 
-function matchesSearch(product: ProductRow, query: string) {
+// The live Products & Services page (product/js/all-products.js on newecuenta, read 9 Dec 2026): ONE list of products and services with the shared
+// status tabs (the list script's default segments: they filter nothing, every value returns the same 116 rows), four dropdowns (Product type:
+// All types / Products / Services / RRP, Nature, Stock, On sell), and the search "Search ref, label, barcode, ZRA id". Both menu entries, Product
+// List and Service List, open this same page (checked 10 Dec 2026: the server ignores the type= in the address).
+const STATUS_TABS = [
+  { key: '', label: 'All' },
+  { key: '0', label: 'Draft' },
+  { key: '1', label: 'Validated' },
+  { key: '8', label: 'Paid' },
+  { key: '9', label: 'Unpaid' },
+  { key: '3', label: 'Abandoned' },
+]
+
+type Kind = 'all' | 'product' | 'service' | 'rrp'
+
+// the Nature choices in the live dropdown's order and wording
+const NATURE_CHOICES = [
+  { value: '1', label: 'Raw Material' },
+  { value: '2', label: 'Finished' },
+  { value: '3', label: 'Service' },
+]
+
+// The JSON list has no stock figure for a service (the classic CSV export leaves it empty too), so none is shown rather than 0.
+const noStockFigure = (p: ProductRow, rich: RichProductRow) => p.type === 'service' && !rich.stockPhysical
+
+// The live list prints dates as "02 Nov 2026"; the rich row carries "2,Nov 2026".
+const prettyDate = (d: string | undefined) => (d ? d.replace(',', ' ').padStart(11, '0') : '')
+// The live Selling Price column (checked on all 116 rows, 9 Dec 2026): a product shows its price with VAT ("ZMW 12.00 incl. VAT"), a service its price
+// without VAT ("Excl. VAT"), whatever base the price is stored in.
+const sellingPrice = (p: ProductRow) => (p.type === 'service' ? { amount: p.priceExclTax, label: 'Excl. VAT' } : { amount: p.priceInclTax, label: 'Incl. VAT' })
+const natureLabel = (rich: RichProductRow | undefined, p: ProductRow) => {
+  const n = rich?.nature || (p.type === 'service' ? 'Service' : '')
+  return n === 'Finished Product' ? 'Finished' : n
+}
+
+function searchMatches(p: ProductRow, query: string) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [product.ref, product.label, product.barcode].some((field) => field.toLowerCase().includes(q))
+  return [p.ref, p.label, p.barcode, p.zraId ?? ''].some((field) => field.toLowerCase().includes(q))
 }
 
-function RichCell({ value }: { value: string | undefined }) {
-  return <span className={value ? undefined : 'text-text-faint'}>{value || '—'}</span>
+function Badge({ children, tone }: { children: string; tone: 'ok' | 'muted' | 'info' }) {
+  const cls = tone === 'ok' ? 'bg-success-bg text-success-fg' : tone === 'info' ? 'bg-info-bg text-info-fg' : 'bg-surface-hover text-text-muted'
+  return <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${cls}`}>{children}</span>
 }
 
-function StatusBadge({ value }: { value: string | undefined }) {
-  if (!value) return <span className="text-text-faint">—</span>
-  const isPositive = /succeeded|lot/i.test(value) && !/disabled/i.test(value)
+function Kpi({ label, value, caption }: { label: string; value: string; caption: string }) {
   return (
-    <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${isPositive ? 'bg-success-bg text-success-fg' : 'bg-surface-hover text-text-muted'}`}>{value}</span>
+    <Card className="!p-2 !flex-col gap-0.5">
+      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{label}</p>
+      <p className="text-base font-bold leading-tight text-text!">{value}</p>
+      <p className="text-xs text-text-faint">{caption}</p>
+    </Card>
   )
 }
 
-export function ProductsList({ summary }: { summary: ProductsSummary }) {
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
-  const [search, setSearch] = useState('')
-  const deferredSearch = useDeferredValue(search)
+/** `createPath`: where "New" goes (the Service List entry creates a service) */
+export function ProductsList({ summary, createPath = ROUTES.productCreate }: { summary: ProductsSummary; createPath?: string }) {
+  const [kind, setKind] = useState<Kind>('all')
+  const [segment, setSegment] = useState('')
   const [filters, setFilters] = useState<ProductFilters>(DEFAULT_PRODUCT_FILTERS)
-  const [filterModalOpen, setFilterModalOpen] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const { data: richRows } = useAllProductsRich(0)
+  const { data: all } = useProductRows()
+  const { data: richProducts } = useAllProductsRich(0)
+  const { data: richServices } = useAllProductsRich(1)
   const { data: formOptions } = useProductFormOptions()
   const { data: zraEnabled = false } = useZraEnabled(summary.products[0]?.id)
-  const columns = useMemo(() => ALL_COLUMNS.filter((c) => c.key !== 'zraStatus' || zraEnabled), [zraEnabled])
+  const currency = all?.currency || summary.currency
 
+  // products and services: the live page lists both. Newest record first, so that rows created at the same moment keep the live page's order
+  // (it sorts on the record id; the table keeps this order between equal dates).
+  const items = useMemo(() => [...(all?.rows ?? summary.products)].sort((a, b) => Number(b.id) - Number(a.id)), [all, summary.products])
   const richByRef = useMemo(() => {
     const map = new Map<string, RichProductRow>()
-    richRows?.forEach((r) => map.set(r.ref, r))
+    richProducts?.forEach((r) => map.set(r.ref, r))
+    richServices?.forEach((r) => map.set(r.ref, r))
     return map
-  }, [richRows])
-
+  }, [richProducts, richServices])
   const categoryLabelById = useMemo(() => {
     const map = new Map<string, string>()
     formOptions?.categories.forEach((c) => map.set(c.value, c.label))
     return map
   }, [formOptions])
 
-  const filteredProducts = useMemo(
+  const rows = useMemo(
     () =>
-      summary.products.filter(
-        (p) => matchesSearch(p, deferredSearch) && matchesProductFilters(p, richByRef.get(p.ref), filters, categoryLabelById),
-      ),
-    [summary.products, deferredSearch, filters, richByRef, categoryLabelById],
+      items.filter((p) => {
+        if (kind === 'product' && p.type !== 'product') return false
+        if (kind === 'service' && p.type !== 'service') return false
+        return matchesProductFilters(p, richByRef.get(p.ref), filters, categoryLabelById)
+      }),
+    [items, kind, filters, richByRef, categoryLabelById],
   )
 
-  const sortValue = useMemo(() => {
-    return (p: ProductRow, key: SortKey): string | number => {
-      const rich = richByRef.get(p.ref)
-      switch (key) {
-        case 'product':
-          return p.label
-        case 'category':
-          return rich?.category ?? ''
-        case 'nature':
-          return rich?.nature ?? ''
-        case 'vatCode':
-          return rich?.vatCode ?? ''
-        case 'price':
-          return Number(rich?.price ?? p.priceInclTax)
-        case 'stock':
-          return rich?.stockPhysical ?? p.stock
-        case 'classification':
-          return rich?.classification ?? ''
-        case 'zraStatus':
-          return rich?.zraStatus ?? ''
-        case 'lotStatus':
-          return rich?.lotStatus ?? ''
-        case 'country':
-          return rich?.country ?? ''
-        case 'created':
-          return rich?.createdDate ?? ''
-      }
-    }
-  }, [richByRef])
-  const { sorted: sortedProducts, sort, toggleSort } = useSortableRows<ProductRow, SortKey>(filteredProducts, sortValue)
-  const pageProducts = sortedProducts.slice((page - 1) * perPage, page * perPage)
+  // the live KPI cards, counted from the rows
+  const rich = [...richByRef.values()]
+  const nature = (label: string) => rich.filter((r) => r.nature === label).length
+  const succeeded = rich.filter((r) => /succeeded/i.test(r.zraStatus)).length
+  const inStock = rich.filter((r) => r.stockPhysical > 0).length
+  const negative = rich.filter((r) => r.stockPhysical < 0).length
+  const lots = rich.filter((r) => (r.toBatch ?? 0) > 0).length
+  const uom = rich.filter((r) => r.hasUnit).length
 
-  function handleSearchChange(value: string) {
-    setSearch(value)
-    setPage(1)
+  const patchFilters = (patch: Partial<ProductFilters>) => setFilters((f) => ({ ...f, ...patch }))
+  const clearAll = () => {
+    setKind('all')
+    setSegment('')
+    setFilters(DEFAULT_PRODUCT_FILTERS)
   }
 
-  function handlePerPageChange(value: number) {
-    setPerPage(value)
-    setPage(1)
-  }
-
-  function handleApplyFilters(next: ProductFilters) {
-    setFilters(next)
-    setPage(1)
-  }
-
-  function getExportData() {
-    const rows = sortedProducts.map((p) => {
-      const rich = richByRef.get(p.ref)
-      return [
-        `${p.label} (Ref: ${p.ref})`,
-        rich?.category ?? '',
-        rich?.nature ?? '',
-        rich?.vatCode ?? '',
-        rich ? `${formatMoney(Number(rich.price))} ${priceSuffix(rich.priceBaseType)}` : '',
-        String(p.stock),
-        rich?.classification ?? '',
-        ...(zraEnabled ? [rich?.zraStatus ?? ''] : []),
-        rich?.lotStatus ?? '',
-        rich?.country ?? '',
-        rich?.createdDate ?? '',
-      ]
-    })
-    return { headers: columns.map((c) => c.label), rows }
-  }
+  const columns = useMemo<DataColumn<ProductRow>[]>(
+    () => [
+      {
+        key: 'product',
+        header: 'Product',
+        sort: true,
+        value: (p) => p.label,
+        cell: (p) => (
+          <Link to={ROUTES.productDetail.replace(':id', p.id)} onClick={(e) => e.stopPropagation()} className="group flex items-center gap-2">
+            <ProductAvatar kind={p.type} zraOk={richByRef.get(p.ref)?.zraOk} />
+            {/* name over the ref, as on the live list */}
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span className="font-medium text-brand group-hover:underline">{p.label}</span>
+              <span className="whitespace-nowrap text-xs text-text-faint">Ref: {p.ref}</span>
+            </span>
+          </Link>
+        ),
+      },
+      {
+        key: 'category',
+        header: 'Category',
+        sort: true,
+        value: (p) => richByRef.get(p.ref)?.category ?? '',
+        cell: (p) => {
+          const category = richByRef.get(p.ref)?.category
+          if (!category) return <span className="text-text-faint">—</span>
+          return (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-text-muted">
+              <Tag size={13} className="shrink-0 text-brand" aria-hidden="true" /> {category}
+            </span>
+          )
+        },
+      },
+      {
+        key: 'nature',
+        header: 'Nature',
+        sort: true,
+        fit: true,
+        value: (p) => natureLabel(richByRef.get(p.ref), p),
+        cell: (p) => {
+          const n = natureLabel(richByRef.get(p.ref), p)
+          return n ? <Badge tone={n === 'Service' ? 'muted' : 'ok'}>{n}</Badge> : <span className="text-text-faint">—</span>
+        },
+      },
+      { key: 'vatCode', header: 'VAT Code', sort: true, fit: true, value: (p) => richByRef.get(p.ref)?.vatCode ?? '', cell: (p) => { const v = richByRef.get(p.ref)?.vatCode; return v ? <Badge tone="info">{v}</Badge> : <span className="text-text-faint">—</span> } },
+      {
+        key: 'price',
+        header: 'Selling Price',
+        num: true,
+        sort: true,
+        value: (p) => sellingPrice(p).amount,
+        cell: (p) => {
+          const price = sellingPrice(p)
+          return (
+            <span className="whitespace-nowrap font-semibold">
+              {currency} {formatMoney(price.amount)} <span className="text-xs font-normal text-text-muted">{price.label}</span>
+            </span>
+          )
+        },
+      },
+      {
+        key: 'stock',
+        header: 'Stock',
+        sort: true,
+        value: (p) => richByRef.get(p.ref)?.stockPhysical ?? p.stock,
+        cell: (p) => {
+          const r = richByRef.get(p.ref)
+          if (!r) return <span className="tabular-nums text-text-muted">{p.stock}</span>
+          if (noStockFigure(p, r)) return <span className="text-text-faint">—</span>
+          // as allproducts_ajax.php colours it: red when negative, warning up to the desired stock, success above it
+          const tone = r.stockPhysical < 0 ? 'text-danger' : r.stockPhysical <= r.stockDesired ? 'text-warning-fg' : 'text-success'
+          return (
+            <span className="flex flex-wrap items-baseline gap-x-2 whitespace-nowrap">
+              <span className={`inline-flex items-center gap-1 font-semibold tabular-nums ${tone}`}>
+                {r.stockPhysical < r.stockAlert && <TriangleAlert size={13} role="img" aria-label="Stock lower than limit" />}
+                {r.stockPhysical}
+              </span>
+              <span className="text-xs text-text-faint">
+                Res {r.stockReserved} · Des {r.stockDesired}
+              </span>
+            </span>
+          )
+        },
+      },
+      { key: 'classification', header: 'Classification', sort: true, value: (p) => richByRef.get(p.ref)?.classification ?? '', cell: (p) => <span className="whitespace-nowrap text-text-muted">{richByRef.get(p.ref)?.classification || '—'}</span> },
+      { key: 'lotStatus', header: 'Lot Status', sort: true, fit: true, value: (p) => richByRef.get(p.ref)?.lotStatus ?? '', cell: (p) => { const v = richByRef.get(p.ref)?.lotStatus; return v ? <Badge tone={/lot/i.test(v) && !/disabled/i.test(v) ? 'ok' : 'muted'}>{v}</Badge> : <span className="text-text-faint">—</span> } },
+      { key: 'country', header: 'Country', sort: true, value: (p) => richByRef.get(p.ref)?.country ?? '', cell: (p) => <span className="whitespace-nowrap text-text-muted">{richByRef.get(p.ref)?.country || '—'}</span> },
+      { key: 'created', header: 'Created', sort: true, fit: true, value: (p) => richByRef.get(p.ref)?.createdAt ?? 0, cell: (p) => <span className="whitespace-nowrap text-text-muted">{prettyDate(richByRef.get(p.ref)?.createdDate) || '—'}</span> },
+    ],
+    [richByRef, currency],
+  )
 
   return (
     // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx / StickyFormShell.tsx.
     <div className="-m-6 flex-1 flex flex-col min-h-0">
       <InBanner>
-        <Link to={ROUTES.productCreate} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+        <Link to={createPath} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover">
           <Plus size={14} /> New
         </Link>
       </InBanner>
+      <BannerNote>Catalog with ZRA classification, stock and pricing.</BannerNote>
 
       <div className="flex-1 flex flex-col min-h-0 space-y-2 px-6 py-2">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Card className="!p-2 !flex-row items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">Products</p>
-              <p className="text-base font-bold text-text! leading-tight">{summary.totalProducts}</p>
-            </div>
-            <span className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center ${ICON_STYLES.blue}`}>
-              <Package size={16} />
-            </span>
-          </Card>
-          <Card className="!p-2 !flex-row items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">Services</p>
-              <p className="text-base font-bold text-text! leading-tight">{summary.totalServices}</p>
-            </div>
-            <span className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center ${ICON_STYLES.cyan}`}>
-              <Wrench size={16} />
-            </span>
-          </Card>
+        {/* the clicked row's record, above the cards as on the live page */}
+        {expandedId && <ProductDetailPanel key={expandedId} productId={expandedId} currency={currency} onClose={() => setExpandedId(null)} />}
+        <div className="grid shrink-0 grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          <Kpi label="Products & Services" value={String(items.length)} caption={`of ${summary.totalProducts + summary.totalServices} in entity`} />
+          {zraEnabled && <Kpi label="ZRA" value={`${succeeded} / ${rich.length - succeeded}`} caption="succeeded / pending" />}
+          <Kpi label="Nature" value={`${nature('Raw Material')} / ${nature('Finished Product')} / ${nature('Service')}`} caption="raw / finished / service" />
+          <Kpi label="Stock" value={`${inStock} / ${negative}`} caption="in stock / negative" />
+          <Kpi label="Lot tracking" value={`${lots} / ${rich.length - lots}`} caption="lot / non-lot" />
+          <Kpi label="UOM" value={`${uom} / ${rich.length - uom}`} caption="uom / non-uom" />
         </div>
 
-        <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-          <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
-            <select
-              value={perPage}
-              onChange={(e) => handlePerPageChange(Number(e.target.value))}
-              className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <div className="relative w-48">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
+        {/* keeps a few rows in view when the panel is open on a short window: the page scrolls instead */}
+        <div className="flex min-h-96 flex-1 flex-col">
+          <DataTable
+            mode="client"
+            columns={columns}
+            rows={all || summary.products.length ? rows : undefined}
+            loading={!all && summary.products.length === 0}
+            initialQuery={{ per: PAGE_SIZE_OPTIONS[0], sort: 'created', dir: 'desc' }}
+            perPageOptions={PAGE_SIZE_OPTIONS}
+            searchPlaceholder="Search ref, label, barcode, ZRA id"
+            searchMatch={searchMatches}
+            getRowId={(p) => p.id}
+            emptyTitle={items.length === 0 ? 'No Data Available In Table' : 'No product or service matches'}
+            onRowClick={(p) => setExpandedId((cur) => (cur === p.id ? null : p.id))}
+            rowClassName={(p) => (expandedId === p.id ? 'bg-surface-hover' : '')}
+            canClear={Boolean(kind !== 'all' || segment || activeFilterCount(filters) > 0)}
+            onClear={clearAll}
+            leading={
+              <StatusTabs
+                tabs={STATUS_TABS}
+                value={segment}
+                onChange={setSegment}
+                label="Status tabs"
               />
-            </div>
-            <button
-              type="button"
-              onClick={() => setFilterModalOpen(true)}
-              className="flex items-center gap-2 text-sm font-medium rounded-md border border-input-border bg-input-bg text-text px-3 py-1.5 hover:bg-surface-hover"
-            >
-              <Filter size={14} /> Filter
-              {activeFilterCount(filters) > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1 rounded-full bg-brand text-white text-[11px] font-semibold">
-                  {activeFilterCount(filters)}
-                </span>
-              )}
-            </button>
-            <TableExportButtons title="Product List" getExportData={getExportData} />
-          </div>
-          {expandedId && <div className="p-4 pb-0"><ProductDetailPanel productId={expandedId} onClose={() => setExpandedId(null)} /></div>}
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-10">
-                <TheadRow>
-                  {columns.map((col) => (
-                    <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort}>
-                      {col.label}
-                    </Th>
-                  ))}
-                </TheadRow>
-              </thead>
-              <tbody>
-                {summary.products.length === 0 ? (
-                  <tr>
-                    <td className="px-4 py-4 text-text-faint italic" colSpan={columns.length}>
-                      No Data Available In Table
-                    </td>
-                  </tr>
-                ) : filteredProducts.length === 0 ? (
-                  <tr>
-                    <td className="px-4 py-4 text-text-faint italic" colSpan={columns.length}>
-                      No products match "{search}".
-                    </td>
-                  </tr>
-                ) : (
-                  pageProducts.map((p) => {
-                    const rich = richByRef.get(p.ref)
-                    return (
-                      <tr
-                        key={p.ref}
-                        onClick={() => setExpandedId((cur) => (cur === p.id ? null : p.id))}
-                        className="border-b border-border cursor-pointer hover:bg-surface-hover"
-                      >
-                        {/* Matches allproducts_ajax.php's own 'product' cell markup exactly: avatar,
-                            label, "Ref: X" as a small muted sub-line, the whole thing clickable — one
-                            combined cell, not two separate Ref/Label columns. In real legacy this link
-                            goes to product/card.php?id=X; here it goes to the React Product Detail page
-                            (/products/:id) instead, since that's now a real page covering the same
-                            tabs. stopPropagation so clicking the link doesn't also toggle this row's
-                            own inline detail panel underneath it. */}
-                        <td className="px-4 py-3">
-                          <Link to={ROUTES.productDetail.replace(':id', p.id)} onClick={(e) => e.stopPropagation()} className="flex items-center gap-2 group">
-                            <ProductAvatar bg={rich?.avatarBg} color={rich?.avatarColor} />
-                            <span className="flex flex-col">
-                              <span className="text-brand group-hover:underline font-medium">{p.label}</span>
-                              <span className="text-xs text-text-faint">Ref: {p.ref}</span>
-                            </span>
-                          </Link>
-                        </td>
-                        <td className="px-4 py-3 text-text-muted">
-                          <RichCell value={rich?.category} />
-                        </td>
-                        <td className="px-4 py-3 text-text-muted whitespace-nowrap">
-                          <RichCell value={rich?.nature || undefined} />
-                        </td>
-                        <td className="px-4 py-3 text-text-muted">
-                          <RichCell value={rich?.vatCode} />
-                        </td>
-                        <td className="px-4 py-3 text-text! tabular-nums whitespace-nowrap">
-                          {rich ? `${formatMoney(Number(rich.price))} ${priceSuffix(rich.priceBaseType)}` : <span className="text-text-faint">—</span>}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          {rich ? (
-                            // Matches allproducts_ajax.php's own stockInfo markup exactly: Desired/Reserved
-                            // line always shown first (small, muted), Physical second (bold), 3-way color —
-                            // red if negative, warning if physical <= desired (covers the common 0<=0 case
-                            // too), success only once physical genuinely exceeds desired.
-                            <div className="flex flex-col">
-                              <span className="text-xs text-text-faint">
-                                Desired: {rich.stockDesired} | Reserved: {rich.stockReserved}
-                              </span>
-                              <span
-                                className={`font-semibold tabular-nums ${
-                                  rich.stockPhysical < 0 ? 'text-danger' : rich.stockPhysical <= rich.stockDesired ? 'text-warning-fg' : 'text-success'
-                                }`}
-                              >
-                                Physical: {rich.stockPhysical}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-text-muted tabular-nums">{p.stock}</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-text-muted whitespace-nowrap">
-                          <RichCell value={rich?.classification ?? undefined} />
-                        </td>
-                        {zraEnabled && (
-                          <td className="px-4 py-3">
-                            <StatusBadge value={rich?.zraStatus} />
-                          </td>
-                        )}
-                        <td className="px-4 py-3">
-                          <StatusBadge value={rich?.lotStatus} />
-                        </td>
-                        <td className="px-4 py-3 text-text-muted whitespace-nowrap">
-                          <RichCell value={rich?.country} />
-                        </td>
-                        <td className="px-4 py-3 text-text-muted whitespace-nowrap">
-                          <RichCell value={rich?.createdDate} />
-                        </td>
-                      </tr>
-                    )
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+          }
+          filters={
+            <>
+              <select
+                aria-label="Product type"
+                value={kind}
+                onChange={(e) => {
+                  const next = e.target.value as Kind
+                  setKind(next)
+                  patchFilters({ isRrp: next === 'rrp' })
+                }}
+                className={SELECT}
+              >
+                <option value="all">All types</option>
+                <option value="product">Products</option>
+                <option value="service">Services</option>
+                <option value="rrp">RRP</option>
+              </select>
+              <select aria-label="Nature" value={filters.finished} onChange={(e) => patchFilters({ finished: e.target.value as ProductFilters['finished'] })} className={SELECT}>
+                <option value="-1">All natures</option>
+                {NATURE_CHOICES.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="Stock" value={filters.stockFilter} onChange={(e) => patchFilters({ stockFilter: e.target.value as ProductFilters['stockFilter'] })} className={SELECT}>
+                <option value="-1">Stock</option>
+                <option value="1">Negative</option>
+                <option value="2">Empty</option>
+                <option value="3">In stock</option>
+              </select>
+              <select aria-label="On sell" value={filters.tosell} onChange={(e) => patchFilters({ tosell: e.target.value as ProductFilters['tosell'] })} className={SELECT}>
+                <option value="-1">On sell</option>
+                <option value="1">On sell</option>
+                <option value="0">Not on sell</option>
+              </select>
+            </>
+          }
+          exportTitle="Product List"
+          exportFormats={['pdf', 'csv']}
+          exportData={(list) => ({
+            headers: columns.map((c) => String(c.header)),
+            rows: list.map((p) => {
+              const r = richByRef.get(p.ref)
+              return [
+                `${p.label} (Ref: ${p.ref})`,
+                r?.category ?? '',
+                natureLabel(r, p),
+                r?.vatCode ?? '',
+                `${currency} ${formatMoney(sellingPrice(p).amount)} ${sellingPrice(p).label}`,
+                r && noStockFigure(p, r) ? '' : String(r?.stockPhysical ?? p.stock),
+                r?.classification ?? '',
+                r?.lotStatus ?? '',
+                r?.country ?? '',
+                prettyDate(r?.createdDate),
+              ]
+            }),
+          })}
+        />
+        </div>
       </div>
-      <ListPagination page={page} perPage={perPage} total={filteredProducts.length} onPageChange={setPage} edgeToEdge />
-      <ProductFilterModal open={filterModalOpen} onClose={() => setFilterModalOpen(false)} filters={filters} onApply={handleApplyFilters} />
     </div>
   )
 }

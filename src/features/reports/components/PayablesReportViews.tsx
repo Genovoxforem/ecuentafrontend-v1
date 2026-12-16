@@ -4,7 +4,11 @@ import type { LucideIcon } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { monthEnd, monthStart, today, usDate } from '../reportFormat'
 import { choices } from '../receivablesClassic.data'
-import { usePayablesList, usePurchaseOrderList, useVendorBalance, useVendorBalanceOptions, useVendorReport, type PayablesListKind } from '../payablesClassic.data'
+import { usePayablesList, usePurchaseOrderList, type PayablesListKind } from '../payablesClassic.data'
+import { ALL_VENDORS, useVendorBalance, useVendorBalanceVendors } from '../vendorBalance.data'
+import { useCategories } from '../../customers/categories.queries'
+import { useReportUsers } from '../classicInvoices.data'
+import { NO_SALES_REP, useVendorPartyReport, WITHOUT_TAG } from '../partyReports.data'
 import { RangeBar, ReportError, ReportLoading, SelectField } from './ReportWidgets'
 import { Status, TableWithTotals, Title } from './ReceivablesReportViews'
 
@@ -47,13 +51,15 @@ export function VendorReportClassicView() {
   const [range, setRange] = useState({ start: monthStart(), end: monthEnd() })
   const [tag, setTag] = useState('')
   const [salesRep, setSalesRep] = useState('')
-  const q = useVendorReport(range.start, range.end, tag, salesRep)
+  const q = useVendorPartyReport(range.start, range.end, tag, salesRep)
+  const tags = useCategories(1).data?.items ?? []
+  const users = useReportUsers().data ?? []
   return (
     <div className="space-y-4">
       <Title icon={Truck}>Vendor Report</Title>
       <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
-        <SelectField label="Vendors tags/categories" value={tag} onChange={setTag} options={choices(q.data?.options.tags, ['', '0'])} blank="Select Tag/Category" />
-        <SelectField label="Sales representatives" value={salesRep} onChange={setSalesRep} options={choices(q.data?.options.salesReps, ['', '0'])} blank="" />
+        <SelectField label="Vendors tags/categories" value={tag} onChange={setTag} options={[WITHOUT_TAG, ...tags.map((c) => ({ value: String(c.id), label: c.fullLabel }))]} blank="Select Tag/Category" />
+        <SelectField label="Sales representatives" value={salesRep} onChange={setSalesRep} options={[...users.map((u) => ({ value: u.id, label: u.name })), NO_SALES_REP]} blank="" />
       </RangeBar>
       <div className="text-center">
         <p className="text-base font-bold uppercase text-text!">Vendors Report</p>
@@ -67,17 +73,17 @@ export function VendorReportClassicView() {
   )
 }
 
-// ---- Vendor Balance (compta/resultat/vendor_balance.php) ----------------------------------------------------------------------------------------------
+// ---- Vendor Balance (compta/resultat/fapi/vendor_balance.php) ----------------------------------------------------------------------------------------------
 
 // The classic page shows the form only and prints the report after "View Report" (a third party, or All, must be chosen).
 export function VendorBalanceView() {
-  const options = useVendorBalanceOptions()
+  const options = useVendorBalanceVendors()
   const [range, setRange] = useState({ start: today(), end: today() })
   const [vendor, setVendor] = useState('')
   const [asked, setAsked] = useState<{ start: string; end: string; vendor: string } | null>(null)
   const [needVendor, setNeedVendor] = useState(false)
-  const q = useVendorBalance(asked?.start ?? '', asked?.end ?? '', asked?.vendor ?? '')
-  const vendors = choices(options.data?.vendors, [''])
+  const vendors = options.data ?? []
+  const q = useVendorBalance(asked?.start ?? '', asked?.end ?? '', asked?.vendor ?? '', vendors)
   const shown = asked ? vendors.find((v) => v.value === asked.vendor)?.label : undefined
   return (
     <div className="space-y-4">
@@ -106,15 +112,15 @@ export function VendorBalanceView() {
         <>
           <div className="text-center">
             <p className="text-base font-bold uppercase text-text!">Vendor Balance</p>
-            {shown && vendor !== 'all' && <p className="text-sm font-semibold text-text">{shown}</p>}
+            {shown && vendor !== ALL_VENDORS.value && <p className="text-sm font-semibold text-text">{shown}</p>}
             <p className="text-sm text-text-muted">
               For the period of {usDate(asked.start)}-{usDate(asked.end)}
             </p>
           </div>
           {q.isLoading && <ReportLoading label="Loading the vendor balance…" />}
           {q.isError && <ReportError error={q.error} onRetry={() => void q.refetch()} />}
-          {q.data?.table && <TableWithTotals title="Vendor Balance" table={q.data.table} />}
-          {q.data && !q.data.table && (
+          {q.data && q.data.rows.length > 0 && <TableWithTotals title="Vendor Balance" table={q.data} />}
+          {q.data && q.data.rows.length === 0 && (
             <Card className="!h-auto">
               <p className="text-sm italic text-text-faint">No Data Available In Table</p>
             </Card>

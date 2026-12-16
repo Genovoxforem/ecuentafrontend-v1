@@ -157,7 +157,7 @@ export function useUnlinkSalesObject(facid: string | undefined) {
   return useDocsMutation(facid, (eeRowid: string) => fapiPost(DOCS, { id: Number(facid), rowid: Number(eeRowid) }, { action: 'unlink_object' }))
 }
 
-// --- ZRA Portal Details (compta/sales/api/zra.php) ------------------------
+// --- ZRA Portal Details (compta/facture/fapi/zra.php) ---------------------
 
 export interface ZraPortalDetails {
   portal: {

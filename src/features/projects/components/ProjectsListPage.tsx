@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Network, Plus, Search } from 'lucide-react'
+import { Network, Plus, SlidersHorizontal } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
+import { ColumnPicker, useColumnChoice, type PickableColumn } from '../../../shared/components/table/ColumnPicker'
+import { StatusTabs, matchesStatus, type StatusTab } from '../../../shared/components/StatusTabs'
+import { Tooltip } from '../../../shared/components/Tooltip'
 import { useProjectsList, type ProjectListFilter, type ProjectRow } from '../projects.queries'
 import { ROUTES } from '../../../routes'
 
@@ -15,102 +16,174 @@ const STATUS_BADGE: Record<string, string> = {
   Unknown: 'bg-surface-hover text-text-muted',
 }
 
-type SortKey = 'ref' | 'title' | 'thirdParty' | 'startDate' | 'endDate' | 'visibility' | 'budget' | 'creationDate' | 'status'
-
-const COLUMNS: { label: string; key: SortKey; align?: 'right' }[] = [
-  { label: 'Ref.', key: 'ref' },
-  { label: 'Project Label', key: 'title' },
-  { label: 'Third-Party', key: 'thirdParty' },
-  { label: 'Start Date', key: 'startDate' },
-  { label: 'End Date', key: 'endDate' },
-  { label: 'Visibility', key: 'visibility' },
-  { label: 'Budget', key: 'budget', align: 'right' },
-  { label: 'Creat. Date', key: 'creationDate' },
-  { label: 'Status', key: 'status' },
+// The live Projects list (projet/js/app-list.js on newecuenta, read 9 Dec 2026): status tabs All / Not closed / Draft / Open / Closed, the search
+// "Search ref, label, third party, description…", a Filters panel, a Columns chooser and CSV. "Not closed" is every status but Closed (search_status=99).
+const TABS: StatusTab[] = [
+  { key: '', label: 'All' },
+  { key: '99', label: 'Not closed', codes: [0, 1] },
+  { key: '0', label: 'Draft', codes: [0] },
+  { key: '1', label: 'Open', codes: [1] },
+  { key: '2', label: 'Closed', codes: [2] },
 ]
-const COLUMN_LABELS = COLUMNS.map((c) => c.label)
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
 
-function parseAmount(text: string | null): number {
+// The live Columns chooser, minus the three the list rows do not carry (Usage, Tasks, Modified). The default set is the live one.
+const ALL_COLUMNS: PickableColumn[] = [
+  { key: 'third_party', label: 'Third party' },
+  { key: 'date_start', label: 'Start' },
+  { key: 'date_end', label: 'End' },
+  { key: 'public', label: 'Visibility' },
+  { key: 'opp_status', label: 'Opp. status' },
+  { key: 'opp_amount', label: 'Opp. amount' },
+  { key: 'opp_percent', label: 'Probability' },
+  { key: 'opp_weighted', label: 'Weighted' },
+  { key: 'budget', label: 'Budget' },
+  { key: 'date_creation', label: 'Created' },
+  { key: 'status', label: 'Status' },
+]
+const DEFAULT_COLUMNS = ['third_party', 'date_start', 'date_end', 'opp_status', 'opp_amount', 'opp_percent', 'budget', 'status']
+
+interface AdvancedFilters {
+  ref: string
+  label: string
+  thirdParty: string
+  oppStatus: string
+  oppAmount: string
+  oppPercent: string
+  budget: string
+  visibility: string
+  startFrom: string
+  startTo: string
+  endFrom: string
+  endTo: string
+  createdFrom: string
+  createdTo: string
+}
+const NO_FILTERS: AdvancedFilters = { ref: '', label: '', thirdParty: '', oppStatus: '', oppAmount: '', oppPercent: '', budget: '', visibility: '', startFrom: '', startTo: '', endFrom: '', endTo: '', createdFrom: '', createdTo: '' }
+
+const parseAmount = (text: string | null): number => {
   if (!text) return 0
   const n = Number(text.replace(/,/g, ''))
   return Number.isFinite(n) ? n : 0
 }
-
-function sortValue(p: ProjectRow, key: SortKey): string | number {
-  switch (key) {
-    case 'ref':
-      return p.ref
-    case 'title':
-      return p.title
-    case 'thirdParty':
-      return p.thirdPartyName || ''
-    case 'startDate':
-      return p.startDate || ''
-    case 'endDate':
-      return p.endDate || ''
-    case 'visibility':
-      return p.visibility || ''
-    case 'budget':
-      return parseAmount(p.budgetAmount)
-    case 'creationDate':
-      return p.creationDate || ''
-    case 'status':
-      return p.statusLabel
+const money = (n: number | null | undefined) => (n === null || n === undefined ? '' : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+// "01/31/2026" or "01/31/2026 10:44 AM" (the list prints dates this way) -> a day number that sorts and compares
+const dayOf = (text: string | null): number | null => {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(text ?? '')
+  return m ? Date.UTC(Number(m[3]), Number(m[1]) - 1, Number(m[2])) : null
+}
+const dayOfInput = (iso: string): number | null => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
+}
+// ">1000", ">=500", "<20", "=5", "<>0" or a plain number (equal), as the live filter takes it
+function numberMatches(expr: string, value: number | null): boolean {
+  const e = expr.trim()
+  if (!e) return true
+  const m = /^(>=|<=|<>|>|<|=)?\s*(-?[\d.,]+)$/.exec(e)
+  if (!m) return true
+  const n = Number(m[2].replace(/,/g, ''))
+  if (value === null || Number.isNaN(n)) return false
+  switch (m[1]) {
+    case '>': return value > n
+    case '>=': return value >= n
+    case '<': return value < n
+    case '<=': return value <= n
+    case '<>': return value !== n
+    default: return value === n
   }
 }
+const inRange = (day: number | null, from: string, to: string): boolean => {
+  const f = dayOfInput(from), t = dayOfInput(to)
+  if (f === null && t === null) return true
+  if (day === null) return false
+  return (f === null || day >= f) && (t === null || day <= t)
+}
+const contains = (text: string | null | undefined, needle: string) => !needle.trim() || (text ?? '').toLowerCase().includes(needle.trim().toLowerCase())
 
-function matchesSearch(p: ProjectRow, query: string) {
-  const q = query.trim().toLowerCase()
-  if (!q) return true
-  return [p.ref, p.title, p.thirdPartyName || '', p.statusLabel].some((f) => f.toLowerCase().includes(q))
+// The classic opportunity-status choices: Open opportunity (not Won / Lost), Not an open opportunity, No opportunity status, then each status by name.
+function oppMatches(p: ProjectRow, choice: string): boolean {
+  if (!choice) return true
+  const code = p.opportunity?.code
+  if (choice === 'openedopp') return !!code && code !== 'WON' && code !== 'LOST'
+  if (choice === 'notopenedopp') return !code || code === 'WON'
+  if (choice === 'none') return !code
+  return p.opportunity?.label === choice
 }
 
-// Data merged from two sources (see projects.queries.ts): POST
-// projet/projects-list-ajax.php (id/ref/title/company/status code) plus a
-// scrape of the classic projet/list.php for Start Date/End Date/
-// Visibility/Budget/Creat. Date — the columns this install's own Projects
-// list page renders. There is no API for Validate/Clone/Delete row actions
-// (the module has no JSON create/update/delete surface at all), so this
-// table is read-only.
+function matchesAdvanced(p: ProjectRow, f: AdvancedFilters): boolean {
+  return (
+    contains(p.ref, f.ref) &&
+    contains(p.title, f.label) &&
+    contains(p.thirdPartyName, f.thirdParty) &&
+    oppMatches(p, f.oppStatus) &&
+    numberMatches(f.oppAmount, p.opportunity?.amount ?? null) &&
+    numberMatches(f.oppPercent, p.opportunity?.percent ?? null) &&
+    numberMatches(f.budget, p.budgetAmount ? parseAmount(p.budgetAmount) : null) &&
+    (!f.visibility || (f.visibility === '1' ? p.visibility === 'Everybody' : p.visibility === 'Project contacts')) &&
+    inRange(dayOf(p.startDate), f.startFrom, f.startTo) &&
+    inRange(dayOf(p.endDate), f.endFrom, f.endTo) &&
+    inRange(dayOf(p.creationDate), f.createdFrom, f.createdTo)
+  )
+}
+
+function searchMatches(p: ProjectRow, query: string): boolean {
+  const q = query.trim().toLowerCase()
+  return !q || [p.ref, p.title, p.thirdPartyName ?? '', p.description ?? '', p.statusLabel].some((f) => f.toLowerCase().includes(q))
+}
+
+const FIELD = 'w-full rounded-md border border-input-border bg-input-bg px-2 py-1.5 text-sm text-text'
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-text-muted">
+      {label}
+      {children}
+    </label>
+  )
+}
+
+// Data merged from two sources (see projects.queries.ts): projet/fapi/projects.php. The table is the shared DataTable (browser mode). The live
+// list also has "Only projects I am contact of", the filters Follow opportunity / Follow tasks / Bill time / Project contact / Sales representative /
+// Tag, and the columns Usage / Tasks / Modified; the list rows from the API carry none of those, so they are not drawn (listed in the gaps sheet).
 export function ProjectsListPage({ filter, title }: { filter: ProjectListFilter; title: string }) {
   const { data, isLoading, isError, error } = useProjectsList(filter)
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
-  const [search, setSearch] = useState('')
+  const [tab, setTab] = useState('')
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [adv, setAdv] = useState<AdvancedFilters>(NO_FILTERS)
+  const [shown, setShown] = useColumnChoice('ecuenta.projects.list.columns', ALL_COLUMNS, DEFAULT_COLUMNS)
 
-  const filteredRows = useMemo(() => (data?.items ?? []).filter((p) => matchesSearch(p, search)), [data, search])
-  const totalBudget = filteredRows.reduce((sum, p) => sum + parseAmount(p.budgetAmount), 0)
-  const { sorted: sortedRows, sort, toggleSort } = useSortableRows<ProjectRow, SortKey>(filteredRows, sortValue)
-  const pageRows = sortedRows.slice((page - 1) * perPage, page * perPage)
+  const items = useMemo(() => data?.items ?? [], [data])
+  const oppLabels = useMemo(() => [...new Set(items.map((p) => p.opportunity?.label).filter((l): l is string => !!l))], [items])
+  const rows = useMemo(() => items.filter((p) => matchesStatus(TABS, tab, p.statusCode) && matchesAdvanced(p, adv)), [items, tab, adv])
+  const advancedCount = Object.values(adv).filter(Boolean).length
+  const has = (key: string) => shown.includes(key)
 
-  function handleSearchChange(value: string) {
-    setSearch(value)
-    setPage(1)
-  }
+  const columns = useMemo<DataColumn<ProjectRow>[]>(
+    () => [
+      { key: 'ref', header: 'Ref.', sort: true, value: (p) => p.ref, cell: (p) => <Link to={ROUTES.projectDetail.replace(':id', String(p.id))} className="whitespace-nowrap font-medium text-brand hover:underline">{p.ref}</Link> },
+      { key: 'title', header: 'Label', sort: true, value: (p) => p.title },
+      ...(has('third_party') ? [{ key: 'thirdParty', header: 'Third party', sort: true, value: (p: ProjectRow) => p.thirdPartyName ?? '', cell: (p: ProjectRow) => p.thirdPartyName ?? '—' }] : []),
+      ...(has('date_start') ? [{ key: 'start', header: 'Start', sort: true, value: (p: ProjectRow) => dayOf(p.startDate) ?? 0, cell: (p: ProjectRow) => <span className="whitespace-nowrap">{p.startDate ?? '—'}</span> }] : []),
+      ...(has('date_end') ? [{ key: 'end', header: 'End', sort: true, value: (p: ProjectRow) => dayOf(p.endDate) ?? 0, cell: (p: ProjectRow) => <span className="whitespace-nowrap">{p.endDate ?? '—'}</span> }] : []),
+      ...(has('public') ? [{ key: 'visibility', header: 'Visibility', sort: true, value: (p: ProjectRow) => p.visibility ?? '', cell: (p: ProjectRow) => <span className="whitespace-nowrap">{p.visibility ?? '—'}</span> }] : []),
+      ...(has('opp_status') ? [{ key: 'oppStatus', header: 'Opp. status', sort: true, value: (p: ProjectRow) => p.opportunity?.label ?? '', cell: (p: ProjectRow) => (p.opportunity ? <span className="rounded bg-info-bg px-2 py-0.5 text-xs font-medium text-info-fg">{p.opportunity.label}</span> : <span className="text-text-faint">—</span>) }] : []),
+      ...(has('opp_amount') ? [{ key: 'oppAmount', header: 'Opp. amount', num: true, sort: true, value: (p: ProjectRow) => p.opportunity?.amount ?? 0, cell: (p: ProjectRow) => money(p.opportunity?.amount) }] : []),
+      ...(has('opp_percent') ? [{ key: 'oppPercent', header: 'Prob.', num: true, sort: true, value: (p: ProjectRow) => p.opportunity?.percent ?? 0, cell: (p: ProjectRow) => (p.opportunity?.percent == null ? <span className="text-text-faint">—</span> : `${Math.round(p.opportunity.percent)}%`) }] : []),
+      ...(has('opp_weighted') ? [{ key: 'oppWeighted', header: 'Weighted', num: true, value: (p: ProjectRow) => ((p.opportunity?.amount ?? 0) * (p.opportunity?.percent ?? 0)) / 100, cell: (p: ProjectRow) => (p.opportunity?.amount == null || p.opportunity.percent == null ? '' : money((p.opportunity.amount * p.opportunity.percent) / 100)) }] : []),
+      ...(has('budget') ? [{ key: 'budget', header: 'Budget', num: true, sort: true, value: (p: ProjectRow) => parseAmount(p.budgetAmount), cell: (p: ProjectRow) => p.budgetAmount ?? '—' }] : []),
+      ...(has('date_creation') ? [{ key: 'created', header: 'Created', sort: true, value: (p: ProjectRow) => dayOf(p.creationDate) ?? 0, cell: (p: ProjectRow) => <span className="whitespace-nowrap">{p.creationDate ?? '—'}</span> }] : []),
+      ...(has('status') ? [{ key: 'status', header: 'Status', sort: true, fit: true, value: (p: ProjectRow) => p.statusLabel, cell: (p: ProjectRow) => <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[p.statusLabel]}`}>{p.statusLabel}</span> }] : []),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shown],
+  )
 
-  function handlePerPageChange(value: number) {
-    setPerPage(value)
-    setPage(1)
-  }
-
-  function getExportData() {
-    const rows = sortedRows.map((p) => [
-      p.ref,
-      p.title,
-      p.thirdPartyName || '—',
-      p.startDate || '—',
-      p.endDate || '—',
-      p.visibility || '—',
-      p.budgetAmount || '—',
-      p.creationDate || '—',
-      p.statusLabel,
-    ])
-    return { headers: COLUMN_LABELS, rows }
-  }
+  const totalOpp = (list: ProjectRow[]) => list.reduce((a, p) => a + (p.opportunity?.amount ?? 0), 0)
+  const totalWeighted = (list: ProjectRow[]) => list.reduce((a, p) => a + ((p.opportunity?.amount ?? 0) * (p.opportunity?.percent ?? 0)) / 100, 0)
+  const totalBudget = (list: ProjectRow[]) => list.reduce((a, p) => a + parseAmount(p.budgetAmount), 0)
+  const set = (patch: Partial<AdvancedFilters>) => setAdv((cur) => ({ ...cur, ...patch }))
 
   return (
-    // -m-6 + flex-1 flex-col: same pattern as ServicesList.tsx / ThirdPartyList.tsx.
+    // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx.
     <div className="-m-6 flex-1 flex flex-col min-h-0">
       <div className="sticky -top-6 z-10 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-6 py-3 dark:bg-gray-950">
         <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
@@ -122,107 +195,96 @@ export function ProjectsListPage({ filter, title }: { filter: ProjectListFilter;
       </div>
 
       <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
-        {isError && (
-          <Card className="!h-auto !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{error instanceof Error ? error.message : 'Failed to load projects.'}</Card>
+        {isError && <Card className="!h-auto !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{error instanceof Error ? error.message : 'Failed to load projects.'}</Card>}
+
+        {panelOpen && (
+          <Card className="!h-auto">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+              <Field label="Ref"><input className={FIELD} value={adv.ref} onChange={(e) => set({ ref: e.target.value })} /></Field>
+              <Field label="Label"><input className={FIELD} value={adv.label} onChange={(e) => set({ label: e.target.value })} /></Field>
+              <Field label="Third party"><input className={FIELD} value={adv.thirdParty} onChange={(e) => set({ thirdParty: e.target.value })} /></Field>
+              <Field label="Opportunity status">
+                <select className={FIELD} value={adv.oppStatus} onChange={(e) => set({ oppStatus: e.target.value })}>
+                  <option value="">All</option>
+                  <option value="openedopp">Open opportunity (not won/lost)</option>
+                  <option value="notopenedopp">Not an open opportunity</option>
+                  <option value="none">No opportunity status</option>
+                  {oppLabels.map((l) => <option key={l} value={l}>{l}</option>)}
+                </select>
+              </Field>
+              <Field label="Opp. amount (e.g. >1000)"><input className={FIELD} value={adv.oppAmount} onChange={(e) => set({ oppAmount: e.target.value })} /></Field>
+              <Field label="Probability %"><input className={FIELD} value={adv.oppPercent} onChange={(e) => set({ oppPercent: e.target.value })} /></Field>
+              <Field label="Budget"><input className={FIELD} value={adv.budget} onChange={(e) => set({ budget: e.target.value })} /></Field>
+              <Field label="Visibility">
+                <select className={FIELD} value={adv.visibility} onChange={(e) => set({ visibility: e.target.value })}>
+                  <option value="">All</option>
+                  <option value="1">Public</option>
+                  <option value="0">Private</option>
+                </select>
+              </Field>
+              <Field label="Start from"><input type="date" className={FIELD} value={adv.startFrom} onChange={(e) => set({ startFrom: e.target.value })} /></Field>
+              <Field label="Start to"><input type="date" className={FIELD} value={adv.startTo} onChange={(e) => set({ startTo: e.target.value })} /></Field>
+              <Field label="End from"><input type="date" className={FIELD} value={adv.endFrom} onChange={(e) => set({ endFrom: e.target.value })} /></Field>
+              <Field label="End to"><input type="date" className={FIELD} value={adv.endTo} onChange={(e) => set({ endTo: e.target.value })} /></Field>
+              <Field label="Created from"><input type="date" className={FIELD} value={adv.createdFrom} onChange={(e) => set({ createdFrom: e.target.value })} /></Field>
+              <Field label="Created to"><input type="date" className={FIELD} value={adv.createdTo} onChange={(e) => set({ createdTo: e.target.value })} /></Field>
+            </div>
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={() => setAdv(NO_FILTERS)} className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover">
+                Clear filters
+              </button>
+            </div>
+          </Card>
         )}
 
-        <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-          <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
-            <select
-              value={perPage}
-              onChange={(e) => handlePerPageChange(Number(e.target.value))}
-              className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
+        <DataTable
+          mode="client"
+          columns={columns}
+          rows={isLoading ? undefined : rows}
+          loading={isLoading}
+          initialQuery={{ per: 25 }}
+          perPageOptions={[15, 25, 50, 100]}
+          searchPlaceholder="Search ref, label, third party, description…"
+          searchMatch={searchMatches}
+          getRowId={(p) => String(p.id)}
+          emptyTitle={items.length === 0 ? 'No Data Available In Table' : 'No project matches'}
+          canClear={Boolean(tab || advancedCount)}
+          onClear={() => {
+            setTab('')
+            setAdv(NO_FILTERS)
+          }}
+          leading={<StatusTabs tabs={TABS} value={tab} onChange={setTab} />}
+          filters={
+            <>
+              <Tooltip content="Open the advanced filters">
+                <button
+                  type="button"
+                  aria-expanded={panelOpen}
+                  onClick={() => setPanelOpen((v) => !v)}
+                  className="flex items-center gap-1.5 rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover"
+                >
+                  <SlidersHorizontal size={14} /> Filters{advancedCount ? ` (${advancedCount})` : ''}
+                </button>
+              </Tooltip>
+              <ColumnPicker all={ALL_COLUMNS} shown={shown} onChange={setShown} />
+            </>
+          }
+          exportTitle={title}
+          exportData={(list) => ({
+            headers: ['Ref.', 'Label', 'Third party', 'Start', 'End', 'Visibility', 'Opp. status', 'Opp. amount', 'Probability', 'Budget', 'Created', 'Status'],
+            rows: list.map((p) => [p.ref, p.title, p.thirdPartyName ?? '', p.startDate ?? '', p.endDate ?? '', p.visibility ?? '', p.opportunity?.label ?? '', money(p.opportunity?.amount), p.opportunity?.percent == null ? '' : `${Math.round(p.opportunity.percent)}%`, p.budgetAmount ?? '', p.creationDate ?? '', p.statusLabel]),
+          })}
+          footerRow={(list) => (
+            <tr className="border-t border-border font-semibold">
+              {columns.map((c, i) => (
+                <td key={c.key} className={`px-4 py-2.5 ${c.num ? 'text-right tabular-nums' : ''}`}>
+                  {i === 0 ? 'Total' : c.key === 'oppAmount' ? money(totalOpp(list)) : c.key === 'oppWeighted' ? money(totalWeighted(list)) : c.key === 'budget' ? money(totalBudget(list)) : ''}
+                </td>
               ))}
-            </select>
-            <div className="relative w-48">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
-              />
-            </div>
-            <TableExportButtons title={title} getExportData={getExportData} />
-          </div>
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-10">
-                <TheadRow>
-                  {COLUMNS.map((col) => (
-                    <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort}>
-                      {col.label}
-                    </Th>
-                  ))}
-                </TheadRow>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length} className="py-4 px-4 text-text-faint italic">
-                      Loading…
-                    </td>
-                  </tr>
-                ) : !data || data.items.length === 0 ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length} className="py-4 px-4 text-text-faint italic">
-                      No Data Available In Table
-                    </td>
-                  </tr>
-                ) : filteredRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length} className="py-4 px-4 text-text-faint italic">
-                      No projects match "{search}".
-                    </td>
-                  </tr>
-                ) : (
-                  pageRows.map((p) => (
-                    <tr key={p.id} className="border-b border-border last:border-0">
-                      <td className="py-2.5 px-4 whitespace-nowrap">
-                        <Link to={ROUTES.projectDetail.replace(':id', String(p.id))} className="text-brand font-medium hover:underline">
-                          {p.ref}
-                        </Link>
-                      </td>
-                      <td className="py-2.5 px-4 text-text!">{p.title}</td>
-                      <td className="py-2.5 px-4 text-text-muted">{p.thirdPartyName || '—'}</td>
-                      <td className="py-2.5 px-4 text-text-muted whitespace-nowrap">{p.startDate || '—'}</td>
-                      <td className="py-2.5 px-4 text-text-muted whitespace-nowrap">{p.endDate || '—'}</td>
-                      <td className="py-2.5 px-4 text-text-muted whitespace-nowrap">{p.visibility || '—'}</td>
-                      <td className="py-2.5 px-4 text-right tabular-nums text-text!">{p.budgetAmount || '—'}</td>
-                      <td className="py-2.5 px-4 text-text-muted whitespace-nowrap">{p.creationDate || '—'}</td>
-                      <td className="py-2.5 px-4">
-                        <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${STATUS_BADGE[p.statusLabel]}`}>{p.statusLabel}</span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-              {!isLoading && filteredRows.length > 0 && (
-                <tfoot>
-                  <tr className="border-t border-border font-semibold">
-                    <td className="py-2.5 px-4 text-text!">Total</td>
-                    <td className="py-2.5 px-4" />
-                    <td className="py-2.5 px-4" />
-                    <td className="py-2.5 px-4" />
-                    <td className="py-2.5 px-4" />
-                    <td className="py-2.5 px-4" />
-                    <td className="py-2.5 px-4 text-right tabular-nums text-text!">{totalBudget.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className="py-2.5 px-4" />
-                    <td className="py-2.5 px-4" />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        </Card>
+            </tr>
+          )}
+        />
       </div>
-      <ListPagination page={page} perPage={perPage} total={filteredRows.length} onPageChange={setPage} edgeToEdge />
     </div>
   )
 }

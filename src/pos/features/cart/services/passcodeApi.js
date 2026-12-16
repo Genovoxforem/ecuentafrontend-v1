@@ -1,27 +1,10 @@
 import { post } from "../../../services/axios";
-import { isSameOriginBackend, buildRequestUrl, dynamicProxyHeaders } from "../../../services/apiConfig";
 
-const verifyViaLegacy = async (terminal, passcode) => {
-    const response = await fetch(buildRequestUrl("/takepos/authenticate.php"), {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", ...dynamicProxyHeaders() },
-        body: new URLSearchParams({ passcode, terminal }),
-    });
-    const result = (await response.text()).trim();
-    if (result !== "authenticated" && result !== "failed") {
-        throw new Error(`authenticate.php returned unexpected output (status ${response.status}) — likely no valid session cookie was sent`);
-    }
-    return { authenticated: result === "authenticated" };
-};
-
+// Price-change passcode on takepos/fapi/passcode.php (API #478, key-authenticated, 3 Dec 2026; POS-7): the rule of the classic takepos/authenticate.php
+// (TAKEPOS_TERMINAL_PASSCODE{N}, bcrypt or plain match). A wrong passcode is a 200 with authenticated false. It replaces both the session-only
+// authenticate.php and the earlier fallback api/pos/index.php?action=verify_passcode, which does not exist on the backend (400 "Invalid action"),
+// so from the deployed site the passcode was never really checked.
 export const verifyPricePasscode = async (terminal, passcode) => {
-    if (isSameOriginBackend()) {
-        try {
-            return await verifyViaLegacy(terminal, passcode);
-        } catch (err) {
-            console.warn("[legacy-passcode] authenticate.php failed, falling back to api/pos/index.php:", err.message);
-        }
-    }
-    return post("/api/pos/index.php?action=verify_passcode", { terminal, passcode });
+    const res = await post("/takepos/fapi/passcode.php", { terminal: Number(terminal) || 1, passcode });
+    return { authenticated: res?.data?.authenticated === true };
 };

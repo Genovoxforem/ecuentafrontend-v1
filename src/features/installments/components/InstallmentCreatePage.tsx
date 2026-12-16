@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { inputClasses } from '../../../shared/components/forms/FormField'
-import { AssetKpi, Banner, Cur, DynamicForm, EmptyState, FormDialog, KpiRow, NoticeStrip, PageHeading, Segmented } from '../../fixedAsset/components/AssetUi'
+import { AssetKpi, Banner, Cur, DynamicForm, EmptyState, FormDialog, KpiRow, NoticeStrip, Segmented } from '../../fixedAsset/components/AssetUi'
 import { DANGER_GHOST_BTN, GHOST_BTN, PRIMARY_BTN, TD, TDR, TH, THR, useDebounced, useNotice, type FormItem, type FormValues } from '../../fixedAsset/assetUiHelpers'
 import { fmtDate, isoDate, money, num } from '../../fixedAsset/assetModels'
 import { ROUTES } from '../../../routes'
@@ -11,9 +11,9 @@ import { applyInterest, fetchInvoiceForPlan, fetchProducts, previewPlan, savePla
 import { invoiceApiPost, LINES_API, WIZARD_API } from '../installmentService'
 import { apiFailure, planPath } from '../installmentHelpers'
 import type { CustomerHit, InvoiceForPlan, PlanTemplate, PreviewRow, PreviewTotals, ProductHit } from '../installmentModels'
-import { InstallmentSubNav, StatusBadge } from './InstallmentUi'
+import { InstallmentHeading, InstallmentSubNav, StatusBadge } from './InstallmentUi'
 
-const STEPS = ['Customer & invoice', 'Invoice items', 'Installment plan', 'Schedule', 'Summary']
+const STEPS = ['Customer & invoice', 'Invoice items', 'Layby plan', 'Schedule', 'Summary']
 
 interface State {
   step: number
@@ -207,9 +207,9 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
 
   return (
     <div className="space-y-4">
-      <PageHeading icon={icon} title="Create installment plan">
-        Split a new or existing invoice into dated installments.
-      </PageHeading>
+      <InstallmentHeading icon={icon} title="Create Layby plan">
+        Split a new or existing invoice into dated payments.
+      </InstallmentHeading>
       <InstallmentSubNav active="new" />
       <NoticeStrip notice={notice} />
 
@@ -337,7 +337,7 @@ function ExistingPicker({ st, reload }: { st: State; reload: (id: number) => Pro
       {list.isLoading ? (
         <p className="text-sm text-text-muted">Loading invoices…</p>
       ) : (list.data?.items ?? []).length === 0 ? (
-        <p className="text-sm text-text-muted">No open invoice without an installment plan matches.</p>
+        <p className="text-sm text-text-muted">No layby-module invoice matches — planned, layby or wizard-created invoices appear here.</p>
       ) : (
         <div className="max-h-96 overflow-auto rounded-lg border border-border">
           <table className="w-full text-sm">
@@ -672,7 +672,7 @@ function Step3({ st, patch, tpls, tpl, interestProduct }: { st: State; patch: Pa
     })),
   ]
   const items: FormItem[] = [
-    { key: 'template_id', label: 'Installment plan template', type: 'select', options: tplOpts, full: true },
+    { key: 'template_id', label: 'Layby plan template', type: 'select', options: tplOpts, full: true },
     {
       key: 'kind',
       label: 'Structure',
@@ -725,7 +725,7 @@ function Step3({ st, patch, tpls, tpl, interestProduct }: { st: State; patch: Pa
   }
   return (
     <div className="space-y-3">
-      <h3 className="font-bold text-text!">Installment plan</h3>
+      <h3 className="font-bold text-text!">Layby plan</h3>
       <DynamicForm
         items={items}
         values={values}

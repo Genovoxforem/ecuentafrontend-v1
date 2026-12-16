@@ -46,6 +46,7 @@ export interface SalesInvoiceLine {
   lot_number: string
   lot_eatby: string
   lot_sellby: string
+  expiry_date: string
   fk_unit: number
   packing_unit_label: string
   packing_factor: number
@@ -158,6 +159,8 @@ export interface SalesInvoiceHeader {
   multicurrency_total_tva_f: string
   multicurrency_total_ttc_f: string
   discount_info: string
+  fk_facture_source?: number
+  lpo_number?: string
   mode_reglement: string
   mode_reglement_label: string
   mode_reglement_id: number

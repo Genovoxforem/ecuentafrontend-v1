@@ -272,7 +272,9 @@ export function UserCreateForm() {
         isAdmin: values.isAdmin === 'Yes',
         job: values.designation,
         deviceId,
-        uid: values.tpin,
+        // The classic wizard stores these two in the office phone and office fax columns.
+        officePhone: values.tpin,
+        officeFax: values.employeeId,
         address: values.address,
         zip: values.zipCode,
         town: values.city,

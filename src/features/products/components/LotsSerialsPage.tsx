@@ -1,33 +1,33 @@
-import { useDeferredValue, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Columns3, Hash, Plus, Search } from 'lucide-react'
+import { Hash, Plus } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ListPagination } from '../../../shared/components/ListPagination'
-import { formatNumber } from '../../../utils/format'
 import { ROUTES } from '../../../routes'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { useLotList } from '../productTools.queries'
 import { LegacyLoadingCard, LegacyErrorCard } from './LegacyReportStates'
 
-const COLUMNS = ['Lot/Serial', 'Product', 'Sell-by Date', 'Eat-by Date', 'Creation Date', 'Stock', '']
+const COLUMNS = ['Lot/Serial', 'Product', 'Sell-By Date', 'Eat-By Date', 'Creation Date']
+// The live list's page sizes and its default of 250 (product/stock/fapi/lots.php serves them all since fapi round 14: limit=250 and
+// limit=10000 answer as asked, checked 12 Dec 2026).
+const PER_PAGE = [10, 15, 20, 25, 50, 100, 250, 500, 1000, 5000, 10000]
 
-// Lots and serial numbers — product/stock/fapi/lots.php (server-side filters and
+// The live "List of lot/serials" (product/stock/productlot_list.php): the count, the page size and New in the title row, then Lot/Serial, Product,
+// Sell-By Date, Eat-By Date, Creation Date. No search box or other filter. Lots and serial numbers — product/stock/fapi/lots.php (server-side filters and
 // paging, with the create / update / delete the classic card never wired up; see
 // LotSerialDetailPage). An older backend falls back to scraping
 // product/stock/productlot_list.php, read-only.
 export function LotsSerialsPage() {
-  const [batch, setBatch] = useState('')
-  const deferredBatch = useDeferredValue(batch)
-  const [expired, setExpired] = useState(false)
   const [page, setPage] = useState(1)
-  const [limit, setLimit] = useState(25)
-  const { data, isLoading, isError, error, refetch, isFetching } = useLotList({ batch: deferredBatch, expired, page, limit })
+  const [limit, setLimit] = useState(250)
+  const { data, isLoading, isError, error, refetch, isFetching } = useLotList({ batch: '', expired: false, page, limit })
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <Hash size={20} className="text-brand" /> Lots/Serials
+          <Hash size={20} className="text-brand" /> List of lot/serials
         </h2>
         <InBanner>
           <span className="text-lg font-semibold text-text!">{data ? data.total : ''}</span>
@@ -40,7 +40,7 @@ export function LotsSerialsPage() {
             className="rounded-md border border-input-border bg-input-bg px-2 py-2 text-sm text-text"
             aria-label="Rows per page"
           >
-            {[10, 25, 50, 100].map((n) => (
+            {PER_PAGE.map((n) => (
               <option key={n} value={n}>
                 {n}
               </option>
@@ -60,42 +60,13 @@ export function LotsSerialsPage() {
       {data && (
         <>
           <Card className="!p-0 !h-auto overflow-hidden">
-            <div className="flex flex-wrap items-center gap-3 p-3 border-b border-border">
-              <div className="relative w-64">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-                <input
-                  type="text"
-                  value={batch}
-                  onChange={(e) => {
-                    setBatch(e.target.value)
-                    setPage(1)
-                  }}
-                  placeholder="Search lot/serial…"
-                  className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
-                />
-              </div>
-              <button type="button" disabled title="Column chooser" className="rounded-md border border-input-border bg-input-bg px-2.5 py-1.5 text-text-muted">
-                <Columns3 size={15} />
-              </button>
-              <label className="flex items-center gap-2 text-sm text-text">
-                <input
-                  type="checkbox"
-                  checked={expired}
-                  onChange={(e) => {
-                    setExpired(e.target.checked)
-                    setPage(1)
-                  }}
-                />
-                Expired only
-              </label>
-              {isFetching && <span className="text-xs text-text-faint">Refreshing…</span>}
-            </div>
+            {isFetching && <p className="px-3 pt-2 text-xs text-text-faint">Refreshing…</p>}
             <div className="overflow-auto max-h-[70vh]">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 z-10">
                   <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
                     {COLUMNS.map((col, i) => (
-                      <th key={col || i} className={`font-medium px-3 py-2.5 whitespace-nowrap ${col === 'Stock' ? 'text-right' : ''}`}>
+                      <th key={col || i} className="font-medium px-3 py-2.5 whitespace-nowrap">
                         {col}
                       </th>
                     ))}
@@ -105,7 +76,7 @@ export function LotsSerialsPage() {
                   {data.rows.length === 0 ? (
                     <tr>
                       <td className="px-3 py-4 text-text-faint italic" colSpan={COLUMNS.length}>
-                        {batch || expired ? 'No lot/serial matches these filters.' : 'No Record Found'}
+                        No Record Found
                       </td>
                     </tr>
                   ) : (
@@ -133,25 +104,10 @@ export function LotsSerialsPage() {
                         <td className="px-3 py-2.5 text-text-muted whitespace-nowrap">{row.sellBy || '-'}</td>
                         <td className="px-3 py-2.5 text-text-muted whitespace-nowrap">{row.eatBy || '-'}</td>
                         <td className="px-3 py-2.5 text-text-muted whitespace-nowrap">{row.created || '-'}</td>
-                        <td className="px-3 py-2.5 text-right tabular-nums text-text-muted">{row.stockQty === null ? '—' : formatNumber(row.stockQty)}</td>
-                        <td className="px-3 py-2.5">
-                          {row.expired && <span className="inline-block rounded bg-danger-bg px-2 py-0.5 text-xs font-medium text-danger-fg">Expired</span>}
-                        </td>
                       </tr>
                     ))
                   )}
                 </tbody>
-                {data.totals && data.rows.length > 0 && (
-                  <tfoot>
-                    <tr className="bg-surface-alt text-sm font-medium text-text!">
-                      <td className="px-3 py-2.5" colSpan={5}>
-                        Total (this page)
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{formatNumber(data.totals.stockQty)}</td>
-                      <td className="px-3 py-2.5 text-xs font-normal text-text-faint">{data.totals.expired} expired</td>
-                    </tr>
-                  </tfoot>
-                )}
               </table>
             </div>
           </Card>

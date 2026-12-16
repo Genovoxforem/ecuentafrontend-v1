@@ -178,7 +178,7 @@ function RecentDocsCard({
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <div className="flex items-center gap-2">
           <h3 className="font-semibold text-text!">{title}</h3>
-          <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-surface-hover text-text-muted text-[10px] font-semibold">{doc.count}</span>
+          <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-surface-hover text-text-muted text-xs font-semibold">{doc.count}</span>
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <Link to={viewAllRoute} className="text-xs font-medium text-text-muted hover:text-text">

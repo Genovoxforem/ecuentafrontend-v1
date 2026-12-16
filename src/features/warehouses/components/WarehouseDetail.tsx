@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, useRef, useEffect, type ReactNode } from 'react'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   ChevronLeft,
@@ -116,7 +116,9 @@ export function WarehouseDetail() {
   }
   const [productSearchId, setProductSearchId] = useState('')
   const [appliedProductSearchId, setAppliedProductSearchId] = useState('')
-  const [showEditModal, setShowEditModal] = useState(false)
+  // ?edit=1 comes from the Edit action on the Warehouse Details list.
+  const [searchParams] = useSearchParams()
+  const [showEditModal, setShowEditModal] = useState(searchParams.get('edit') === '1')
   const navigate = useNavigate()
   const confirm = useConfirm()
   const deleteWarehouse = useDeleteWarehouse()
@@ -612,19 +614,19 @@ function WarehouseProductsTable({ products, emptyMessage, warehouseId, leading }
 function StatTile({ icon: Icon, tone = 'brand', title, total, totalUnit, today }: { icon: LucideIcon; tone?: 'brand' | 'orange'; title: string; total: string; totalUnit?: string; today: string }) {
   return (
     <Card className="!h-auto !p-0 overflow-hidden">
-      <div className="px-3 py-2 text-[11px] font-semibold text-text-faint uppercase tracking-wide border-b border-border">{title}</div>
+      <div className="px-3 py-2 text-sm font-semibold text-text-faint uppercase tracking-wide border-b border-border">{title}</div>
       <div className="flex items-stretch divide-x divide-border">
         <div className="flex-1 px-3 py-2.5">
           <p className="text-xl font-bold text-text! tabular-nums">
             {total}
             {totalUnit && <span className="ml-1 text-xs font-normal text-text-faint">{totalUnit}</span>}
           </p>
-          <p className="text-[11px] text-text-faint mt-0.5">Total</p>
+          <p className="text-sm text-text-faint mt-0.5">Total</p>
         </div>
         <div className="flex-1 px-3 py-2.5 flex items-center justify-between gap-2">
           <div>
             <p className="text-xl font-bold text-text! tabular-nums">{today}</p>
-            <p className="text-[11px] text-text-faint mt-0.5">Today</p>
+            <p className="text-sm text-text-faint mt-0.5">Today</p>
           </div>
           <Icon size={18} className={tone === 'orange' ? 'text-warning-fg' : 'text-brand'} />
         </div>

@@ -1,4 +1,6 @@
-import { FileSpreadsheet, Printer, FileText } from 'lucide-react'
+import type { ReactElement } from 'react'
+import { Tooltip } from './Tooltip'
+import { CsvGlyph, ExcelGlyph, PdfGlyph, PrintGlyph } from './ExportIcons'
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -21,12 +23,26 @@ export interface ExportTableData {
   rows: string[][]
 }
 
-const btnCls = 'flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium hover:brightness-95'
+// An icon with its name under it: the same four, in the same order and place, on every table (Print, CSV, Excel, PDF).
+// No box behind the icon. Keep `size-9`: the theme paints a blue gradient on any rounded `w-9 h-9` span with an icon (index.css).
+const tileCls = 'flex size-9 items-center justify-center rounded-lg text-text hover:bg-surface-hover'
+const labelCls = 'text-xs font-medium text-text-muted'
 
 // Inline CSV/Excel/Print/PDF row (reference DataTables-style button group)
 // used after the search box on every list table — one click per format
 // instead of the old single dropdown menu.
-export function TableExportButtons({ title, getExportData }: { title: string; getExportData: () => ExportTableData | Promise<ExportTableData> }) {
+type ExportFormat = 'csv' | 'excel' | 'print' | 'pdf'
+
+export function TableExportButtons({
+  title,
+  getExportData,
+  formats = ['print', 'csv', 'excel', 'pdf'],
+}: {
+  title: string
+  getExportData: () => ExportTableData | Promise<ExportTableData>
+  /** which buttons, in this order (a page that copies a server list shows only the server's ones) */
+  formats?: ExportFormat[]
+}) {
   const filenameBase = title.replace(/\s+/g, '-').toLowerCase()
 
   // The rows may be read from the server first (a list read page by page); a plain array is used at once.
@@ -90,20 +106,20 @@ export function TableExportButtons({ title, getExportData }: { title: string; ge
     )
   }
 
-  return (
-    <div className="blue-density-export flex items-center gap-1.5">
-      <button type="button" onClick={handleCsv} title="Export CSV" className={`${btnCls} bg-transparent text-info-fg`}>
-        <FileSpreadsheet size={14} /> CSV
+  const tile = (key: ExportFormat, label: string, tip: string, aria: string, glyph: ReactElement, onClick: () => void) => (
+    <Tooltip key={key} content={tip}>
+      <button type="button" onClick={onClick} aria-label={aria} className="flex flex-col items-center gap-0.5 !p-0 !min-h-0 !bg-transparent !border-0">
+        <span className={tileCls}>{glyph}</span>
+        <span className={labelCls}>{label}</span>
       </button>
-      <button type="button" onClick={handleExcel} title="Export Excel" className={`${btnCls} bg-transparent text-success-fg`}>
-        <FileSpreadsheet size={14} /> Excel
-      </button>
-      <button type="button" onClick={handlePrint} title="Print" className={`${btnCls} bg-transparent text-neutral-fg`}>
-        <Printer size={14} /> Print
-      </button>
-      <button type="button" onClick={handlePrint} title="Export PDF" className={`${btnCls} bg-transparent text-danger-fg`}>
-        <FileText size={14} /> PDF
-      </button>
-    </div>
+    </Tooltip>
   )
+  const buttons: Record<ExportFormat, ReactElement> = {
+    print: tile('print', 'Print', 'Open a print view of the filtered rows', 'Print', <PrintGlyph />, handlePrint),
+    csv: tile('csv', 'CSV', 'Download the filtered rows as a CSV file', 'Export CSV', <CsvGlyph />, handleCsv),
+    excel: tile('excel', 'Excel', 'Download the filtered rows as an Excel file', 'Export Excel', <ExcelGlyph />, handleExcel),
+    pdf: tile('pdf', 'PDF', 'Open the print view; choose “Save as PDF” in the print dialog', 'Export PDF', <PdfGlyph />, handlePrint),
+  }
+
+  return <div className="blue-density-export flex items-start gap-2">{formats.map((f) => buttons[f])}</div>
 }

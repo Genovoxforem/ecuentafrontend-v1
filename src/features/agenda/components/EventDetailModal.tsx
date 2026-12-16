@@ -58,7 +58,7 @@ export function EventDetailModal({ eventId, onClose }: { eventId: number; onClos
                   value={
                     data.thirdpartyName ? (
                       <span className="inline-flex items-center gap-1.5">
-                        <Avatar name={data.thirdpartyName} size={16} className="text-[8px]" color="bg-teal-500" /> {data.thirdpartyName}
+                        <Avatar name={data.thirdpartyName} size={16} className="text-xs" color="bg-teal-500" /> {data.thirdpartyName}
                       </span>
                     ) : undefined
                   }
@@ -69,7 +69,7 @@ export function EventDetailModal({ eventId, onClose }: { eventId: number; onClos
                   value={
                     data.userOwner ? (
                       <span className="inline-flex items-center gap-1.5">
-                        <Avatar name={data.userOwner} size={16} className="text-[8px]" /> {data.userOwner}
+                        <Avatar name={data.userOwner} size={16} className="text-xs" /> {data.userOwner}
                       </span>
                     ) : undefined
                   }
@@ -82,7 +82,7 @@ export function EventDetailModal({ eventId, onClose }: { eventId: number; onClos
                   <div className="flex flex-wrap gap-1.5">
                     {data.userAssigned.map((u) => (
                       <span key={u.id} className="inline-flex items-center gap-1.5 rounded-full bg-brand/10 text-brand text-xs font-medium px-2.5 py-1">
-                        <Avatar name={u.name} size={14} className="text-[7px]" /> {u.name}
+                        <Avatar name={u.name} size={14} className="text-xs" /> {u.name}
                       </span>
                     ))}
                   </div>

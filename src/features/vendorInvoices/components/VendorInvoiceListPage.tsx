@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { Lock, Truck, FileText, Bot, HandCoins, Search, X as XIcon, MoreVertical, Check, CalendarRange } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Lock, Truck, FileText, Bot, HandCoins, Search, X as XIcon, CalendarRange } from 'lucide-react'
 import { Card, ICON_STYLES } from '../../../shared/components/dashboard/DashboardKit'
 import { ListPagination } from '../../../shared/components/ListPagination'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
@@ -20,17 +20,29 @@ const TABS: { status: VendorInvoiceStatus; label: string; path: string }[] = [
   { status: 'imports', label: 'Imports(ASYCUDA)', path: ROUTES.vendorInvoiceImports },
 ]
 
-// The classic page's ⋮ menu (list.php?search_status=N). Paid / Un Paid keep their own routes.
-const STATUS_MENU: { status: VendorInvoiceStatus; label: string; path: string }[] = [
+// The live Purchase Invoices toolbar (fourn/facture/list.php, 14 Dec 2026): status buttons All / Draft / Validated / Paid / Unpaid / Abandoned,
+// "ZRA: all / Succeeded / Not succeeded" and "All due dates / Overdue / Not yet due". fourn/facture/fapi/list.php takes ONE status, so a ZRA
+// choice replaces the status button (they cannot be combined); Paid / Unpaid keep their own routes.
+const STATUS_TABS: { status: VendorInvoiceStatus; label: string; path: string }[] = [
   { status: 'all', label: 'All', path: ROUTES.vendorInvoiceList },
   { status: 'draft', label: 'Draft', path: `${ROUTES.vendorInvoiceList}?status=draft` },
   { status: 'validated', label: 'Validated', path: `${ROUTES.vendorInvoiceList}?status=validated` },
-  { status: 'succeeded', label: 'Succeeded', path: `${ROUTES.vendorInvoiceList}?status=succeeded` },
-  { status: 'notSucceeded', label: 'Not Succeeded', path: `${ROUTES.vendorInvoiceList}?status=notSucceeded` },
   { status: 'paid', label: 'Paid', path: ROUTES.vendorInvoicePaid },
-  { status: 'unpaid', label: 'Un Paid', path: ROUTES.vendorInvoiceUnpaid },
+  { status: 'unpaid', label: 'Unpaid', path: ROUTES.vendorInvoiceUnpaid },
   { status: 'abandoned', label: 'Abandoned', path: `${ROUTES.vendorInvoiceList}?status=abandoned` },
 ]
+const ZRA_CHOICES: { status: VendorInvoiceStatus | ''; label: string }[] = [
+  { status: '', label: 'ZRA: all' },
+  { status: 'succeeded', label: 'Succeeded' },
+  { status: 'notSucceeded', label: 'Not succeeded' },
+]
+// due dates: Overdue = list.php late=1; Not yet due has no API parameter, so it keeps the rows whose due date is today or later (NOT VERIFIED
+// against live: newecuenta has no vendor invoice).
+type DueChoice = '' | 'overdue' | 'notdue'
+const usToTime = (us: string) => {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(us)
+  return m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getTime() : NaN
+}
 const URL_STATUSES = new Set<VendorInvoiceStatus>(['draft', 'validated', 'succeeded', 'notSucceeded', 'abandoned'])
 
 type SortKey = 'ref' | 'refVendor' | 'invoiceDate' | 'thirdParty' | 'paymentType' | 'amount' | 'saleTypeCode' | 'registrationTypeCode' | 'status' | 'zraStatus'
@@ -81,48 +93,6 @@ function initials(name: string) {
   return ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? words[0]?.[1] ?? '')).toUpperCase()
 }
 
-function StatusMenu({ active }: { active: VendorInvoiceStatus }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [open])
-  const filtered = STATUS_MENU.some((s) => s.status === active && s.status !== 'all')
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        title="Filter by status"
-        aria-label="Filter by status"
-        aria-expanded={open}
-        className={`flex h-9 w-9 items-center justify-center rounded-lg text-sm ${filtered ? 'bg-brand text-white' : 'bg-surface-hover text-text hover:bg-surface-alt'}`}
-      >
-        <MoreVertical size={16} />
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-lg border border-border bg-surface py-1 shadow-xl">
-          {STATUS_MENU.map((s) => (
-            <Link
-              key={s.label}
-              to={s.path}
-              onClick={() => setOpen(false)}
-              className={`flex items-center justify-between px-3 py-1.5 text-sm hover:bg-surface-hover ${active === s.status ? 'font-semibold text-brand' : 'text-text'}`}
-            >
-              {s.label}
-              {active === s.status && <Check size={14} />}
-            </Link>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
 
 // fourn/facture/list.php and its importlist.php views, from the same
 // facture_ajax_list.php the classic page reads (see vendorInvoices.queries.ts):
@@ -134,12 +104,14 @@ export function VendorInvoiceListPage({ status }: { status: VendorInvoiceStatus 
   const [search, setSearch] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  const [due, setDue] = useState<DueChoice>('')
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const urlStatus = searchParams.get('status') as VendorInvoiceStatus | null
   const view: VendorInvoiceStatus = status === 'all' && urlStatus && URL_STATUSES.has(urlStatus) ? urlStatus : status
   const dateRange = dateFrom && dateTo ? { from: dateFrom, to: dateTo } : undefined
 
-  const { data, isLoading, isError, error } = useVendorInvoices(view, search, dateRange)
+  const { data, isLoading, isError, error } = useVendorInvoices(view, search, dateRange, true, due === 'overdue')
   // The cards: always the unfiltered list's figures (shared with the dashboard and statistics).
   const { data: overall } = useVendorInvoices('all')
   // Real vendor-scoping filter — thirdPartyId is now populated for real from
@@ -149,16 +121,16 @@ export function VendorInvoiceListPage({ status }: { status: VendorInvoiceStatus 
   const customerIdParam = searchParams.get('customerId')
   const customerId = customerIdParam ? Number(customerIdParam) : null
 
-  useEffect(() => setPage(1), [search, perPage, view, dateFrom, dateTo])
+  useEffect(() => setPage(1), [search, perPage, view, dateFrom, dateTo, due])
 
-  const customerScoped = data?.items ?? []
+  const today = new Date().setHours(0, 0, 0, 0)
+  const customerScoped = (data?.items ?? []).filter((r) => due !== 'notdue' || usToTime(r.dueDate) >= today)
   const allRows = customerId ? customerScoped.filter((r) => r.thirdPartyId === customerId) : customerScoped
   const customerName = customerId ? allRows[0]?.thirdPartyName : null
   const total = allRows.length
   const { sorted: sortedRows, sort, toggleSort } = useSortableRows<VendorInvoiceRow, SortKey>(allRows, sortValue)
   const rows = sortedRows.slice((page - 1) * perPage, page * perPage)
   const summary = overall?.summary
-  const activeTab = TABS.find((t) => t.status === view)?.status ?? (view === 'all' ? 'all' : null)
 
   function getExportData() {
     return {
@@ -197,19 +169,51 @@ export function VendorInvoiceListPage({ status }: { status: VendorInvoiceStatus 
             </Link>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Purchase invoice views">
-          {TABS.map((t) => (
-            <Link
-              key={t.status}
-              to={t.path}
-              role="tab"
-              aria-selected={activeTab === t.status}
-              className={`rounded-lg px-3 py-2 text-sm font-medium ${activeTab === t.status ? 'bg-brand text-white' : 'bg-surface-hover text-text hover:bg-surface-alt'}`}
-            >
-              {t.label}
-            </Link>
-          ))}
-          <StatusMenu active={view} />
+        <div className="flex flex-wrap items-center gap-2">
+          {/* live "Purchase type" select: opens the Manual / Automatic / Marked As Expense / Imports (ASYCUDA) lists */}
+          <select
+            aria-label="Purchase type"
+            value={TABS.find((t) => t.status === view && t.status !== 'all')?.path ?? ''}
+            onChange={(e) => e.target.value && navigate(e.target.value)}
+            className="h-9 rounded-lg border border-input-border bg-input-bg px-2 text-sm text-text"
+          >
+            <option value="">Purchase type</option>
+            {TABS.filter((t) => t.status !== 'all').map((t) => (
+              <option key={t.status} value={t.path}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Status">
+            {STATUS_TABS.map((t) => (
+              <Link
+                key={t.status}
+                to={t.path}
+                role="tab"
+                aria-selected={view === t.status}
+                className={`rounded-lg px-3 py-2 text-sm font-medium ${view === t.status ? 'bg-brand text-white' : 'bg-surface-hover text-text hover:bg-surface-alt'}`}
+              >
+                {t.label}
+              </Link>
+            ))}
+          </div>
+          <select
+            aria-label="ZRA status"
+            value={view === 'succeeded' || view === 'notSucceeded' ? view : ''}
+            onChange={(e) => navigate(e.target.value ? `${ROUTES.vendorInvoiceList}?status=${e.target.value}` : ROUTES.vendorInvoiceList)}
+            className="h-9 rounded-lg border border-input-border bg-input-bg px-2 text-sm text-text"
+          >
+            {ZRA_CHOICES.map((z) => (
+              <option key={z.label} value={z.status}>
+                {z.label}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Due dates" value={due} onChange={(e) => setDue(e.target.value as DueChoice)} className="h-9 rounded-lg border border-input-border bg-input-bg px-2 text-sm text-text">
+            <option value="">All due dates</option>
+            <option value="overdue">Overdue</option>
+            <option value="notdue">Not yet due</option>
+          </select>
         </div>
       </div>
 
@@ -284,13 +288,13 @@ export function VendorInvoiceListPage({ status }: { status: VendorInvoiceStatus 
                 </option>
               ))}
             </select>
-            <div className="relative w-52">
+            <div className="relative w-72">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search"
+                placeholder="Search ref, vendor ref, supplier, amount…"
                 className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
               />
             </div>
@@ -328,6 +332,18 @@ export function VendorInvoiceListPage({ status }: { status: VendorInvoiceStatus 
                 </button>
               )}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('')
+                setDateFrom('')
+                setDateTo('')
+                setDue('')
+              }}
+              className="flex items-center gap-1 rounded-md px-2 py-1.5 text-sm text-text-muted hover:bg-surface-hover hover:text-text"
+            >
+              <XIcon size={13} /> Clear
+            </button>
             <TableExportButtons title="Purchase Invoices" getExportData={getExportData} />
           </div>
 
@@ -363,7 +379,7 @@ export function VendorInvoiceListPage({ status }: { status: VendorInvoiceStatus 
                 ) : rows.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="px-4 py-4 text-text-faint italic">
-                      No Data Available In Table
+                      No invoice. Adjust the filters or create a new invoice.
                     </td>
                   </tr>
                 ) : (
@@ -388,7 +404,7 @@ export function VendorInvoiceListPage({ status }: { status: VendorInvoiceStatus 
                           <div>
                             {r.thirdPartyId ? (
                               <Link to={ROUTES.customerDetail.replace(':id', String(r.thirdPartyId))} className="inline-flex items-center gap-2 text-brand hover:underline">
-                                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success text-[11px] font-bold text-white">{initials(r.thirdPartyName)}</span>
+                                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success text-sm font-bold text-white">{initials(r.thirdPartyName)}</span>
                                 {r.thirdPartyName}
                               </Link>
                             ) : (

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { UserRound, X, Mail, Plus, Loader2, PhoneCall, CalendarClock, Save, Landmark, CreditCard } from 'lucide-react'
-import { useUserBankProfile, useSaveUserPersonalContact, useAddUserBankAccount, useSaveUserLeaveTypes } from '../../userDetailTabs.queries'
+import { useUserBankProfile, useSaveUserPersonalContact, useAddUserBankAccount, useSaveUserLeaveTypes, useUserSalaryDetails } from '../../userDetailTabs.queries'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../../products/components/LegacyReportStates'
 import { InfoCard, inputCls, primaryBtn } from './UserDetailShared'
 
@@ -16,16 +16,15 @@ function IconField({
   )
 }
 
-// Real via userprofile/api/bank.php (bank.php's own set_personal/add_account
-// actions — see userDetailTabs.queries.ts). Leave-type assignment is real
-// too, but goes through a different real page entirely
-// (user/salarydetails.php's own editform, action=update) — bank.php's own
-// action=set_leavetypes is a dead stub (see useSaveUserLeaveTypes' comment).
+// userprofile/fapi/bank.php (set_personal / add_account). Leave types are the classic Salary Details block (user/fapi/salarydetails.php): they
+// can be changed only when that block is shown (legacy Payroll module on and the right); otherwise the backend's reason is shown instead.
 export function HrBankTab({ userId, canEdit }: { userId: string | undefined; canEdit: boolean }) {
   const { data, isLoading, isError, error, refetch } = useUserBankProfile(userId)
   const saveContact = useSaveUserPersonalContact(userId)
   const addAccount = useAddUserBankAccount(userId)
   const saveLeaveTypes = useSaveUserLeaveTypes(userId)
+  const salary = useUserSalaryDetails(userId)
+  const canEditLeaves = canEdit && !!salary.data?.canEdit
   const [personalEmail, setPersonalEmail] = useState('')
   const [personalMobile, setPersonalMobile] = useState('')
   const [accountForm, setAccountForm] = useState({ label: '', bank: '', number: '', iban: '', bic: '' })
@@ -178,7 +177,7 @@ export function HrBankTab({ userId, canEdit }: { userId: string | undefined; can
                     if (!t) return null
                     return (
                       <span key={id} className="inline-flex items-center gap-1 rounded-full bg-brand/10 text-brand px-2.5 py-1 text-xs">
-                        {canEdit && (
+                        {canEditLeaves && (
                           <button
                             type="button"
                             title="Remove"
@@ -200,7 +199,7 @@ export function HrBankTab({ userId, canEdit }: { userId: string | undefined; can
                     <input
                       type="checkbox"
                       checked={selectedLeaves.includes(t.id)}
-                      disabled={!canEdit}
+                      disabled={!canEditLeaves}
                       onChange={(e) => setSelectedLeaves((prev) => (e.target.checked ? [...prev, t.id] : prev.filter((x) => x !== t.id)))}
                       className="rounded border-input-border"
                     />
@@ -208,7 +207,10 @@ export function HrBankTab({ userId, canEdit }: { userId: string | undefined; can
                   </label>
                 ))}
               </div>
-              {canEdit && (
+              {canEdit && !salary.isLoading && !canEditLeaves && salary.data?.reason && (
+                <p className="text-xs text-text-faint mt-3">{salary.data.reason}</p>
+              )}
+              {canEditLeaves && (
                 <button
                   type="button"
                   disabled={saveLeaveTypes.isPending || JSON.stringify([...selectedLeaves].sort()) === JSON.stringify([...data.assignedLeaves].sort())}

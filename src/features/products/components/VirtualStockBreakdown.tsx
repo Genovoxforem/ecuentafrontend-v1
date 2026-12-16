@@ -31,7 +31,7 @@ export function VirtualStockBreakdown({ id, fallback }: { id: string | undefined
   return (
     <div className="mt-1 border-t border-border pt-2">
       <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between text-left">
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-text-faint">Why virtual stock differs</span>
+        <span className="text-xs font-semibold uppercase tracking-wide text-text-faint">Why virtual stock differs</span>
         <span className="flex items-center gap-1.5 text-xs text-text-muted">
           {data.difference === 0 ? 'No difference' : `${data.difference > 0 ? '+' : ''}${formatNumber(data.difference)}`}
           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}

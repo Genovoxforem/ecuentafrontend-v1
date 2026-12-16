@@ -1,213 +1,90 @@
-import { useDeferredValue, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { listProductCategories } from '../../../api/products'
-import { Link, useSearchParams } from 'react-router-dom'
-import { CalendarPlus, ChevronDown, ChevronRight, Folder, FolderOpen, Link2, Loader2, Network, Eye, Package, Pencil, Plus, Search, Tag, Tags, Unlink, UsersRound, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { ChevronDown, ChevronRight, Folder, FolderOpen, Link2, MousePointerClick, Network, Plus, Search, Tags, Workflow, X } from 'lucide-react'
 import { Card, TodayStatCard } from '../../../shared/components/dashboard/DashboardKit'
-import { ROUTES } from '../../../routes'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
-import {
-  fetchCategoryCandidates,
-  fetchCategoryItems,
-  useCategories,
-  useCategoryMembership,
-  useCreateCategory,
-  useUpdateCategory,
-  type CategoryLinkedItem,
-  type CategoryRow,
-  type CategoryType,
-} from '../categories.queries'
+import { colorOf, useCategories, useCreateCategory, useUpdateCategory, type CategoryRow, type CategoryType } from '../categories.queries'
+import { CategoryDetail, Dot } from './CategoryDetail'
 import { TagFormModal, type TagFormValues } from './TagFormModal'
 
-const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
-const toolbarBtn = 'flex items-center gap-1.5 rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-xs font-medium text-text hover:bg-surface-hover disabled:opacity-60'
+const iconBtn = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-input-border bg-input-bg text-text hover:bg-surface-hover'
 
 // What the tagged records are called in the cards and the empty states.
-const ITEM_NOUN: Record<CategoryType, string> = { 0: 'Products', 1: 'Vendors', 2: 'Customers', 4: 'Contacts' }
+const ITEM_NOUN: Record<CategoryType, string> = { 0: 'Products', 1: 'Vendors', 2: 'Customers', 3: 'Members', 4: 'Contacts', 7: 'Users' }
 
-function TaggedItem({ item, type, onRemove, removing }: { item: CategoryLinkedItem; type: CategoryType; onRemove?: () => void; removing?: boolean }) {
-  const text = [item.ref, item.label].filter(Boolean).join(' ') || `#${item.id}`
-  const to = item.to
-  const Icon = type === 0 ? Package : UsersRound
-  return (
-    <li className="flex items-center gap-2 py-0.5 text-sm">
-      <Icon size={13} className="shrink-0 text-text-faint" />
-      {to ? (
-        <Link to={to} className="text-brand hover:underline">
-          {text}
-        </Link>
-      ) : (
-        <span className="text-text!">{text}</span>
-      )}
-      {onRemove && (
-        <button type="button" onClick={onRemove} disabled={removing} aria-label={`Remove ${text} from this tag`} title="Remove from this tag" className="ml-1 rounded p-0.5 text-text-faint hover:text-danger disabled:opacity-50">
-          {removing ? <Loader2 size={12} className="animate-spin" /> : <Unlink size={12} />}
-        </button>
-      )}
-    </li>
-  )
-}
-
-// The add-member picker under a tag: search the records of the tag's type and file one under it. Product tags have
-// their own detail page for this, so the picker serves vendor, customer and contact tags.
-function AddMember({ type, tagId, onAdded }: { type: CategoryType; tagId: number; onAdded: (item: CategoryLinkedItem) => void }) {
-  const [term, setTerm] = useState('')
-  const [error, setError] = useState('')
-  const deferred = useDeferredValue(term.trim())
-  const { assign } = useCategoryMembership(type)
-  const found = useQuery({ queryKey: ['categories', 'candidates', type, tagId, deferred], queryFn: () => fetchCategoryCandidates(type, tagId, deferred), enabled: deferred.length >= 2, staleTime: 1000 * 15, retry: false })
-  const options = (found.data ?? []).filter((c) => !c.linked)
-  function add(c: { id: number; ref: string; label: string }) {
-    setError('')
-    assign.mutate(
-      { tagId, objectId: c.id },
-      {
-        onSuccess: () => {
-          onAdded({ id: c.id, ref: c.ref, label: c.label, to: null })
-          setTerm('')
-        },
-        onError: (e) => setError(e instanceof Error ? e.message : 'Could not add it to this tag.'),
-      },
-    )
-  }
-  return (
-    <li className="pt-1">
-      <div className="relative w-64">
-        <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-faint" />
-        <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder={`Add ${ITEM_NOUN[type].toLowerCase()} to this tag…`} className={inputCls + ' w-full !h-8 pl-8 text-xs'} />
-      </div>
-      {error && <p role="alert" className="mt-1 text-xs text-danger">{error}</p>}
-      {deferred.length >= 2 && (
-        <ul className="mt-1 max-h-40 w-64 overflow-auto rounded-md border border-border bg-surface text-sm shadow-sm">
-          {found.isFetching ? (
-            <li className="px-3 py-1.5 text-xs text-text-faint">Searching…</li>
-          ) : found.isError ? (
-            <li className="px-3 py-1.5 text-xs text-danger">The search failed.</li>
-          ) : options.length === 0 ? (
-            <li className="px-3 py-1.5 text-xs italic text-text-faint">No more matches.</li>
-          ) : (
-            options.map((c) => (
-              <li key={c.id}>
-                <button type="button" disabled={assign.isPending} onClick={() => add(c)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-text hover:bg-surface-hover disabled:opacity-50">
-                  <Plus size={12} className="text-brand" /> {[c.ref, c.label].filter(Boolean).join(' ') || `#${c.id}`}
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
-      )}
-    </li>
-  )
-}
-
-// The classic tags/categories page (see categories.queries.ts): four summary
-// cards, the tag tree with expand / collapse, the records filed under each tag
-// and the real "new tag" form behind the + button. Shared between Product/Service
-// (type=0), Vendor (1), Customer (2) and Contact (4) Tags/Categories — the same
-// UI over the same table, filtered by category type. Product tags can also be
-// edited from the card (product/fapi/categories.php); the other types are edited in place through categories/fapi.
+// The classic tags/categories page (see categories.queries.ts): four summary cards, the tag tree on the left and the
+// picked tag on the right (see CategoryDetail). Shared between Product/Service (type=0), Vendor (1), Customer (2) and
+// Contact (4) Tags/Categories — the same UI over the same table, filtered by category type. Product tags are edited
+// on their own page ("Open"); the other types are edited in place through categories/fapi.
 export function CategoriesPage({ type, title }: { type: CategoryType; title: string }) {
-  const [search, setSearch] = useState('')
-  const { data, isLoading, isError, error: queryError } = useCategories(type, search)
+  const { data, isLoading, isError, error: queryError } = useCategories(type)
   const createCategory = useCreateCategory(type)
   const updateCategory = useUpdateCategory(type)
-  const canEdit = type === 0
+  const noun = ITEM_NOUN[type].toLowerCase()
 
+  const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState(0)
+  const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [editing, setEditing] = useState<CategoryRow | null>(null)
-
-  const [showForm, setShowForm] = useState(false)
+  // The parent the "new tag" dialog opens with; null = the dialog is closed.
+  const [newUnder, setNewUnder] = useState<number | null>(null)
   const [error, setError] = useState('')
 
-  // Tags whose children are showing, and the records loaded for a tag (a tag
-  // that is in `shown` but not yet in `items` is still loading).
-  const [expanded, setExpanded] = useState<Set<number>>(new Set())
-  const [items, setItems] = useState<Record<number, CategoryLinkedItem[]>>({})
-  const [shown, setShown] = useState<Set<number>>(new Set())
-  const [loadingAll, setLoadingAll] = useState(false)
-  const [loadingId, setLoadingId] = useState<number | null>(null)
-  const [itemsError, setItemsError] = useState('')
-  const [removingKey, setRemovingKey] = useState('')
-  const { unassign } = useCategoryMembership(type)
-  const editableMembers = type !== 0
-
   const rows = useMemo(() => data?.items ?? [], [data])
-  const [urlParams, setUrlParams] = useSearchParams()
-  const editParam = Number(urlParams.get('edit')) || 0
-  const [handledEdit, setHandledEdit] = useState(0)
-  const editTarget = canEdit && editParam && editParam !== handledEdit ? rows.find((c) => c.id === editParam) : undefined
-  const searching = search.trim() !== ''
+  const byId = useMemo(() => new Map(rows.map((c) => [c.id, c])), [rows])
   const children = useMemo(() => {
-    const ids = new Set(rows.map((c) => c.id))
     const map = new Map<number, CategoryRow[]>()
     for (const c of rows) {
       // A tag whose parent is missing hangs under the root, as on the classic page.
-      const parent = c.parentId && ids.has(c.parentId) ? c.parentId : 0
+      const parent = c.parentId && byId.has(c.parentId) ? c.parentId : 0
       map.set(parent, [...(map.get(parent) ?? []), c])
     }
+    for (const list of map.values()) list.sort((a, b) => a.label.localeCompare(b.label))
     return map
-  }, [rows])
-  // Product tags only: product/fapi/categories.php carries the creation date and author the tree lacks.
-  const { data: tagDates } = useQuery({
-    queryKey: ['products', 'tagDates'],
-    queryFn: async () => new Map((await listProductCategories()).categories.map((c) => [c.id, c])),
-    enabled: type === 0,
-    staleTime: 1000 * 60,
-    retry: false,
-  })
-  const createdThisMonth = useMemo(() => {
-    if (!tagDates) return null
-    const now = new Date()
-    return [...tagDates.values()].filter((c) => c.date_creation && new Date(c.date_creation * 1000).getMonth() === now.getMonth() && new Date(c.date_creation * 1000).getFullYear() === now.getFullYear()).length
-  }, [tagDates])
-  const stats = data?.stats
-
-  // A tag cannot move under itself or under one of its own sub-tags.
-  const editParentOptions = useMemo(() => {
-    if (!editing) return rows
-    const blocked = new Set<number>([editing.id])
-    const walk = (id: number) => {
-      for (const k of children.get(id) ?? []) {
-        blocked.add(k.id)
-        walk(k.id)
-      }
+  }, [rows, byId])
+  const kidsOf = (id: number) => children.get(id) ?? []
+  const descendantsOf = (id: number): CategoryRow[] => kidsOf(id).flatMap((k) => [k, ...descendantsOf(k.id)])
+  const ancestorsOf = (id: number) => {
+    const out: CategoryRow[] = []
+    let c = byId.get(id)
+    while (c?.parentId && byId.has(c.parentId) && out.length < 50) {
+      c = byId.get(c.parentId)!
+      out.unshift(c)
     }
-    walk(editing.id)
-    return rows.filter((c) => !blocked.has(c.id))
-  }, [editing, rows, children])
+    return out
+  }
 
+  // ?edit=<id>: arrived from a tag card's Modify button, so open that tag's dialog once.
+  const [urlParams, setUrlParams] = useSearchParams()
+  const editParam = Number(urlParams.get('edit')) || 0
+  const [handledEdit, setHandledEdit] = useState(0)
+  const editTarget = type === 0 && editParam && editParam !== handledEdit ? byId.get(editParam) : undefined
   if (editTarget) {
-    // Arrived from a tag card's Modify button: open that tag's dialog once.
     setHandledEdit(editParam)
     setUrlParams({}, { replace: true })
-    setShowForm(false)
+    setNewUnder(null)
     setError('')
     setEditing(editTarget)
   }
 
-  function handleUpdate(v: TagFormValues) {
-    if (!editing) return
+  // ?action=create: arrived from a "New tag/category" link (the classic categories/card.php?action=create&type=N), so open the new-tag dialog once.
+  const wantsCreate = urlParams.get('action') === 'create'
+  if (wantsCreate && newUnder === null && !editing) {
+    setUrlParams({}, { replace: true })
     setError('')
-    updateCategory.mutate(
-      { id: editing.id, label: v.label, description: v.description, color: v.color, parentId: v.parentId, previousParentId: editing.parentId || 0, visible: v.visible },
-      {
-        onSuccess: () => setEditing(null),
-        onError: (err) => setError(err instanceof Error ? err.message : 'Could not save this tag — please try again.'),
-      },
-    )
+    setNewUnder(0)
   }
 
-  function handleSave(v: TagFormValues) {
-    setError('')
-    createCategory.mutate(
-      { label: v.label, description: v.description, color: v.color, parentId: v.parentId, visible: v.visible },
-      {
-        onSuccess: () => setShowForm(false),
-        onError: (err) => setError(err instanceof Error ? err.message : 'Could not save this tag — please try again.'),
-      },
-    )
+  // A tag cannot move under itself or under one of its own sub-tags.
+  const editParentOptions = editing ? rows.filter((c) => c.id !== editing.id && !descendantsOf(editing.id).some((d) => d.id === c.id)) : rows
+
+  function select(id: number) {
+    setSelected(id)
+    setSearch('')
+    if (id) setExpanded((prev) => new Set([...prev, ...ancestorsOf(id).map((a) => a.id)]))
   }
 
-  function toggleExpanded(id: number) {
+  function toggle(id: number) {
     setExpanded((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
@@ -216,151 +93,75 @@ export function CategoriesPage({ type, title }: { type: CategoryType; title: str
     })
   }
 
-  async function toggleItems(id: number) {
-    if (shown.has(id)) {
-      setShown((prev) => new Set([...prev].filter((x) => x !== id)))
-      return
-    }
-    setShown((prev) => new Set(prev).add(id))
-    if (items[id]) return
-    setItemsError('')
-    setLoadingId(id)
-    try {
-      const loaded = await fetchCategoryItems(type, id)
-      setItems((prev) => ({ ...prev, [id]: loaded[id] ?? [] }))
-    } catch (e) {
-      setItemsError(e instanceof Error ? e.message : 'Could not load the tagged items.')
-      setShown((prev) => new Set([...prev].filter((x) => x !== id)))
-    } finally {
-      setLoadingId(null)
-    }
+  const openNew = (parentId: number) => {
+    setEditing(null)
+    setError('')
+    setNewUnder(parentId)
+  }
+  const failed = (err: unknown) => setError(err instanceof Error ? err.message : 'Could not save this tag — please try again.')
+
+  function handleUpdate(v: TagFormValues) {
+    if (!editing) return
+    setError('')
+    updateCategory.mutate(
+      { id: editing.id, label: v.label, description: v.description, color: v.color, parentId: v.parentId, previousParentId: editing.parentId || 0, visible: v.visible },
+      { onSuccess: () => setEditing(null), onError: failed },
+    )
   }
 
-  // "Expand products" on the classic page: open every tag and list the records under all of them.
-  async function expandItems() {
-    setItemsError('')
-    setLoadingAll(true)
-    try {
-      const loaded = await fetchCategoryItems(type)
-      const all: Record<number, CategoryLinkedItem[]> = {}
-      for (const c of rows) all[c.id] = loaded[c.id] ?? []
-      setItems(all)
-      setShown(new Set(rows.filter((c) => c.itemCount > 0).map((c) => c.id)))
-      setExpanded(new Set(rows.filter((c) => (children.get(c.id) ?? []).length > 0).map((c) => c.id)))
-    } catch (e) {
-      setItemsError(e instanceof Error ? e.message : 'Could not load the tagged items.')
-    } finally {
-      setLoadingAll(false)
-    }
+  function handleSave(v: TagFormValues) {
+    setError('')
+    createCategory.mutate({ label: v.label, description: v.description, color: v.color, parentId: v.parentId, visible: v.visible }, { onSuccess: () => setNewUnder(null), onError: failed })
   }
 
-  function renderNode(c: CategoryRow, depth: number, nested: boolean) {
-    const kids = nested ? (children.get(c.id) ?? []) : []
+  function renderNode(c: CategoryRow) {
+    const kids = kidsOf(c.id)
     const open = expanded.has(c.id)
-    const showItems = shown.has(c.id)
+    const active = selected === c.id
+    const total = c.itemCount + descendantsOf(c.id).reduce((sum, d) => sum + d.itemCount, 0)
     return (
       <li key={c.id}>
-        <div className="flex items-center gap-2 py-1" style={{ paddingLeft: depth * 24 }}>
-          <button
-            type="button"
-            onClick={() => toggleExpanded(c.id)}
-            disabled={kids.length === 0}
-            aria-label={open ? 'Collapse' : 'Expand'}
-            className="flex h-6 w-6 shrink-0 items-center justify-center text-text-muted disabled:invisible"
-          >
-            {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          </button>
-          <div className="flex flex-1 items-center rounded-md bg-brand/10 px-3 py-1.5 text-sm text-text!" title={c.description ?? undefined}>
-            <span className="flex items-center gap-2">
-              <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: c.color ? `#${c.color}` : '#397db9' }} />
-              {canEdit ? (
-                <Link to={ROUTES.productTagDetail.replace(':id', String(c.id))} className="hover:underline">
-                  {nested ? c.label : c.fullLabel}
-                </Link>
-              ) : nested ? (
-                c.label
-              ) : (
-                c.fullLabel
-              )}
-            </span>
-          </div>
-          {type === 0 && tagDates?.get(c.id)?.date_creation ? (
-            <span className="hidden shrink-0 text-xs text-text-faint sm:inline" title="Created">
-              {new Date((tagDates.get(c.id)!.date_creation as number) * 1000).toLocaleDateString('en-GB')}
-              {tagDates.get(c.id)?.created_by ? ` · ${tagDates.get(c.id)!.created_by}` : ''}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => void toggleItems(c.id)}
-            disabled={c.itemCount === 0 && !editableMembers}
-            title={c.itemCount === 0 && !editableMembers ? 'Nothing is filed under this tag' : showItems ? 'Hide the tagged items' : 'Show the tagged items'}
-            className="inline-flex h-6 min-w-6 items-center justify-center rounded bg-brand px-1.5 text-xs font-bold text-white disabled:opacity-60"
-          >
-            {loadingId === c.id ? <Loader2 size={12} className="animate-spin" /> : c.itemCount}
-          </button>
-          {canEdit ? (
-            <Link to={ROUTES.productTagDetail.replace(':id', String(c.id))} aria-label={`View ${c.label}`} title="View" className="flex h-6 w-6 items-center justify-center rounded text-text-muted hover:text-brand">
-              <Eye size={16} />
-            </Link>
-          ) : (
-            <button type="button" aria-label={`Modify ${c.label}`} title="Modify" onClick={() => { setError(''); setEditing(c) }} className="flex h-6 w-6 items-center justify-center rounded text-text-muted hover:text-brand">
-              <Pencil size={15} />
+        <div className={`flex items-center gap-2 rounded-md px-2 py-1 ${active ? 'bg-brand/15' : 'hover:bg-surface-hover'}`}>
+          {kids.length ? (
+            <button type="button" onClick={() => toggle(c.id)} aria-label={`${open ? 'Collapse' : 'Expand'} ${c.label}`} className="flex w-4 shrink-0 justify-center !p-0 !min-h-0 text-text-muted">
+              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             </button>
+          ) : (
+            <span className="w-4 shrink-0" />
           )}
+          <button type="button" onClick={() => select(c.id)} aria-current={active} title={c.description ?? c.label} className="flex min-w-0 flex-1 items-center gap-2 !p-0 !min-h-0 text-left text-sm">
+            <Dot color={colorOf(c)} />
+            <span className={`truncate ${active ? 'font-semibold text-brand' : 'text-text!'}`}>{c.label}</span>
+            <span className="ml-auto flex shrink-0 items-center gap-1">
+              {kids.length > 0 && (
+                <span title={`${kids.length} sub-categories`} className="inline-flex items-center gap-1 rounded bg-surface-hover px-1.5 text-xs text-text-muted">
+                  <Network size={10} /> {kids.length}
+                </span>
+              )}
+              <span title={`${c.itemCount} linked${kids.length ? ` (${total} incl. sub-categories)` : ''}`} className="rounded bg-brand px-1.5 text-xs font-bold text-white">
+                {c.itemCount}
+              </span>
+            </span>
+          </button>
         </div>
-        {showItems && items[c.id] && (
-          <ul className="mb-1 space-y-0.5 border-l border-border pl-3" style={{ marginLeft: depth * 24 + 40 }}>
-            {items[c.id].length === 0 ? <li className="text-xs italic text-text-faint">Nothing is filed under this tag.</li> : items[c.id].map((item) => (
-              <TaggedItem
-                key={item.id}
-                item={item}
-                type={type}
-                removing={removingKey === `${c.id}-${item.id}`}
-                onRemove={
-                  editableMembers
-                    ? () => {
-                        setItemsError('')
-                        setRemovingKey(`${c.id}-${item.id}`)
-                        unassign.mutate(
-                          { tagId: c.id, objectId: item.id },
-                          {
-                            onSuccess: () => setItems((prev) => ({ ...prev, [c.id]: (prev[c.id] ?? []).filter((x) => x.id !== item.id) })),
-                            onError: (e) => setItemsError(e instanceof Error ? e.message : 'Could not remove it from this tag.'),
-                            onSettled: () => setRemovingKey(''),
-                          },
-                        )
-                      }
-                    : undefined
-                }
-              />
-            ))}
-            {editableMembers && <AddMember type={type} tagId={c.id} onAdded={(item) => setItems((prev) => ({ ...prev, [c.id]: [...(prev[c.id] ?? []), item] }))} />}
-          </ul>
-        )}
-        {kids.length > 0 && open && <ul>{kids.map((k) => renderNode(k, depth + 1, true))}</ul>}
+        {kids.length > 0 && open && <ul className="ml-4 border-l-2 border-border pl-2">{kids.map(renderNode)}</ul>}
       </li>
     )
   }
 
-  const roots = children.get(0) ?? []
+  const needle = search.trim().toLowerCase()
+  const matches = needle ? rows.filter((c) => c.label.toLowerCase().includes(needle)) : []
+  const stats = data?.stats
+  const current = byId.get(selected)
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <Tag size={20} className="text-brand" /> {title}
+          <Tags size={20} className="text-brand" /> {title}
         </h2>
         <InBanner>
-          <button
-            type="button"
-            onClick={() => {
-              setEditing(null)
-              setError('')
-              setShowForm(true)
-            }}
-            className="flex items-center justify-center h-9 px-3 rounded-lg bg-brand text-white hover:bg-brand-hover"
-          >
+          <button type="button" onClick={() => openNew(selected)} className="flex items-center justify-center h-9 px-3 rounded-lg bg-brand text-white hover:bg-brand-hover">
             <Plus size={16} />
             <span className="ml-1.5 text-sm font-medium">New tag/category</span>
           </button>
@@ -368,20 +169,20 @@ export function CategoriesPage({ type, title }: { type: CategoryType; title: str
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <TodayStatCard label="Tags/categories" value={stats ? String(stats.total) : '—'} caption="All records in this list" icon={Tags} color="blue" />
-        <TodayStatCard label="Parent tag/category" value={stats ? String(stats.roots) : '—'} caption="Top-level only (no parent)" icon={Network} color="violet" />
+        <TodayStatCard label="Tags/categories" value={stats ? String(stats.total) : '—'} caption="Tags/categories" icon={Tags} color="blue" />
+        <TodayStatCard label="Parent tag/category" value={stats ? String(stats.roots) : '—'} caption="Parent tag/category" icon={Network} color="violet" />
         <TodayStatCard label="Linked items" value={stats ? String(stats.linked) : '—'} caption={`Tag/category / ${ITEM_NOUN[type]}`} icon={Link2} color="cyan" />
-        <TodayStatCard label="Created this month" value={createdThisMonth !== null && type === 0 ? String(createdThisMonth) : stats ? String(stats.createdThisMonth) : '—'} caption="New tags/categories" icon={CalendarPlus} color="green" />
+        <TodayStatCard label="Sub-categories" value={stats ? String(stats.total - stats.roots) : '—'} caption={`${stats ? stats.createdThisMonth : '—'} Created this month`} icon={Workflow} color="green" />
       </div>
 
-      {showForm && (
-        <TagFormModal mode="create" parents={rows} pending={createCategory.isPending} error={error} onSubmit={handleSave} onClose={() => setShowForm(false)} />
+      {newUnder !== null && (
+        <TagFormModal mode="create" initial={{ parentId: newUnder }} parents={rows} pending={createCategory.isPending} error={error} onSubmit={handleSave} onClose={() => setNewUnder(null)} />
       )}
       {editing && (
         <TagFormModal
           key={editing.id}
           mode="edit"
-          initial={{ label: editing.label, description: editing.description ?? '', color: editing.color ? `#${editing.color}` : undefined, parentId: editing.parentId || 0 }}
+          initial={{ label: editing.label, description: editing.description ?? '', color: editing.color ? colorOf(editing) : undefined, parentId: editing.parentId || 0, visible: editing.visible }}
           parents={editParentOptions}
           pending={updateCategory.isPending}
           error={error}
@@ -390,48 +191,103 @@ export function CategoriesPage({ type, title }: { type: CategoryType; title: str
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-72">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} className={inputCls + ' w-full pl-8 pr-8'} placeholder="Name" />
-          {search && (
-            <button type="button" onClick={() => setSearch('')} aria-label="Clear" className="absolute right-2 top-1/2 -translate-y-1/2 text-text-faint hover:text-text">
-              <X size={14} />
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
+        <Card className="!h-auto !p-0 overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+            <h3 className="mr-auto flex items-center gap-1.5 truncate text-sm font-semibold text-text!">
+              <Network size={14} /> Tags/categories
+            </h3>
+            <button type="button" className={iconBtn} title="Expand all" aria-label="Expand all" onClick={() => setExpanded(new Set(rows.filter((c) => kidsOf(c.id).length > 0).map((c) => c.id)))}>
+              <FolderOpen size={14} />
             </button>
+            <button type="button" className={iconBtn} title="Undo expand" aria-label="Undo expand" onClick={() => setExpanded(new Set(ancestorsOf(selected).map((a) => a.id)))}>
+              <Folder size={14} />
+            </button>
+          </div>
+          <div className="border-b border-border p-2">
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search Tags/categories"
+                aria-label="Search"
+                className="h-9 w-full rounded-md border border-input-border bg-input-bg !pl-9 pr-8 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30"
+              />
+              {search && (
+                <button type="button" onClick={() => setSearch('')} aria-label="Reset" className="absolute right-2 top-1/2 -translate-y-1/2 !p-0 !min-h-0 text-text-faint hover:text-text">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="max-h-[65vh] overflow-y-auto p-1">
+            {isLoading ? (
+              <p className="p-3 text-sm italic text-text-faint">Loading…</p>
+            ) : isError ? (
+              <p className="p-3 text-sm text-danger">{queryError instanceof Error ? queryError.message : 'Could not load tags/categories.'}</p>
+            ) : needle ? (
+              <>
+                <p className="border-b border-border px-3 py-1.5 text-xs font-semibold uppercase text-text-muted">Categories ({matches.length})</p>
+                <ul className="divide-y divide-border">
+                  {!matches.length && <li className="px-3 py-2 text-sm text-text-faint">No match</li>}
+                  {matches.map((c) => (
+                    <li key={c.id}>
+                      <button type="button" onClick={() => select(c.id)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-hover">
+                        <Dot color={colorOf(c)} />
+                        <span className="min-w-0">
+                          <span className="block truncate text-text!">{c.label}</span>
+                          <span className="block truncate text-xs text-text-muted">{ancestorsOf(c.id).map((a) => a.label).join(' › ')}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : rows.length === 0 ? (
+              <div className="flex flex-col items-center gap-3 px-3 py-4 text-center">
+                <p className="flex items-center gap-2 text-sm text-text-muted">
+                  <Tags size={20} /> No tag/category of this type created
+                </p>
+                <button type="button" onClick={() => openNew(0)} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+                  <Plus size={14} /> New category
+                </button>
+              </div>
+            ) : (
+              <ul>{kidsOf(0).map(renderNode)}</ul>
+            )}
+          </div>
+        </Card>
+
+        <div className="lg:col-span-2" aria-live="polite">
+          {current ? (
+            <CategoryDetail
+              key={current.id}
+              type={type}
+              noun={noun}
+              row={current}
+              ancestors={ancestorsOf(current.id)}
+              subs={kidsOf(current.id)}
+              descendants={descendantsOf(current.id).length}
+              totalLinked={current.itemCount + descendantsOf(current.id).reduce((sum, d) => sum + d.itemCount, 0)}
+              childCount={(id) => kidsOf(id).length}
+              onSelect={select}
+              onAddSub={openNew}
+              onModify={(c) => {
+                setError('')
+                setNewUnder(null)
+                setEditing(c)
+              }}
+            />
+          ) : (
+            <Card className="!h-auto items-center justify-center py-12 text-center">
+              <MousePointerClick size={28} className="mx-auto mb-2 text-text-faint" />
+              <p className="text-sm text-text-muted">Select Tag/category</p>
+              <p className="mt-1 text-xs text-text-faint">Pick a category to see its parent, sub-categories and linked {noun}.</p>
+            </Card>
           )}
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <button type="button" className={toolbarBtn} onClick={() => setExpanded(new Set())}>
-            <Folder size={14} /> Undo expand
-          </button>
-          <button type="button" className={toolbarBtn} onClick={() => setExpanded(new Set(rows.filter((c) => (children.get(c.id) ?? []).length > 0).map((c) => c.id)))}>
-            <FolderOpen size={14} /> Expand all
-          </button>
-          <button type="button" className={toolbarBtn} disabled={loadingAll || rows.length === 0} onClick={() => void expandItems()}>
-            {loadingAll ? <Loader2 size={14} className="animate-spin" /> : <UsersRound size={14} />} Expand {ITEM_NOUN[type]}
-          </button>
-          <button type="button" className={toolbarBtn} onClick={() => setShown(new Set())}>
-            <Folder size={14} /> Collapse {ITEM_NOUN[type]}
-          </button>
-        </div>
       </div>
-
-      {itemsError && <p className="text-sm text-danger">{itemsError}</p>}
-
-      <Card className="!h-auto">
-        {isLoading ? (
-          <p className="text-sm text-text-faint italic">Loading…</p>
-        ) : isError ? (
-          <p className="text-sm text-danger">{queryError instanceof Error ? queryError.message : 'Could not load tags/categories.'}</p>
-        ) : rows.length === 0 ? (
-          <p className="text-sm text-text-faint italic">{searching ? `No tags/categories match "${search}".` : 'No tag/category of this type created'}</p>
-        ) : searching ? (
-          // While searching, the matches are listed flat with their full path.
-          <ul>{rows.map((c) => renderNode(c, 0, false))}</ul>
-        ) : (
-          <ul>{roots.map((c) => renderNode(c, 0, true))}</ul>
-        )}
-      </Card>
     </div>
   )
 }

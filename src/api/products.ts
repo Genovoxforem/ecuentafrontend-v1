@@ -61,7 +61,8 @@ async function call<T>(request: Promise<{ data: Envelope<T> }>, fallback: string
 export interface ProductSummaryData {
   currency: string
   counts: { total: number; products: number; services: number; to_sell: number; to_buy: number; not_for_sale: number }
-  stock: { tracked: number; out_of_stock: number; below_alert: number; total_units: number; stock_value_pmp: number }
+  // out_of_stock = the live Product area tile (stock rows at or below 0; 7 on newecuenta); no_or_zero_stock counts products with no stock too (104)
+  stock: { tracked: number; out_of_stock: number; no_or_zero_stock?: number; below_alert: number; total_units: number; stock_value_pmp: number }
   zra: { registered: number; pending: number; failed: number; unclassified: number }
   categories: number
   recent: { id: number; ref: string; label: string; date_creation: string }[]
@@ -1452,12 +1453,6 @@ export interface PriceListApplyResult {
   message?: string
 }
 
-export function listProductPriceLists() {
-  return call<{ items: PriceListRow[]; pagination: { total: number }; can_create: boolean; note?: string }>(fapi.get(`${BASE}/price_lists.php`), 'Could not load the price lists.')
-}
-export function getProductPriceListHistory(params: { id?: number; product?: number } = {}) {
-  return call<{ items: Record<string, unknown>[]; pagination: { total: number } }>(fapi.get(`${BASE}/price_lists.php`, { params: { action: 'history', ...params } }), 'Could not load the price update history.')
-}
 export function getProductPriceList(id: number) {
   return call<{ list: PriceListRow; lines: Record<string, unknown>[] }>(fapi.get(`${BASE}/price_lists.php`, { params: { id } }), 'Could not load the price list.')
 }

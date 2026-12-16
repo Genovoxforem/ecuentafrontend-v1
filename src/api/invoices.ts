@@ -5,12 +5,14 @@
  */
 
 import { fapi } from './axios'
+import { keptRead } from './keptRead'
 
 export interface InvoiceRow {
   id: number
   ref: string
   ref_client: string
   type: number
+  type_label?: string | null
   fk_soc: number
   third_party_name: string
   third_party_alias: string
@@ -29,6 +31,10 @@ export interface InvoiceRow {
   total_ht: number
   total_vat: number
   total_ttc: number
+  received?: number | null
+  pending?: number | null
+  payment_mode?: { id: number; code: string; label: string } | null
+  payment_terms?: { id: number; code: string; label: string } | null
   localtax1: number
   localtax2: number
   fk_statut: number
@@ -78,6 +84,7 @@ export interface InvoiceLine {
   info_bits: number
   fk_parent_line: number
   special_code: number
+  expiry_date?: string | null
   multicurrency_code: string | null
   multicurrency_subprice: number
 }
@@ -208,6 +215,10 @@ export interface InvoiceListParams {
   direction?: 'asc' | 'desc'
   date_from?: string
   date_to?: string
+  payment_mode?: number
+  zra_status?: string
+  currency?: string
+  userid?: number
   // 2 = credit notes only, 'all' = invoices AND credit notes in one list (since 11 Nov 2026); the default scope is the invoices
   type?: number | 'all'
 }
@@ -330,11 +341,15 @@ export interface InvoiceFormSettings {
   currency: string
 }
 
-export async function fetchInvoiceFormSettings(): Promise<InvoiceFormSettings> {
+// The same answer is needed by the invoice forms, the payment dialogs, the invoice list and the reports, so it is read once and kept for 10 minutes
+// (api/keptRead.ts); the sign-out empties it.
+const formSettings = keptRead(10 * 60_000, async (): Promise<InvoiceFormSettings> => {
   const res = await fapi.get<FapiSuccess<InvoiceFormSettings>>('/compta/facture/fapi/form_settings.php')
   if (typeof res.data !== 'object' || res.data === null) throw new Error('Invoice form settings are not available on this backend.')
   return res.data.data
-}
+})
+
+export const fetchInvoiceFormSettings = formSettings.get
 
 export interface CreateInvoiceInput {
   socid: number

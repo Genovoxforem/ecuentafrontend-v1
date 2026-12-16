@@ -13,7 +13,7 @@ import {
   type FinancialClosureMonth,
 } from '../financialClosure.queries'
 import { toIso, toUs } from '../../../utils/dates'
-import { useClosureDocuments, useUploadClosureDocuments } from '../financialClosureDocuments.queries'
+import { downloadClosureDocument, useClosureDocuments, useUploadClosureDocuments } from '../financialClosureDocuments.queries'
 
 const inputCls = 'h-9 w-full px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 
@@ -252,6 +252,7 @@ function ClosureForm({ form }: { form: FinancialClosureForm }) {
           </button>
         ))}
       </div>
+      {form.approveBlockedReason && form.actions.some((a) => a.action === 'approve') && <p className="text-xs text-warning-fg">Approve: {form.approveBlockedReason}</p>}
 
       {detail && <PendingDialog month={detail} onClose={() => setDetail(null)} />}
     </div>
@@ -266,6 +267,7 @@ function DocumentsTab({ year, onGoToClosing }: { year: number; onGoToClosing: ()
   const [files, setFiles] = useState<File[]>([])
   const [inputKey, setInputKey] = useState(0)
   const [result, setResult] = useState<string | null>(null)
+  const [downloadError, setDownloadError] = useState<string | null>(null)
 
   if (isLoading) return <LegacyLoadingCard label="Loading documents…" />
   if (isError || !data) return <LegacyErrorCard title="Couldn't load the documents" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
@@ -273,7 +275,7 @@ function DocumentsTab({ year, onGoToClosing }: { year: number; onGoToClosing: ()
   if (!data.enabled) {
     return (
       <Card className="!h-auto text-sm text-text-muted">
-        <p>Create Financial Year Ending to Upload Documents.</p>
+        <p>{data.message || 'Create Financial Year Ending to Upload Documents.'}</p>
         <button type="button" onClick={onGoToClosing} className="mt-2 text-brand hover:underline">
           Go to the financial closing of {year}
         </button>
@@ -329,6 +331,11 @@ function DocumentsTab({ year, onGoToClosing }: { year: number; onGoToClosing: ()
 
       <Card className="!h-auto !p-0 overflow-hidden">
         <h3 className="border-b border-border px-4 py-3 text-base font-semibold text-text!">Attached files and documents</h3>
+        {downloadError && (
+          <p role="alert" className="border-b border-border bg-danger-bg/50 px-4 py-2 text-sm text-danger">
+            {downloadError}
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -350,9 +357,9 @@ function DocumentsTab({ year, onGoToClosing }: { year: number; onGoToClosing: ()
                 <tr key={f.name} className="border-b border-border last:border-0">
                   <td className="px-4 py-2.5">
                     {f.href ? (
-                      <a href={f.href} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+                      <button type="button" onClick={() => void downloadClosureDocument(f).catch((e) => setDownloadError(e instanceof Error ? e.message : 'The download failed.'))} className="text-left text-brand hover:underline">
                         {f.name}
-                      </a>
+                      </button>
                     ) : (
                       f.name
                     )}
@@ -406,10 +413,10 @@ function DocumentsTab({ year, onGoToClosing }: { year: number; onGoToClosing: ()
   )
 }
 
-// accountancy/closure/financialvalidate.php — the real "Financial Closing" for the chosen year:
-// tick the months, set the start date, user, validator and note, then use the button the page
+// The "Financial Closing" of the chosen year (classic accountancy/closure/financialvalidate.php), on accountancy/fapi/financial_closure.php:
+// tick the months, set the start date, user, validator and note, then use the button the endpoint
 // offers — Create Year Ending while the year has no closing, Update Year Ending / Approve once it
-// has one (each is that page's own POST). The second tab holds the documents attached to it.
+// has one. The second tab holds the documents attached to it (financial_closure_documents.php).
 export function CreateFinancialClosurePage() {
   const [year, setYear] = useState(new Date().getFullYear())
   const [tab, setTab] = useState<'closing' | 'documents'>('closing')

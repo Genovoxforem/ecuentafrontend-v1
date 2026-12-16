@@ -3,11 +3,22 @@ import { Link } from 'react-router-dom'
 import { FileBadge, Plus, FileText, CalendarPlus, DollarSign, ListChecks, Search, CalendarDays } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Card, ICON_STYLES, TwoValueStatCard, fmtZMW } from '../../../shared/components/dashboard/DashboardKit'
+import { StatusTabs, matchesStatus, type StatusTab } from '../../../shared/components/StatusTabs'
 import { ListPagination } from '../../../shared/components/ListPagination'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
 import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
 import { formatMoney } from '../../../utils/format'
 import type { SupplierProposalRange, SupplierProposalRow, SupplierProposalsSummary } from '../supplierProposals.queries'
+
+// The status tabs of supplier_proposal/list.php (acws-list segs): the request's status codes.
+const STATUS_TABS: StatusTab[] = [
+  { key: '', label: 'All' },
+  { key: '0', label: 'Draft', codes: [0] },
+  { key: '1', label: 'Validated', codes: [1] },
+  { key: '2', label: 'Signed', codes: [2] },
+  { key: '3', label: 'Not signed', codes: [3] },
+  { key: '4', label: 'Closed', codes: [4] },
+]
 
 type SortKey = 'ref' | 'thirdParty' | 'validationDate' | 'plannedDelivery' | 'amountExcl' | 'amountIncl' | 'author' | 'status'
 
@@ -27,7 +38,8 @@ const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
 function matchesSearch(proposal: SupplierProposalRow, query: string) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [proposal.ref, proposal.vendor, proposal.author, proposal.status].some((field) => field.toLowerCase().includes(q))
+  // live supplier_proposal/list.php searches "ref, supplier, note, amount" (14 Dec 2026); the row has no note, so ref / supplier / amounts here
+  return [proposal.ref, proposal.vendor, proposal.author, proposal.status, String(proposal.amountExclTax), String(proposal.amountInclTax)].some((field) => field.toLowerCase().includes(q))
 }
 
 function sortValue(p: SupplierProposalRow, key: SortKey): string | number {
@@ -55,10 +67,16 @@ export function SupplierProposalsList({ summary, range, onRangeChange }: { summa
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(15)
   const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
 
-  const filteredProposals = useMemo(() => summary.proposals.filter((p) => matchesSearch(p, search)), [summary.proposals, search])
+  const filteredProposals = useMemo(() => summary.proposals.filter((p) => matchesSearch(p, search) && matchesStatus(STATUS_TABS, status, p.statusCode)), [summary.proposals, search, status])
   const { sorted: sortedProposals, sort, toggleSort } = useSortableRows<SupplierProposalRow, SortKey>(filteredProposals, sortValue)
   const pageProposals = sortedProposals.slice((page - 1) * perPage, page * perPage)
+
+  function handleStatusChange(value: string) {
+    setStatus(value)
+    setPage(1)
+  }
 
   function handleSearchChange(value: string) {
     setSearch(value)
@@ -133,6 +151,7 @@ export function SupplierProposalsList({ summary, range, onRangeChange }: { summa
 
         <Card className="!p-0 overflow-hidden flex-1 min-h-0">
           <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
+            <StatusTabs tabs={STATUS_TABS} value={status} onChange={handleStatusChange} />
             <select
               value={perPage}
               onChange={(e) => handlePerPageChange(Number(e.target.value))}
@@ -144,13 +163,13 @@ export function SupplierProposalsList({ summary, range, onRangeChange }: { summa
                 </option>
               ))}
             </select>
-            <div className="relative w-48">
+            <div className="relative w-72">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search"
+                placeholder="Search ref, supplier, amount…"
                 className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
               />
             </div>
@@ -159,7 +178,8 @@ export function SupplierProposalsList({ summary, range, onRangeChange }: { summa
               <CalendarDays size={14} />
               <input
                 type="date"
-                aria-label="From date"
+                aria-label="Creation date from"
+                title="Creation date from"
                 value={range.from}
                 max={range.to || undefined}
                 onChange={(e) => {
@@ -171,7 +191,8 @@ export function SupplierProposalsList({ summary, range, onRangeChange }: { summa
               <span>to</span>
               <input
                 type="date"
-                aria-label="To date"
+                aria-label="Creation date to"
+                title="Creation date to"
                 value={range.to}
                 min={range.from || undefined}
                 onChange={(e) => {
@@ -180,11 +201,16 @@ export function SupplierProposalsList({ summary, range, onRangeChange }: { summa
                 }}
                 className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
               />
-              {(range.from || range.to) && (
-                <button type="button" onClick={() => onRangeChange({ from: '', to: '' })} className="text-xs font-medium text-brand hover:underline">
-                  Clear
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onRangeChange({ from: '', to: '' })
+                  handleSearchChange('')
+                }}
+                className="text-xs font-medium text-brand hover:underline"
+              >
+                Clear
+              </button>
             </div>
           </div>
           <div className="flex-1 min-h-0 overflow-auto">

@@ -23,7 +23,7 @@ import { fetchCustomerAdvance, fetchWizardDraft, fetchWizardRate, INVOICE_TYPES,
 //  - Type: Standard, Lpo, Export, Commercial Invoice (9), Provisional (10), Final Invoice (11), Final Credit Note (12),
 //    Final Combined (13). The ZRA commercial-invoice field groups show per type exactly like the page
 //    (9: customs/sender/delivery/logistics; 9-13: bank; 10-13: chain references + deductions).
-//  - "Next" / "Save Draft" save the header through wizard_api.php save_draft; the lines go through
+//  - "Next" / "Save Draft" save the header through compta/facture/fapi/wizard.php save_draft; the lines go through
 //    compta/facture/fapi/lines.php; Confirm calls validate_invoice with the chosen way to create the invoice.
 // Not verified live: no invoice was created while building this (newecuenta is live and validating can submit to ZRA).
 
@@ -259,7 +259,7 @@ export function CommercialInvoiceWizard() {
     if (!reopenId) set('projectid', '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [socid])
-  // The customer's unused advance (core/ajax/thirdparty.php), offered on the "validate & pay" option like the page.
+  // The customer's unused advance (core/fapi/thirdparty.php), offered on the "validate & pay" option like the page.
   useEffect(() => {
     setUseAdvance(false)
     if (!socid) {

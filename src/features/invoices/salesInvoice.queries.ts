@@ -23,6 +23,15 @@ export function useSalesInvoice(facid: string | undefined) {
   })
 }
 
+// The classic card's pencils (Payment Terms, Payment Type). compta/facture/fapi/update.php takes them on draft invoices only.
+export function useEditSalesInvoiceField(facid: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { cond_reglement_id: number } | { mode_reglement_id: number }) => fapiPost(`${FAPI}/update.php`, input, { id: facid }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['salesInvoice', facid] }),
+  })
+}
+
 export interface SalesLineInput {
   productId: string
   desc: string
@@ -131,19 +140,29 @@ export function useModifySalesInvoice(facid: string | undefined) {
   })
 }
 
-// Real ajax contract read verbatim from invoice.js's own updateZRA() —
-// identical to this feature's existing useSyncZraInvoice (compta/facture
-// side), confirmed to be the same real endpoint either page's JS calls.
+// "ZRA sync" of an invoice: core/fapi/quicklinks.php type=getzraresponseinvoice&cisInvcNo=<invoice id> (key-authenticated, SB-4 / AN-108, 3 Dec 2026),
+// the same ZRA request and database update as the classic /quicklinks_ajax.php (only ZRA result 000 writes, then the PDF is rebuilt). Answers
+// {invoice_id, ref, code, ok, updated, zra_status, zra_code, message, pdf_regenerated}; 422 bad id, 404 not in the caller's entity, 503 when ZRA cannot be
+// reached (nothing written; the message says so). Not run from this app on live: it talks to ZRA.
+export interface ZraInvoiceSync {
+  invoice_id: number
+  ref: string
+  ok: boolean
+  updated: boolean
+  zra_status?: string
+  zra_code?: string
+  message?: string
+}
+
+export async function syncInvoiceZra(facid: string): Promise<ZraInvoiceSync> {
+  const body = new URLSearchParams({ type: 'getzraresponseinvoice', cisInvcNo: facid })
+  return fapiPost<ZraInvoiceSync>('/core/fapi/quicklinks.php', body)
+}
+
 export function useSyncSalesInvoiceZra(facid: string | undefined) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async () => {
-      const fd = new FormData()
-      fd.set('type', 'getzraresponseinvoice')
-      fd.set('cisInvcNo', facid ?? '')
-      const res = await fetch('/quicklinks_ajax.php', { method: 'POST', credentials: 'same-origin', body: fd })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-    },
+    mutationFn: () => syncInvoiceZra(facid ?? ''),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['salesInvoice', facid] }),
   })
 }
@@ -165,8 +184,11 @@ export interface SalesDraftFormOptions {
 const settingsQuery = {
   queryKey: ['invoices', 'formSettings'],
   queryFn: async (): Promise<{ settings: InvoiceFormSettings; warehouses: SalesWarehouseOption[] }> => {
-    const settings = await fetchInvoiceFormSettings()
-    const res = await fapi.get<{ success: boolean; data?: { items?: Array<{ id: number; ref?: string; label?: string }> } }>('/product/stock/fapi/warehouses.php', { params: { limit: 500 } })
+    // The warehouse list does not depend on the settings (only the "selected" flag does), so both are asked together.
+    const [settings, res] = await Promise.all([
+      fetchInvoiceFormSettings(),
+      fapi.get<{ success: boolean; data?: { items?: Array<{ id: number; ref?: string; label?: string }> } }>('/product/stock/fapi/warehouses.php', { params: { limit: 500 } }),
+    ])
     const warehouses = (res.data?.data?.items ?? []).map((w) => ({ value: String(w.id), label: w.ref ?? w.label ?? '', selected: w.id === settings.default_warehouse_id }))
     return { settings, warehouses }
   },

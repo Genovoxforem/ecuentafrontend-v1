@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { Calculator, FileText, ListChecks, NotebookPen, ShoppingBag, SlidersHorizontal, User } from 'lucide-react'
-import { useAsycudaVendorOptions } from '../asycudaPurchaseInvoice.queries'
+import { useAsycudaDeclarations, useAsycudaVendorOptions } from '../asycudaPurchaseInvoice.queries'
 import { usePurchaseOrderFormOptions } from '../../purchaseOrders/purchaseOrderFapi'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 
-const disabledCls = 'h-9 w-full px-3 rounded-md border border-input-border bg-input-bg text-text-faint text-sm cursor-not-allowed'
 const inputCls = 'h-9 w-full px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 const labelCls = 'text-xs font-medium text-text-muted'
 
@@ -49,18 +48,22 @@ function SectionHead({ icon: Icon, title, subtitle, action }: { icon: typeof Use
   )
 }
 
-// fourn/facture/asycudapurchase.php ("Create Asycuda purchase invoice"), laid out like the classic page: Customer & Invoice
+// fourn/facture/asycudapurchase.php ("Create Asycuda purchase invoice"), laid out like the classic page (compared with 5.10 and newecuenta on
+// 4 Dec 2026: labels, the Type list Standard invoice / Credit Note, no default incoterm, Payment Terms and Currency without a placeholder,
+// the Discount value + % / ZMW of the summary): Customer & Invoice
 // Details, Item Details and Additional Information on the left; Invoice Summary, Totals and Notes on the right.
-// The classic page picks the Supplier Invoice No from the vendor's ASYCUDA declarations ("Select Declaration/Task Code"),
-// loads the declaration's products from asycudaproduct_ajax.php and adds lines / saves the draft or invoice / deletes
-// through invoiceajax.php — all session pages answering HTML, with no JSON (key-authenticated) endpoint. So only the
-// Vendor, the option lists (fourn/commande/fapi/form_options.php, the same lists the classic selects offer) and the plain fields are
-// live here and keep what is typed; the Supplier Invoice No (declaration list), View Products and the three Save/Delete buttons stay
-// disabled until those endpoints exist.
+// The classic page picks the Supplier Invoice No from the ASYCUDA declarations ("Select Declaration/Task Code"), loads the declaration's products
+// from asycudaproduct_ajax.php and adds lines / saves the draft or invoice / deletes through invoiceajax.php. The declaration list is live here
+// (fourn/facture/fapi/asycudapurchase.php?action=declarations, API #541; newecuenta holds 0 declarations, so it lists none there). The same endpoint
+// has action=products and the writes save_draft / validate / delete / add_line / update_line / delete_line, but the API document prints neither the item
+// keys of the products read nor the request body of the writes (and no declaration exists on newecuenta to read them from), so View Products and the three
+// Save/Delete buttons stay disabled instead of posting a guessed body. Vendor, the option lists (fourn/commande/fapi/form_options.php) and the plain
+// fields are live and keep what is typed.
 export function AsycudaPurchaseInvoiceCreate() {
   const { data: vendors, isLoading, isError } = useAsycudaVendorOptions()
   const [vendorId, setVendorId] = useState('')
   const { data: options } = usePurchaseOrderFormOptions(vendorId || undefined)
+  const { data: declarations, isLoading: declarationsLoading, isError: declarationsError } = useAsycudaDeclarations(vendorId ? Number(vendorId) : undefined)
   const selectedVendor = vendors?.find((v) => v.id === Number(vendorId))
   const today = new Date().toISOString().slice(0, 10)
   const d = options?.defaults
@@ -70,9 +73,10 @@ export function AsycudaPurchaseInvoiceCreate() {
   const setVal = (key: string) => (e: { target: { value: string } }) => setVals((prev) => ({ ...prev, [key]: e.target.value }))
   const pick = (list: Array<{ value: number | string; label: string }> | undefined, id: number | string | undefined) => list?.find((o) => String(o.value) === String(id ?? ''))?.label
 
-  const select = (key: string, placeholder: string, list: Array<{ value: number | string; label: string }> | undefined, current?: number | string) => (
-    <select className={inputCls} value={val(key, current != null && pick(list, current) ? current : undefined)} onChange={setVal(key)}>
-      <option value="">{placeholder}</option>
+  // placeholder null = the classic select has none: the first option (or the default) is the value, as the browser shows it.
+  const select = (key: string, placeholder: string | null, list: Array<{ value: number | string; label: string }> | undefined, current?: number | string) => (
+    <select className={inputCls} value={val(key, current != null && pick(list, current) ? current : placeholder === null ? list?.[0]?.value : undefined)} onChange={setVal(key)}>
+      {placeholder !== null && <option value="">{placeholder}</option>}
       {list?.map((o, i) => (
         <option key={`${String(o.value)}-${i}`} value={String(o.value)}>
           {o.label}
@@ -83,14 +87,15 @@ export function AsycudaPurchaseInvoiceCreate() {
 
   return (
     <div className="-m-6 flex flex-1 flex-col">
-      <div className="flex-1 px-[16px] py-3">
+      <div className="flex flex-1 flex-col px-[16px] py-3">
         <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold text-text!">
           <ShoppingBag size={18} className="text-brand" />
           Create Asycuda purchase invoice
         </h2>
 
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_380px]">
-          <div className="space-y-4">
+        <div className="grid flex-1 grid-cols-1 gap-4 xl:grid-cols-[1fr_380px]">
+          {/* Both columns are as tall as the taller one; the last card of each fills the rest, so they end level. */}
+          <div className="flex min-w-0 flex-col gap-4">
             <Card className="!h-auto">
               <SectionHead icon={User} title="Customer & InvoiceDetails" subtitle="Customer, reference, date, type, currency & project" />
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -106,23 +111,30 @@ export function AsycudaPurchaseInvoiceCreate() {
                   {isError && <p className="text-xs text-danger">Could not load vendors.</p>}
                   {selectedVendor && <p className={`text-xs ${selectedVendor.tpin ? 'text-success-fg' : 'text-danger'}`}>{selectedVendor.tpin ? `Tpin: ${selectedVendor.tpin}` : 'Vendor Not Registered With ZRA'}</p>}
                 </Field>
-                <Field label="Supplier Invoice No" required>
-                  <select disabled className={disabledCls}>
-                    <option>Select Declaration/Task Code</option>
+                <Field label="Declaration reference" required>
+                  <select value={val('declaration')} onChange={setVal('declaration')} className={inputCls} disabled={declarationsLoading}>
+                    <option value="">{declarationsLoading ? 'Loading declarations…' : 'Select Declaration/Task Code'}</option>
+                    {declarations?.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
                   </select>
+                  {declarationsError && <p className="text-xs text-danger">Could not load the declarations.</p>}
                 </Field>
                 <Field label="Invoice date" required>
                   <DateNow value={val('invoiceDate', today)} onChange={(v) => setVals((p) => ({ ...p, invoiceDate: v }))} today={today} />
                 </Field>
                 <Field label="Project">{select('project', 'Select a project', options?.projects, d?.project_id || undefined)}</Field>
                 <Field label="Type" required>
-                  <select className={inputCls} value="standard" onChange={() => undefined}>
-                    <option value="standard">Standard invoice</option>
+                  <select className={inputCls} value={val('type', '0')} onChange={setVal('type')}>
+                    <option value="0">Standard invoice</option>
+                    <option value="2">Credit Note</option>
                   </select>
                 </Field>
                 <Field label="Incoterms">
                   <div className="flex items-stretch gap-2">
-                    {select('incoterm', 'Select a incoterms', options?.incoterms, d?.incoterm_id || undefined)}
+                    {select('incoterm', 'Select a incoterms', options?.incoterms)}
                     <input className={inputCls} aria-label="Incoterms location" value={val('incotermLocation')} onChange={setVal('incotermLocation')} />
                   </div>
                 </Field>
@@ -172,7 +184,7 @@ export function AsycudaPurchaseInvoiceCreate() {
               </div>
             </Card>
 
-            <Card className="!h-auto">
+            <Card className="!h-auto flex-1">
               <SectionHead icon={SlidersHorizontal} title="Additional Information" subtitle="Warehouse, payment" />
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <Field label="Warehouse" required>
@@ -188,11 +200,11 @@ export function AsycudaPurchaseInvoiceCreate() {
                   {select('paymentMode', 'Select a payment type', options?.payment_modes, d?.payment_mode_id || undefined)}
                 </Field>
                 <Field label="Payment Terms" required>
-                  {select('paymentTerm', 'Select payment terms', options?.payment_terms, d?.payment_term_id || undefined)}
+                  {select('paymentTerm', null, options?.payment_terms, d?.payment_term_id || undefined)}
                 </Field>
                 <Field label="Currency" required>
                   {/* form_options.php lists a currency once per stored rate (17 USD rows on newecuenta); shown once per code. */}
-                  {select('currency', 'Select a currency', options?.currencies.filter((c, i, all) => all.findIndex((x) => x.value === c.value) === i), d?.currency_code || undefined)}
+                  {select('currency', null, options?.currencies.filter((c, i, all) => all.findIndex((x) => x.value === c.value) === i), d?.currency_code || undefined)}
                 </Field>
                 <Field label="Upload Documents">
                   {/* File boxes are left out of the shared control-height rule in index.css, so the height is set here to match the selects and text boxes beside it. */}
@@ -205,7 +217,6 @@ export function AsycudaPurchaseInvoiceCreate() {
             </Card>
           </div>
 
-          {/* A flex column: the Notes card takes the height left under the other two, so the right side ends level with the left. */}
           <div className="flex flex-col gap-4">
             <Card className="!h-auto space-y-2 text-sm">
               <SectionHead icon={Calculator} title="Invoice Summary" subtitle="Totals, VAT & balance" />
@@ -215,7 +226,6 @@ export function AsycudaPurchaseInvoiceCreate() {
                   ['Total (excl. tax)', '0.00 ZMW'],
                   ['Items', '0 (0)'],
                   ['Total (inc. tax)', '0.00 ZMW'],
-                  ['Paid Amount', '0.00 ZMW'],
                 ] as const
               ).map(([label, value]) => (
                 <div key={label} className="flex items-center justify-between text-text-muted">
@@ -223,6 +233,20 @@ export function AsycudaPurchaseInvoiceCreate() {
                   <span className="font-semibold text-text!">{value}</span>
                 </div>
               ))}
+              <div className="flex items-center justify-between gap-2 text-text-muted">
+                <span>Discount :</span>
+                <div className="flex gap-1">
+                  <input type="number" step="0.01" min="0" placeholder="0.00" aria-label="Discount" value={val('discount')} onChange={setVal('discount')} className={`${inputCls} !w-24 text-right`} />
+                  <select aria-label="Discount type" value={val('discountType', 'percent')} onChange={setVal('discountType')} className={`${inputCls} !w-20`}>
+                    <option value="percent">%</option>
+                    <option value="amount">ZMW</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-text-muted">
+                <span>Paid Amount :</span>
+                <span className="font-semibold text-text!">0.00 ZMW</span>
+              </div>
               <label className="flex items-center gap-2 text-text-muted">
                 <input type="checkbox" checked={val('advance') === '1'} onChange={(e) => setVals((p) => ({ ...p, advance: e.target.checked ? '1' : '' }))} /> UseAdvancePayment :
               </label>
@@ -274,7 +298,7 @@ export function AsycudaPurchaseInvoiceCreate() {
               key={label}
               type="button"
               disabled
-              title="Needs a JSON endpoint for the Asycuda purchase invoice (the classic page posts invoiceajax.php)"
+              title="Not built yet: asycudapurchase.php has this write, but the API document does not print its request body, so it is not posted from here"
               className={`px-4 py-2 rounded-md text-sm font-medium opacity-60 cursor-not-allowed ${
                 label === 'Delete' ? 'bg-danger text-white' : label === 'Save as Invoice' ? 'bg-brand text-white' : 'border border-border text-text-muted'
               }`}

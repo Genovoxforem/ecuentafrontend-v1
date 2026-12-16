@@ -1,19 +1,21 @@
 import { useMemo, useState, type ComponentType, type ReactNode } from 'react'
-import { Download, Plus } from 'lucide-react'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
+import { Download, Plus, X } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { ListPagination } from '../../../shared/components/ListPagination'
+import { StickyListLayout, STICKY_THEAD } from '../../../shared/components/layout/StickyListLayout'
 import { inputClasses } from '../../../shared/components/forms/FormField'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { downloadSemicolonCsv } from '../../../utils/csvDownload'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useSetupList, useSetupWrite } from '../assetSetup.data'
 import { METHOD_LABEL, int, type DepMethod, type SetupEntity, type SetupItem } from '../assetModels'
-import { AssetKpi, Badge, EmptyState, FormDialog, KpiRow, NoticeStrip, PageHeading, Segmented, AssetSubNav, ClassicViewLink } from './AssetUi'
+import { AssetKpi, Badge, EmptyState, FormDialog, KpiRow, NoticeStrip, PageHeading, Segmented, AssetSubNav } from './AssetUi'
 import { DANGER_GHOST_BTN, GHOST_BTN, PRIMARY_BTN, TD, TDR, TH, failureText, useNotice, type FieldSpec, type FormItem, type FormValues } from '../assetUiHelpers'
+import { AssetApiError } from '../assetService'
 
 // The four Fixed Asset setup pages (classic asset/setup/types.php, categories.php, groups.php, insurers.php) are one component here, as they
 // are one script there (asset/js/setup.js): the columns, the form fields and their wording are that script's schema, the data is
-// asset/api/setup.php?entity=…&action=list, and a save / toggle / delete is a POST to the same address.
+// asset/fapi/setup.php?entity=…&action=list, and a save / toggle / delete is a POST to the same address.
 interface Schema {
   title: string
   blurb: string
@@ -24,7 +26,12 @@ interface Schema {
   fields: Array<FieldSpec | { section: string }>
 }
 
+// setup.js METHODS: the four methods, "No depreciation" included (a type that is never depreciated).
 const METHOD_OPTIONS = (Object.keys(METHOD_LABEL) as DepMethod[]).map((m) => ({ id: m, label: METHOD_LABEL[m] }))
+
+// The classic page title and subtitle of every setup section (asset/js/app.js ROUTES.setup).
+const SETUP_TITLE = 'Asset setup'
+const SETUP_SUB = 'Types, categories, groups and insurers.'
 
 function ruleText(it: SetupItem): string {
   const lifeMonths = Number(it.life_months) || 0
@@ -34,6 +41,7 @@ function ruleText(it: SetupItem): string {
   if (it.method === 'linear') return lifeMonths ? `${Math.round((lifeMonths / 12) * 10) / 10} yrs${residual}` : 'life not set'
   if (it.method === 'declining') return rate ? `${rate}% / yr${residual}` : 'rate not set'
   if (it.method === 'units') return units ? `${int(units)} ${it.unit_label || 'units'}` : 'units not set'
+  if (it.method === 'none') return 'not depreciated'
   return ''
 }
 
@@ -72,14 +80,14 @@ const SCHEMAS: Record<SetupEntity, Schema> = {
       { key: 'rate', label: 'Annual rate %', type: 'num', placeholder: '25', show: (x) => x.method === 'declining' },
       { key: 'total_units', label: 'Lifetime units', type: 'num', placeholder: '300000', show: (x) => x.method === 'units' },
       { key: 'unit_label', label: 'Unit', placeholder: 'km', max: 16, show: (x) => x.method === 'units' },
-      { key: 'residual_pct', label: 'Residual value %', type: 'num', placeholder: '0' },
+      { key: 'residual_pct', label: 'Residual value %', type: 'num', placeholder: '0', show: (x) => x.method === 'linear' || x.method === 'declining' || x.method === 'units' },
       { section: 'Ledger accounts' },
-      { key: 'account_asset', label: 'Asset (cost)', type: 'account' },
+      { key: 'account_asset', label: 'Asset (cost)', type: 'account', required: true },
       { key: 'account_accum', label: 'Accumulated depreciation', type: 'account' },
       { key: 'account_expense', label: 'Depreciation expense', type: 'account' },
       { key: 'account_income', label: 'Appreciation / income', type: 'account' },
-      { key: 'account_gain', label: 'Gain on disposal', type: 'account' },
-      { key: 'account_loss', label: 'Loss on disposal', type: 'account' },
+      { key: 'account_gain', label: 'Gain on disposal', type: 'account', required: true },
+      { key: 'account_loss', label: 'Loss on disposal', type: 'account', required: true },
       { section: 'Notes' },
       { key: 'note', label: 'Note', type: 'textarea' },
     ],
@@ -154,6 +162,10 @@ export function AssetSetupPage({ entity, icon }: { entity: SetupEntity; icon: Co
   const [search, setSearch] = useState('')
   const [showFilter, setShowFilter] = useState<'all' | 'active' | 'inactive'>('all')
   const [editor, setEditor] = useState<{ item: SetupItem | null } | null>(null)
+  // acws-list.js state of the classic list: sorted on the first column ascending, 15 rows a page (15 / 25 / 50 / 100).
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: schema.cols[0].key, dir: 'asc' })
+  const [per, setPer] = useState(15)
+  const [page, setPage] = useState(1)
 
   const items = list.data?.items ?? []
   const meta = list.data?.meta
@@ -168,15 +180,27 @@ export function AssetSetupPage({ entity, icon }: { entity: SetupEntity; icon: Co
 
   const rows = useMemo(() => {
     const q = search.toLowerCase()
-    return items.filter((it) => {
+    const kept = items.filter((it) => {
       if (showFilter === 'active' && !isActive(it)) return false
       if (showFilter === 'inactive' && isActive(it)) return false
       if (!q) return true
       return schema.cols.some((c) => String(it[c.key] ?? '').toLowerCase().includes(q))
     })
+    const sign = sort.dir === 'asc' ? 1 : -1
+    return [...kept].sort((a, b) => {
+      const x = a[sort.key]
+      const y = b[sort.key]
+      const nx = Number(x)
+      const ny = Number(y)
+      if (x !== '' && y !== '' && x != null && y != null && !Number.isNaN(nx) && !Number.isNaN(ny)) return (nx - ny) * sign
+      return String(x ?? '').localeCompare(String(y ?? ''), undefined, { numeric: true, sensitivity: 'base' }) * sign
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, search, showFilter, schema, entity])
+  }, [items, search, showFilter, schema, entity, sort])
 
+  const pages = Math.max(1, Math.ceil(rows.length / per))
+  const cur = Math.min(page, pages)
+  const shown = rows.slice((cur - 1) * per, cur * per)
   const active = items.filter(isActive).length
   const used = items.filter((it) => (it.in_use ?? 0) > 0).length
   const nameKey = schema.cols[0].key
@@ -223,21 +247,28 @@ export function AssetSetupPage({ entity, icon }: { entity: SetupEntity; icon: Co
     )
   }
 
-  return (
-    <div className="space-y-4">
-      <InBanner>
-        {can && (
-          <button type="button" className={PRIMARY_BTN} onClick={() => setEditor({ item: null })}>
-            <Plus size={14} /> New {schema.noun}
-          </button>
-        )}
-      </InBanner>
+  const sortBy = (key: string) => setSort((s) => ({ key, dir: s.key === key && s.dir === 'asc' ? 'desc' : 'asc' }))
+  const clear = () => {
+    setSearch('')
+    setShowFilter('all')
+    setPage(1)
+  }
 
-      <PageHeading icon={icon} title={schema.title} action={<ClassicViewLink view={entity} />}>
-        {schema.blurb}
-      </PageHeading>
-      <AssetSubNav group="setup" active={entity} />
-      <NoticeStrip notice={notice} />
+  return (
+    // The same frame as the Fixed assets list: title and tabs stay at the top, the rows scroll inside the card and the pager sits in the
+    // page footer (the shared ListPagination), also when the list is short.
+    <StickyListLayout
+      header={
+        <>
+          <PageHeading icon={icon} title={SETUP_TITLE}>
+            {SETUP_SUB}
+          </PageHeading>
+          <AssetSubNav group="main" active="setup" />
+          <AssetSubNav group="setup" active={entity} />
+          <NoticeStrip notice={notice} />
+        </>
+      }
+    >
 
       {list.isLoading && <LegacyLoadingCard label={`Loading ${schema.title.toLowerCase()}…`} />}
       {list.isError && <LegacyErrorCard title={`Couldn't load ${schema.title.toLowerCase()}`} message={list.error instanceof Error ? list.error.message : 'Unknown error.'} onRetry={() => list.refetch()} />}
@@ -257,96 +288,137 @@ export function AssetSetupPage({ entity, icon }: { entity: SetupEntity; icon: Co
             <AssetKpi label="In use" value={int(used)} note="linked to assets or invoices" />
           </KpiRow>
 
-          <Card className="!h-auto !p-0">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-3">
+          <Card className="!h-auto !p-0 flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border p-3">
               <div className="flex flex-wrap items-center gap-2">
-                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={schema.search} aria-label="Search" className={`${inputClasses} !w-64`} />
                 {hasToggle && (
                   <Segmented
                     label="Status"
                     options={[['all', 'All'], ['active', 'Active'], ['inactive', 'Inactive']]}
                     value={showFilter}
-                    onChange={setShowFilter}
+                    onChange={(v) => {
+                      setShowFilter(v)
+                      setPage(1)
+                    }}
                   />
                 )}
               </div>
-              <button type="button" className={GHOST_BTN} onClick={exportCsv}>
-                <Download size={14} /> CSV
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Rows per page"
+                  value={per}
+                  onChange={(e) => {
+                    setPer(Number(e.target.value))
+                    setPage(1)
+                  }}
+                  className={`${inputClasses} !w-auto`}
+                >
+                  {[15, 25, 50, 100].map((n) => (
+                    <option key={n} value={n}>
+                      {n} / page
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className={GHOST_BTN} onClick={exportCsv}>
+                  <Download size={14} /> CSV
+                </button>
+                {can && (
+                  <button type="button" className={PRIMARY_BTN} onClick={() => setEditor({ item: null })}>
+                    <Plus size={14} /> New {schema.noun}
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2 border-b border-border p-3">
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setPage(1)
+                }}
+                placeholder={schema.search}
+                aria-label="Search"
+                className={`${inputClasses} flex-1`}
+              />
+              <button type="button" className={GHOST_BTN} title="Clear all filters" onClick={clear}>
+                <X size={14} /> Clear
               </button>
             </div>
 
             {rows.length === 0 ? (
-              items.length ? (
-                <EmptyState title="No match">Change the search or filter.</EmptyState>
-              ) : (
-                <EmptyState title={`No ${schema.noun} yet`}>{can ? 'Create the first one to get started.' : 'Ask an administrator to set these up.'}</EmptyState>
-              )
+              <EmptyState title={`No ${schema.noun} yet`}>{can ? 'Create the first one to get started.' : 'Ask an administrator to set these up.'}</EmptyState>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-surface">
-                      {schema.cols.map((c) => (
-                        <th key={c.key} className={TH}>
-                          {c.header}
-                        </th>
-                      ))}
-                      <th className={TH}>Status</th>
-                      <th className={`${TH} text-right`}>Used by</th>
-                      {can && <th className={TH} />}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((it) => (
-                      <tr key={it.id} className="border-b border-border last:border-0">
-                        {schema.cols.map((c) => {
-                          const v = it[c.key]
-                          const cell = c.render ? (
-                            c.render(v, it)
-                          ) : v === '' || v === null || v === undefined ? (
-                            <span className="text-text-muted">—</span>
-                          ) : (
-                            <span className={`${c.mono ? 'font-mono text-xs' : ''} ${c.muted ? 'text-text-muted' : ''} ${c.asTyped ? 'normal-case' : ''}`}>{String(v)}</span>
-                          )
-                          return (
-                            <td key={c.key} className={TD}>
-                              {c.main ? <b>{cell}</b> : cell}
-                            </td>
-                          )
-                        })}
-                        <td className={TD}>{isActive(it) ? <Badge tone="ok">Active</Badge> : <Badge>Inactive</Badge>}</td>
-                        <td className={TDR}>{it.in_use ? int(it.in_use) : <span className="text-text-muted">0</span>}</td>
-                        {can && (
-                          <td className={`${TD} whitespace-nowrap text-right`}>
-                            <div className="inline-flex gap-1.5">
-                              <button type="button" className={GHOST_BTN} aria-label={`Edit ${String(it[nameKey] ?? '')}`} onClick={() => setEditor({ item: it })}>
-                                Edit
-                              </button>
-                              {hasToggle && (
-                                <button type="button" className={GHOST_BTN} disabled={write.isPending} onClick={() => run('toggle', { id: it.id })}>
-                                  {isActive(it) ? 'Deactivate' : 'Activate'}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className={DANGER_GHOST_BTN}
-                                aria-label={`Delete ${String(it[nameKey] ?? '')}`}
-                                disabled={!!it.in_use || write.isPending}
-                                title={it.in_use ? 'In use — deactivate instead' : undefined}
-                                onClick={() => remove(it)}
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </td>
-                        )}
+              <>
+                <div className="flex-1 min-h-0 overflow-auto">
+                  <table data-no-autopage className="w-full text-sm">
+                    <thead className={STICKY_THEAD}>
+                      <tr className="border-b border-border bg-surface">
+                        {schema.cols.map((c) => (
+                          <th key={c.key} className={TH} aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                            <button type="button" onClick={() => sortBy(c.key)} className="uppercase tracking-wide hover:text-text">
+                              {c.header}
+                              {sort.key === c.key ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}
+                            </button>
+                          </th>
+                        ))}
+                        <th className={TH}>Status</th>
+                        <th className={`${TH} text-right`}>Used by</th>
+                        {can && <th className={TH} />}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {shown.map((it) => (
+                        <tr key={it.id} className="border-b border-border last:border-0">
+                          {schema.cols.map((c) => {
+                            const v = it[c.key]
+                            const cell = c.render ? (
+                              c.render(v, it)
+                            ) : v === '' || v === null || v === undefined ? (
+                              <span className="text-text-muted">—</span>
+                            ) : (
+                              <span className={`${c.mono ? 'font-mono text-xs' : ''} ${c.muted ? 'text-text-muted' : ''} ${c.asTyped ? 'normal-case' : ''}`}>{String(v)}</span>
+                            )
+                            return (
+                              <td key={c.key} className={TD}>
+                                {c.main ? <b>{cell}</b> : cell}
+                              </td>
+                            )
+                          })}
+                          <td className={TD}>{isActive(it) ? <Badge tone="ok">Active</Badge> : <Badge>Inactive</Badge>}</td>
+                          <td className={TDR}>{it.in_use ? int(it.in_use) : <span className="text-text-muted">0</span>}</td>
+                          {can && (
+                            <td className={`${TD} whitespace-nowrap text-right`}>
+                              <div className="inline-flex gap-1.5">
+                                <button type="button" className={GHOST_BTN} aria-label={`Edit ${String(it[nameKey] ?? '')}`} onClick={() => setEditor({ item: it })}>
+                                  Edit
+                                </button>
+                                {hasToggle && (
+                                  <button type="button" className={GHOST_BTN} disabled={write.isPending} onClick={() => run('toggle', { id: it.id })}>
+                                    {isActive(it) ? 'Deactivate' : 'Activate'}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className={DANGER_GHOST_BTN}
+                                  aria-label={`Delete ${String(it[nameKey] ?? '')}`}
+                                  disabled={!!it.in_use || write.isPending}
+                                  title={it.in_use ? 'In use — deactivate instead' : undefined}
+                                  onClick={() => remove(it)}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </Card>
+          <ListPagination page={cur} perPage={per} total={rows.length} onPageChange={setPage} />
         </>
       )}
 
@@ -359,11 +431,18 @@ export function AssetSetupPage({ entity, icon }: { entity: SetupEntity; icon: Co
           okLabel={editor.item ? 'Save' : 'Create'}
           onClose={() => setEditor(null)}
           onSave={async (values) => {
+            // setup.js: the accumulated-depreciation and expense accounts are required unless the method is "No depreciation".
+            if (entity === 'types' && values.method !== 'none') {
+              const missing: Record<string, string> = {}
+              for (const k of ['account_accum', 'account_expense']) if (avail.includes(k) && !values[k]) missing[k] = 'Required'
+              // as the classic form: "Required" under each field, no other message
+              if (Object.keys(missing).length) throw new AssetApiError('', 422, missing)
+            }
             const reply = await write.mutateAsync({ action: 'save', body: { ...(editor.item ? { id: editor.item.id } : {}), ...values } })
             show(reply.message || 'Saved')
           }}
         />
       )}
-    </div>
+    </StickyListLayout>
   )
 }

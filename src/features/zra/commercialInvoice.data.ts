@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
+import { fapi } from '../../api/axios'
 
-// The "New invoice - Wizard" (compta/facture/card-wizard.php) saves through the session-authenticated
-// compta/facture/api/wizard_api.php. Contract, read from the page's own script (invoice-wizard.js) and from live GETs on
-// newecuenta on 11 Nov 2026 (no write was sent):
+// The "New invoice - Wizard" (compta/facture/card-wizard.php) on key-authenticated compta/facture/fapi/wizard.php (API #520, 4 Dec 2026),
+// replacing the session-only compta/facture/api/wizard_api.php: the same five actions, class calls and rules. The backend compared 12 reads
+// with the classic JSON on newecuenta and the writes on its whtest clone (rows equal column by column); with ZRA unreachable validate_invoice
+// answers 503 and writes nothing. No write was sent from here. Contract (unchanged from the classic file, read 11 Nov 2026):
 //   GET  ?action=bootstrap&socid=N  -> { company_currency, currencies[{code,name,rate}], invoice_types[0,6,7,9..13], zra_enabled,
 //        ci_enabled, pi_enabled, ci{ zambia_ports{}, destination_incoterms{}, departure_incoterms{}, banks{},
 //        issued_commercial_invoices[{invc_no,ref,status}], issued_provisional_invoices[] }, permissions{create,validate} }
@@ -14,7 +15,7 @@ import { looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../share
 //        -> { success, data: { invoice_id, ref, status_label, customer_name, total_*, paid_amount, remain, zra{...}, pdf_url } }
 // The lines of the draft go through compta/facture/fapi/lines.php (see src/api/invoices.ts).
 
-export const WIZARD_API = '/compta/facture/api/wizard_api.php'
+export const WIZARD_API = '/compta/facture/fapi/wizard.php'
 
 export const INVOICE_TYPES = [
   { value: 0, label: 'Standard invoice' },
@@ -72,21 +73,14 @@ interface Envelope<T> {
   errors?: Record<string, string[]> | unknown[]
 }
 
-async function readEnvelope<T>(res: Response): Promise<Envelope<T>> {
-  const text = await res.text()
-  if (looksLikeLegacyLoginPageText(text)) throw new WizardError(NOT_SIGNED_IN_MESSAGE, 401)
-  try {
-    return JSON.parse(text) as Envelope<T>
-  } catch {
-    throw new WizardError(res.ok ? 'The backend did not answer in JSON.' : `Legacy backend returned ${res.status}.`, res.status)
-  }
-}
-
 const fieldErrors = (e: Envelope<unknown>['errors']): Record<string, string[]> => (e && !Array.isArray(e) && typeof e === 'object' ? (e as Record<string, string[]>) : {})
 
+// Every answer is read (no throw on a status) so a 409 / 422 keeps its message and field errors.
+const keepStatus = { validateStatus: () => true }
+
 async function wizardGet<T>(params: Record<string, string>): Promise<T> {
-  const res = await fetch(`${WIZARD_API}?${new URLSearchParams(params)}`, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-  const body = await readEnvelope<T>(res)
+  const res = await fapi.get<Envelope<T>>(WIZARD_API, { params, ...keepStatus })
+  const body = res.data ?? {}
   if (!body.success || body.data === undefined) throw new WizardError(body.message || `Request failed (${res.status}).`, res.status)
   return body.data
 }
@@ -94,13 +88,13 @@ async function wizardGet<T>(params: Record<string, string>): Promise<T> {
 async function wizardPost<T>(fields: Record<string, string>): Promise<T> {
   const fd = new FormData()
   for (const [k, v] of Object.entries(fields)) fd.set(k, v)
-  let res: Response
+  let res
   try {
-    res = await fetch(WIZARD_API, { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' }, body: fd })
+    res = await fapi.post<Envelope<T>>(WIZARD_API, fd, keepStatus)
   } catch {
     throw new WizardError('Network error — your changes are NOT saved. Try again.', 0, {}, true)
   }
-  const body = await readEnvelope<T>(res)
+  const body = res.data ?? {}
   if (body.success && body.data !== undefined) return body.data
   const data = body.data as { requires_reconciliation?: boolean } | undefined
   if (res.status === 409) throw new WizardError(body.message || 'Conflict: the draft changed elsewhere. Reload the page.', 409)
@@ -191,10 +185,10 @@ export function fetchWizardDraft(invoiceId: number): Promise<WizardDraft> {
   return wizardGet<WizardDraft>({ action: 'get_draft', invoice_id: String(invoiceId) })
 }
 
-// core/ajax/thirdparty.php?action=fetch: the customer's unused advance and the id the validation needs to apply it.
+// The customer's unused advance and the id the validation needs to apply it: GET core/fapi/thirdparty.php?id= (API #519, 4 Dec 2026; all 28
+// classic fields equal on newecuenta), replacing core/ajax/thirdparty.php?action=fetch.
 export async function fetchCustomerAdvance(socid: string): Promise<{ amount: number; id: number }> {
-  const res = await fetch(`/core/ajax/thirdparty.php?${new URLSearchParams({ action: 'fetch', id: socid })}`, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-  const body = await readEnvelope<unknown>(res)
-  const d = body as unknown as { customer_advance?: number | string; customer_advance_id?: number | string }
+  const res = await fapi.get<Envelope<{ customer_advance?: number | string; customer_advance_id?: number | string }>>('/core/fapi/thirdparty.php', { params: { id: socid } })
+  const d = res.data?.data ?? {}
   return { amount: Number(d.customer_advance) || 0, id: Number(d.customer_advance_id) || 0 }
 }

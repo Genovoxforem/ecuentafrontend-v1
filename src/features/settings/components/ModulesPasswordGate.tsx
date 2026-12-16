@@ -1,9 +1,13 @@
 import { useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { LoaderCircle, X } from 'lucide-react'
 import { verifyModulesPassword } from '../modulesPassword.data'
 
 // The "Login for Modules" dialog of the classic admin/modules.php: one password field, "Back to Home" and "Login", and a close icon (which also leaves the page).
-// onUnlock runs when the password is accepted; onBack when the user leaves (Back to Home or the close icon).
+// As on the classic page it is modal over a dark backdrop that covers the whole window, menus and top bar included (static: a click outside or Esc
+// does not close it), centred. Rendered into document.body because the page area is its own stacking context.
+// onUnlock runs when the password is accepted; onBack when the user leaves (Back to Home or the close icon). The classic close icon leaves the dialog
+// open (checked 12 Dec 2026, see the bug list); here it goes home like Back to Home rather than doing nothing.
 export function ModulesPasswordGate({ onUnlock, onBack }: { onUnlock: () => void; onBack: () => void }) {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -23,9 +27,9 @@ export function ModulesPasswordGate({ onUnlock, onBack }: { onUnlock: () => void
     }
   }
 
-  return (
-    <div className="flex justify-center px-4 py-16">
-      <div role="dialog" aria-modal="false" aria-labelledby="modules-login-title" className="w-full max-w-md rounded-lg border border-border bg-surface shadow-sm">
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="modules-login-title" className="w-full max-w-md rounded-lg border border-border bg-surface shadow-lg">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
           <h2 id="modules-login-title" className="text-xl font-normal text-text!">Login for Modules</h2>
           <button type="button" aria-label="Close" onClick={onBack} className="text-danger/60 hover:text-danger">
@@ -59,6 +63,7 @@ export function ModulesPasswordGate({ onUnlock, onBack }: { onUnlock: () => void
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

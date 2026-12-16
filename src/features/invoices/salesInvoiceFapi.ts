@@ -17,6 +17,17 @@ const num = (v: unknown) => Number(v) || 0
 const money = (v: unknown) => num(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const str = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 
+const INVOICE_TYPE_LABELS: Record<string, string> = {
+  '0': 'Standard',
+  '2': 'Credit note',
+  '8': 'Debit note',
+  '9': 'Commercial invoice',
+  '10': 'Provisional invoice',
+  '11': 'Final invoice',
+  '12': 'Final credit note',
+  '13': 'Final combined invoice',
+}
+
 function paymentBadgeClass(code: string): string {
   switch (code) {
     case 'paid':
@@ -29,6 +40,16 @@ function paymentBadgeClass(code: string): string {
     default:
       return 'bg-secondary'
   }
+}
+
+// get.php sends discount_info as an object ({ blocks: [{ kind, text }] }); the classic card prints "No Discount" when the invoice has none.
+function discountText(d: Raw): string {
+  if (typeof d.discount_info === 'string' && d.discount_info) return d.discount_info
+  const blocks: Raw[] = Array.isArray(d.discount_info?.blocks) ? d.discount_info.blocks : []
+  const applied = blocks.filter((b) => b.kind !== 'none').map((b) => str(b.text)).filter(Boolean)
+  if (applied.length) return applied.join(' · ')
+  if (num(d.remise_percent)) return `${num(d.remise_percent)}%`
+  return num(d.remise_absolue) ? money(d.remise_absolue) : 'No Discount'
 }
 
 function mapLine(l: Raw, seq: number): SalesInvoiceLine {
@@ -72,6 +93,7 @@ function mapLine(l: Raw, seq: number): SalesInvoiceLine {
     lot_number: str(l.lot_number),
     lot_eatby: str(l.lot_eatby),
     lot_sellby: str(l.lot_sellby),
+    expiry_date: str(l.expiry_date),
     fk_unit: num(l.fk_unit),
     packing_unit_label: str(l.packing_unit_label),
     packing_factor: num(l.packing_factor),
@@ -116,7 +138,7 @@ export function fapiToSalesInvoice(d: Raw): SalesInvoiceData {
       payment_status: str(d.payment_status),
       payment_status_class: paymentBadgeClass(str(d.payment_status_code)),
       type: str(d.type),
-      type_label: str(d.type_label),
+      type_label: str(d.type_label) || INVOICE_TYPE_LABELS[str(d.type)] || '',
       socid: str(d.socid ?? d.fk_soc),
       date: usDate(d.invoice_date),
       date_due: usDate(d.due_date),
@@ -134,8 +156,9 @@ export function fapiToSalesInvoice(d: Raw): SalesInvoiceData {
       multicurrency_total_ht_f: money(d.multicurrency_total_ht),
       multicurrency_total_tva_f: money(d.multicurrency_total_tva ?? d.multicurrency_total_vat),
       multicurrency_total_ttc_f: money(d.multicurrency_total_ttc),
-      // get.php leaves discount_info null; the classic card then prints "No Discount" (no percent or absolute discount).
-      discount_info: str(d.discount_info) || (!num(d.remise_percent) && !num(d.remise_absolue) ? 'No Discount' : ''),
+      discount_info: discountText(d),
+      fk_facture_source: num(d.fk_facture_source),
+      lpo_number: str(d.lpo_number),
       mode_reglement: str(d.mode_reglement?.code),
       mode_reglement_label: str(d.mode_reglement?.label),
       mode_reglement_id: num(d.mode_reglement?.id ?? d.mode_reglement_id),

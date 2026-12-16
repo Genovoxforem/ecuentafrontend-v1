@@ -28,6 +28,7 @@ const prefetchMap: Record<string, () => Promise<unknown>> = {
   '/products': () => import('../modules/products/ProductAreaModule').then((m) => ({ default: m.ProductAreaModule })),
   '/products/list': () => import('../modules/products/ProductsListModule').then((m) => ({ default: m.ProductsListModule })),
   '/products/create': () => import('../modules/products/ProductCreateModule').then((m) => ({ default: m.ProductCreateModule })),
+  '/services/area': () => import('../modules/products/ProductAreaModule').then((m) => ({ default: m.ProductAreaModule })),
   '/services/list': () => import('../modules/products/ServicesListModule').then((m) => ({ default: m.ServicesListModule })),
   '/products/statistics': () => import('../modules/products/ProductStatisticsModule').then((m) => ({ default: m.ProductStatisticsModule })),
 
@@ -81,6 +82,8 @@ const prefetchMap: Record<string, () => Promise<unknown>> = {
   // Settings
   '/settings/setup': () => import('../modules/settings/SetupLandingModule').then((m) => ({ default: m.SetupLandingModule })),
   '/settings/company': () => import('../modules/settings/CompanyOrganizationModule').then((m) => ({ default: m.CompanyOrganizationModule })),
+  '/settings/application-update': () =>
+    import('../modules/settings/ApplicationUpdateSettingsModule').then((m) => ({ default: m.ApplicationUpdateSettingsModule })),
 
   // Reports
   '/reports': () => import('../modules/reports/ReportsModule').then((m) => ({ default: m.ReportsModule })),

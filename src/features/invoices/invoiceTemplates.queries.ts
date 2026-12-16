@@ -17,6 +17,8 @@ export interface InvoiceTemplateRow {
   dateLastGen: string | null
   dateNextGen: string | null
   statusLabel: 'Active' | 'Suspended' | 'Draft'
+  // status: 0 draft, 1 active, -1 suspended (the classic list's tabs)
+  statusCode: number | null
 }
 
 export interface FapiTemplate {
@@ -34,6 +36,7 @@ export interface FapiTemplate {
   date_last_gen: string | null
   date_when: string | null
   status_label: 'Active' | 'Suspended' | 'Draft'
+  status?: number | null
 }
 
 // An ISO date or date-time -> "2026-09-24" (empty stays null)
@@ -55,6 +58,7 @@ export const mapTemplate = (r: FapiTemplate): InvoiceTemplateRow => ({
   dateLastGen: isoDate(r.date_last_gen),
   dateNextGen: isoDate(r.date_when),
   statusLabel: r.status_label,
+  statusCode: r.status ?? null,
 })
 
 // compta/facture/fapi/recurring_invoices.php — the template (recurring) invoices with every column the list shows, replacing the

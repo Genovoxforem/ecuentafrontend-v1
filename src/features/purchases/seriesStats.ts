@@ -31,6 +31,16 @@ export function mapSeriesStats(d: SeriesStatsResponse, year: number): MonthlySta
     year,
     countByMonth: monthly(d.count?.series),
     amountByMonth: monthly(d.amount?.series),
+    averageByMonth: monthly(d.average?.series),
+    // one row per year that has documents, newest first, from the per-year totals
+    years: Object.keys(d.count?.totals ?? {})
+      .map((y) => {
+        const n = Number(d.count?.totals?.[y]) || 0
+        const total = Number(d.amount?.totals?.[y]) || 0
+        return { year: Number(y), count: n, total, average: Number(d.average?.totals?.[y]) || (n ? total / n : 0) }
+      })
+      .filter((y) => y.count > 0)
+      .sort((a, b) => b.year - a.year),
     summary: { count, totalAmount, averageAmount: Number(d.average?.totals?.[String(year)]) || (count ? totalAmount / count : 0) },
   }
 }

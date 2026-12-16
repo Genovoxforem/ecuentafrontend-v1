@@ -76,7 +76,7 @@ export function ExpenseReimbursementsPage() {
       cell: (r) => (
         <span className="inline-flex items-center gap-1.5">
           {r.recipient}
-          {r.recipientType && <span className="rounded bg-neutral-bg px-1.5 py-0.5 text-[11px] text-neutral-fg">{r.recipientType}</span>}
+          {r.recipientType && <span className="rounded bg-neutral-bg px-1.5 py-0.5 text-sm text-neutral-fg">{r.recipientType}</span>}
         </span>
       ),
     },

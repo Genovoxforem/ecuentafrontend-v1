@@ -9,6 +9,7 @@ import {
   ZRA_STATUS_OPTIONS,
   invoicesTable,
   useClassicInvoices,
+  useReportPaymentModes,
   useReportUsers,
   type InvoiceStatusFilter,
   type InvoiceTypeFilter,
@@ -66,8 +67,7 @@ export function PaymentSummary({ items, selected, onSelect }: { items: PaymentSu
   )
 }
 
-// "Sales Invoices" of the Reports Center (classic compta/facture/listreport.php). The list is read from the endpoint the classic page posts its own form
-// to (compta/facture/listreport_ajax.php, see classicInvoices.data.ts), so the rows, the totals and the status labels are the classic page's:
+// "Sales Invoices" of the Reports Center. Rows are loaded from compta/facture/fapi/list.php, including the payment-mode/terms labels and actual paid/balance values:
 // Ref. (with the customer reference), Receipt No, Invoice date, Third-party, Payment Type, Amount (excl. tax), Amount (inc. tax), Pending, Received,
 // Author and Status, filtered by period, Customer, Author, ZRA Status, Currency, Sales / Returns and All / Due / Partially Paid / Paid / Canceled.
 // The classic Select column + "Merge Selected PDFs" post to compta/facture/merge_invoice_pdfs.php and are not built; the table's own export buttons
@@ -83,8 +83,9 @@ export function SalesInvoicesReportView() {
   const [mode, setMode] = useState('')
   const customers = useCustomerOptions()
   const users = useReportUsers()
-  const q = useClassicInvoices({ from: range.start, to: range.end, type, status, userId: author, customerId: customer, zraStatus: zra, currency })
-  const rows = useMemo(() => (q.data?.invoices ?? []).filter((i) => !mode || i.paymentMode === mode), [q.data, mode])
+  const paymentModes = useReportPaymentModes()
+  const q = useClassicInvoices({ from: range.start, to: range.end, type, status, userId: author, customerId: customer, paymentMode: mode, zraStatus: zra, currency })
+  const rows = useMemo(() => q.data?.invoices ?? [], [q.data])
   const table = useMemo(() => invoicesTable(rows, 'sales'), [rows])
 
   return (
@@ -96,6 +97,7 @@ export function SalesInvoicesReportView() {
         <SelectField label="Customer" value={customer} onChange={setCustomer} blank="" options={(customers.data ?? []).map((c) => ({ value: c.id, label: c.name }))} />
         <RadioPills label="Type" value={type} options={INVOICE_TYPE_OPTIONS} onChange={setType} />
         <RadioPills label="Status" value={status} options={INVOICE_STATUS_OPTIONS} onChange={setStatus} />
+        <SelectField label="Payment Type" value={mode} onChange={setMode} blank="All Payment Types" options={paymentModes.data ?? []} minWidth="min-w-36" />
         <SelectField label="ZRA Status" value={zra} onChange={setZra} options={ZRA_STATUS_OPTIONS.filter((o) => o.value)} minWidth="min-w-36" />
         <SelectField label="Filter by Currency" value={currency} onChange={setCurrency} blank="All Currencies" options={(q.data?.currencies ?? []).map((c) => ({ value: c, label: c }))} minWidth="min-w-36" />
         <SelectField label="Author" value={author} onChange={setAuthor} options={(users.data ?? []).map((u) => ({ value: u.id, label: u.name }))} minWidth="min-w-36" />
@@ -109,7 +111,6 @@ export function SalesInvoicesReportView() {
       {q.data && (
         <>
           <SummaryCards s={q.data.summary} />
-          <PaymentSummary items={q.data.payments} selected={mode} onSelect={setMode} />
           <LegacyReportTable title="Sales Invoices" table={table} />
         </>
       )}

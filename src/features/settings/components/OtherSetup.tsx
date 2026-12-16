@@ -2,32 +2,43 @@ import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ROUTES } from '../../../routes'
 import { ModulesPasswordGate } from './ModulesPasswordGate'
-import { DeployExternalModule, DevelopOwnModule, FindExternalModules } from './ExternalModulesTabs'
+import { isModulesUnlocked } from '../modulesPassword.data'
 import { Cog } from 'lucide-react'
 import { SetupShell } from './SetupShell'
 import { OtherSetupConstants } from './OtherSetupConstants'
 import { MenuEntriesAdmin } from './MenuEntries'
 import { OtherSetupModules } from './OtherSetupModules'
+import { ThemeSetupTab } from './ThemeSetupTab'
 
-// "Available App/Modules" reads admin/fapi/modules.php and "Const" admin/fapi/consts.php (read-only, 5 Nov 2026). "Find / Deploy External" are
-// admin/modules.php modes (a static informational tab and a 3rd-party-site search proxy); "Develop Your Own" is purely static; "Menu Setup"
-// is admin/menus/index.php (llx_menu CRUD) - the same list as MenusSetup.tsx's "Menu Admin" tab (MenuEntries.tsx, admin/menus/fapi).
-const TABS = ['Available App/Modules', 'Find External App/Modules', 'Deploy/Install External App/Module', 'Develop Your Own App/Modules', 'Const', 'Menu Setup'] as const
+// "Available App/Modules" reads admin/fapi/modules.php, "Const" admin/fapi/consts.php and "Menu Setup" the admin/menus list (MenuEntries.tsx).
+// The tab bar is the one the live admin/modules.php, admin/const.php and admin/menus/index.php share (newecuenta, 12 Dec 2026): Available
+// app/modules, Theme, Const, Menu Setup. Theme (admin/modules.php?mode=theme) is ThemeSetupTab, read-only (no API saves it). The
+// Find External / Deploy / Develop modes are no longer tabs on the live page, so they are not shown (ExternalModulesTabs.tsx is kept unused).
+const TABS = ['Available App/Modules', 'Theme', 'Const', 'Menu Setup'] as const
 type Tab = (typeof TABS)[number]
+
+// The live titles: the module list is "Modules/Application setup" with no line under it; admin/const.php is "Other Setup" with its line;
+// admin/menus/index.php has neither a heading nor that line (browser title "Menus"), so Menu Setup keeps the "Other Setup" banner without the line.
+const TITLE: Record<Tab, string> = { 'Available App/Modules': 'Modules/Application setup', Theme: 'Modules/Application setup', Const: 'Other Setup', 'Menu Setup': 'Other Setup' }
+// The two tabs that are modes of the live admin/modules.php, which asks for the modules password first (Theme = mode=theme).
+const MODULE_PAGE_TABS: readonly Tab[] = ['Available App/Modules', 'Theme']
+const CONST_LINE = 'This page allows you to edit (override) parameters not available in other pages. These are mostly reserved parameters for developers/advanced troubleshooting only.'
 
 export function OtherSetup() {
   // ?tab=modules opens the module list (the target of the "back to module list" button on the module setup pages).
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [tab, setTab] = useState<Tab>(params.get('tab') === 'modules' ? 'Available App/Modules' : 'Const')
-  // The classic module list asks for a password first ("Login for Modules"); asked again each time the page is opened.
-  const [modulesUnlocked, setModulesUnlocked] = useState(false)
+  // The classic module page asks for a password first ("Login for Modules") and keeps the unlock for the session; here for the current sign-in.
+  const [modulesUnlocked, setModulesUnlocked] = useState(isModulesUnlocked)
+  // the live module page asks for the modules password before the list and the Theme tab; Const and Menu Setup are other pages with no password
+  const locked = MODULE_PAGE_TABS.includes(tab) && !modulesUnlocked
 
   return (
     <SetupShell
       icon={Cog}
-      title="Other Setup"
-      description="This page allows you to edit (override) parameters not available in other pages. These are mostly reserved for developers/advanced troubleshooting only."
+      title={TITLE[tab]}
+      description={tab === 'Const' ? CONST_LINE : undefined}
       tabs={TABS.map((t) => (
         <button
           key={t}
@@ -42,13 +53,11 @@ export function OtherSetup() {
       ))}
     >
 
-      {tab === 'Available App/Modules' && (modulesUnlocked ? <OtherSetupModules /> : <ModulesPasswordGate onUnlock={() => setModulesUnlocked(true)} onBack={() => navigate(ROUTES.home)} />)}
+      {locked && <ModulesPasswordGate onUnlock={() => setModulesUnlocked(true)} onBack={() => navigate(ROUTES.home)} />}
 
-      {tab === 'Find External App/Modules' && <FindExternalModules />}
+      {!locked && tab === 'Available App/Modules' && <OtherSetupModules />}
 
-      {tab === 'Deploy/Install External App/Module' && <DeployExternalModule />}
-
-      {tab === 'Develop Your Own App/Modules' && <DevelopOwnModule />}
+      {!locked && tab === 'Theme' && <ThemeSetupTab />}
 
       {tab === 'Const' && <OtherSetupConstants />}
 

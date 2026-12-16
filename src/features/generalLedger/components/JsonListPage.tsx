@@ -11,9 +11,11 @@ const selectCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg te
 const th = 'font-semibold px-3 py-2.5 text-left text-xs text-text whitespace-nowrap'
 const NUMERIC = /^-?[\d,]+(\.\d+)?%?$/
 
-// A backend list rendered natively: the rows, headers, filter row and totals come from `load` (a JSON endpoint mapped to a LegacyTable, or a classic
-// page read by LegacyListPage). This component reaches no classic page itself. Links are only drawn when `linkFor` maps a cell to a React route -
+// A backend list rendered natively: the rows, headers, filter row and totals come from `load` (a JSON endpoint mapped to a LegacyTable). This component reaches no classic page itself. Links are only drawn when `linkFor` maps a cell to a React route -
 // never to a backend page.
+// The empty text of the live lists that use the shared table (Social or fiscal taxes, Sales tax payments, 14 Dec 2026): pass it as emptyText.
+export const LIVE_EMPTY = 'Nothing here yet'
+
 export function JsonListPage({
   icon: Icon,
   title,
@@ -205,7 +207,14 @@ export function JsonListPage({
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={data.headers.length} className="px-3 py-8 text-center italic text-text-faint">
-                    {emptyText}
+                    {emptyText === LIVE_EMPTY ? (
+                      <>
+                        <span className="block font-medium not-italic text-text">Nothing here yet</span>
+                        <span className="block">Records will appear here once they are added.</span>
+                      </>
+                    ) : (
+                      emptyText
+                    )}
                   </td>
                 </tr>
               )}

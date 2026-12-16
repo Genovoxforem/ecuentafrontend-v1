@@ -5,18 +5,14 @@ import { inputClasses } from '../../../shared/components/forms/FormField'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import { useWarehouses } from '../../warehouses/warehouseExtras.queries'
 import { useProductOptions } from '../../products/products.queries'
-import { useDeclareProjectConsumption } from '../projectConsumption.queries'
+import { useDeclareProjectConsumption, useProjectConsumptions } from '../projectConsumption.queries'
 import type { ProjectRow } from '../projects.queries'
 import { ProjectInfoCards } from './ProjectInfoRecap'
 
-// Real "Consumptions" widget from custom/consumption/card.php?type=projet —
-// the Declare form genuinely POSTs (action=conso), the same real handler
-// Quotations' ConsumptionsTab already uses with type=propal (see
-// projectConsumption.queries.ts). The full "List Of Consumption" ledger
-// below has no JSON API on this backend though (confirmed: no json_encode
-// anywhere in the module), so it stays an honest empty state — same split
-// as ConsumptionHistoryReplica.tsx does for Quotations.
+// The project's Stock Consumptions tab (classic custom/consumption/card.php?type=projet) on custom/consumption/fapi/card.php: the Declare form
+// (action=conso) and the list of the project's movements (projectConsumption.queries.ts).
 export function ProjectStockConsumptionsTab({ project }: { project: ProjectRow }) {
+  const list = useProjectConsumptions(project.id)
   const declare = useDeclareProjectConsumption(project.id)
   const warehouses = useWarehouses()
   const { data: products } = useProductOptions()
@@ -119,11 +115,33 @@ export function ProjectStockConsumptionsTab({ project }: { project: ProjectRow }
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td colSpan={8} className="px-4 py-6 text-center text-text-faint italic">
-                  No data source available — this backend has no endpoint to list past stock movements for a project.
-                </td>
-              </tr>
+              {list.isLoading && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6 text-center text-text-faint">Loading…</td>
+                </tr>
+              )}
+              {list.isError && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6 text-center text-danger">{list.error instanceof Error ? list.error.message : 'Could not load the consumptions.'}</td>
+                </tr>
+              )}
+              {list.data && list.data.rows.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-6 text-center text-text-faint italic">None</td>
+                </tr>
+              )}
+              {list.data?.rows.map((r) => (
+                <tr key={r.id} className="border-b border-border last:border-0">
+                  <td className="px-4 py-2.5">{r.id}</td>
+                  <td className="px-4 py-2.5 whitespace-nowrap text-text-muted">{r.date}</td>
+                  <td className="px-4 py-2.5" title={r.productLabel}>{r.productRef}</td>
+                  <td className="px-4 py-2.5 text-text-muted">{r.warehouse}</td>
+                  <td className="px-4 py-2.5 text-text-muted">{r.inventoryCode}</td>
+                  <td className="px-4 py-2.5 text-text-muted">{r.label}</td>
+                  <td className="px-4 py-2.5 text-text-muted">{r.origin}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{r.qty}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

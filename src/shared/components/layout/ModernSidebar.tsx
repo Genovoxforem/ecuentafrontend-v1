@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useLocation, type NavigateFunction, type Location } from 'react-router-dom'
 import { LayoutGrid, Loader2 } from 'lucide-react'
-import { EMPTY_SECTION_HOME_PATH, MENU_UNAVAILABLE_SECTIONS } from '../../nav/pathSourceSections'
+import { EMPTY_SECTION_HOME_PATH, MENU_UNAVAILABLE_SECTIONS, emptySectionHolds } from '../../nav/pathSourceSections'
 import { detailParentLocation } from './Breadcrumb'
 import { CurrentNavItem, NavSectionKey, navContains, pickCurrentItem, pickCurrentSection, rememberNavClick, reportsMenuHolds } from './sidebarCurrent'
 import {
@@ -22,6 +22,7 @@ import {
   Ticket,
   Gear,
   UsersThree,
+  UserFocus,
   FileText,
   ChatCircle,
   Bed,
@@ -49,6 +50,7 @@ import { nav as kitchenNav } from '../../../features/kitchen/kitchen.nav'
 import { nav as supplementNav } from '../../../features/kitchen/supplement.nav'
 import { nav as fixedAssetNav } from '../../../features/fixedAsset/fixedAsset.nav'
 import { nav as installmentNav } from '../../../features/installments/installments.nav'
+import { nav as leadsNav } from '../../../features/leads/leads.nav'
 import { nav as generalLedgerNav } from '../../../features/generalLedger/generalLedger.nav'
 import { nav as ticketNav } from '../../../features/ticket/ticket.nav'
 import { nav as membersNav } from '../../../features/members/members.nav'
@@ -87,6 +89,7 @@ const PATH_SOURCE_SECTIONS: NavSection[] = [
   supplementNav,
   fixedAssetNav,
   installmentNav,
+  leadsNav,
   generalLedgerNav,
   ticketNav,
   membersNav,
@@ -124,6 +127,7 @@ const PHOSPHOR_ICON: Record<string, PhosphorIcon> = {
   kitchen: ForkKnife,
   'fixed-asset': Buildings,
   installment: CurrencyCircleDollar,
+  leads: UserFocus,
   'general-ledger': BookOpenText,
   ticket: Ticket,
   administrator: Gear,
@@ -147,7 +151,10 @@ function sectionContainsCurrent(section: NavSection, location: Location): boolea
   if (section.key === 'fixed-asset' && location.pathname.startsWith('/fixed-assets/')) return true
   // A plan, its payment form and a receipt (/installments/view|pay|receipt/:id) open from the installment lists.
   if (section.key === 'installment' && location.pathname.startsWith('/installments/')) return true
+  // A lead or deal record (/lead-management/leads|deals/:id) opens from the lead lists.
+  if (section.key === 'leads' && location.pathname.startsWith('/lead-management/')) return true
   if (reportsMenuHolds(section.key, location.pathname)) return true
+  if (emptySectionHolds(section, location.pathname)) return true
   return section.items.some((item) => itemContainsCurrent(item, location.pathname, location.search))
 }
 function isGroupItem(item: NavItem): item is { label: string; items: NavItem[] } {
@@ -267,7 +274,7 @@ function NavGroup({
         style={{ paddingLeft: `${1.5 + depth * 0.9}rem` }}
         className={
           blueMetal
-            ? `w-full min-h-9 flex items-center justify-between gap-2 pr-2.5 py-2 rounded-lg text-[13px] font-bold uppercase tracking-wide transition-colors ${
+            ? `w-full min-h-9 flex items-center justify-between gap-2 pr-2.5 py-2 rounded-lg text-base font-bold uppercase tracking-wide transition-colors ${
                 isActive ? 'bg-white/10 text-white' : isOpen ? 'text-white' : 'text-white/45 hover:bg-white/5 hover:text-white/80'
               }`
             : `w-full flex items-center justify-between gap-2 pr-2.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wide transition-colors ${
@@ -340,6 +347,24 @@ function NavItemList({ items, depth, navigate, location, blueMetal }: { items: N
   )
 }
 
+function revealOpened(button: HTMLElement | null) {
+  const block = button?.parentElement
+  if (!block) return
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (block.childElementCount < 2) return // it closed, or it is a page link
+      let box: HTMLElement | null = block.parentElement
+      while (box && !(box.scrollHeight > box.clientHeight && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+      if (!box) return
+      const boxRect = box.getBoundingClientRect()
+      const rect = block.getBoundingClientRect()
+      const below = rect.bottom - boxRect.bottom
+      if (below <= 0) return
+      box.scrollBy({ top: Math.min(below + 8, rect.top - boxRect.top), behavior: 'smooth' })
+    }),
+  )
+}
+
 // Real "MENU" section — flat top-level list of the same real SECTIONS this
 // app already has (Home, ZRA, Sales, Purchases, ... Administrator/Settings),
 // each expanding inline (click to open/close, exclusive per section) into
@@ -355,7 +380,9 @@ function MenuList({ sections, navigate, location, blueMetal }: { sections: NavSe
   }, [currentSectionKey, location.pathname, location.search])
 
   return (
-    <div className="space-y-0.5">
+    // A module or group opened near the bottom of the menu used to open out of sight (the user had to scroll to see its entries): after the click
+    // the menu scrolls just enough to show the opened entries, never further than putting the clicked row at the top.
+    <div className="space-y-0.5" onClickCapture={(e) => revealOpened((e.target as HTMLElement).closest('button'))}>
       {sections.map((section) => {
         const Icon = PHOSPHOR_ICON[section.key] ?? section.icon
         const isOpen = openSection === section.key
@@ -400,7 +427,7 @@ function MenuList({ sections, navigate, location, blueMetal }: { sections: NavSe
             </button>
             {isOpen && (
               <div className="mt-0.5 mb-1 space-y-0.5">
-                {section.items.length === 0 && <p className="text-xs italic text-white/30 pl-6 py-1">Nothing here yet.</p>}
+                {section.items.length === 0 && !EMPTY_SECTION_HOME_PATH[section.key] && <p className="text-xs italic text-white/30 pl-6 py-1">Nothing here yet.</p>}
                 <NavSectionKey.Provider value={section.key}>
                   <CurrentNavItem.Provider value={isCurrent ? pickCurrentItem(section.items, location) : null}>
                     <NavItemList items={section.items} depth={0} navigate={navigate} location={location} blueMetal={blueMetal} />

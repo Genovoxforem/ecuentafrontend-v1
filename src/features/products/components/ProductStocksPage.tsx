@@ -1,157 +1,188 @@
-import { useDeferredValue, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Package, Search } from 'lucide-react'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { useCategories } from '../../customers/categories.queries'
+import { ChevronLeft, ChevronRight, Eraser, Loader2, Play } from 'lucide-react'
+import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useWarehousePickerOptions } from '../../warehouses/warehouseExtras.queries'
-import { formatNumber } from '../../../utils/format'
 import { ROUTES } from '../../../routes'
-import { stockBucket, useStockList, type StockBucket, type StockListFilters, type StockListRow } from '../productTools.queries'
-import { LegacyLoadingCard, LegacyErrorCard } from './LegacyReportStates'
+import { stockStatus, useProductStocks, type StockFilters } from '../productStocks.data'
+import { LegacyErrorCard } from './LegacyReportStates'
 
-const selectCls = 'text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5'
+// The live product/reassort.php: a filter card (Search, Barcode, Warehouse, ZRA, Sell, Buy, Low stock, clear +
+// Search buttons) and one table card ("N product(s)", Ref / Label / Barcode / Stock on hand / Min. stock /
+// Target stock / Unit price / Status / Flags, Page x / y with prev / next). Data: productStocks.data.ts.
 
-const COLUMNS: { key: StockBucket; title: string; head: string }[] = [
-  { key: 'out', title: 'Out of Stock', head: 'bg-danger text-white' },
-  { key: 'low', title: 'Low Stock', head: 'bg-warning text-black' },
-  { key: 'in', title: 'In Stock', head: 'bg-success text-white' },
-  { key: 'over', title: 'Overstock', head: 'bg-info text-white' },
-]
+const CONTROL = 'w-full rounded-md border border-input-border bg-input-bg px-2.5 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
+const EMPTY: StockFilters = { page: 1, limit: 50, search: '', barcode: '', warehouse: '', zra: '', tosell: '', tobuy: '', low: false }
+const num = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 3 })
+const TONE = { bad: 'bg-red-500/15 text-red-600', warn: 'bg-amber-500/20 text-amber-700', ok: 'bg-emerald-500/15 text-emerald-700' }
+const ROW_TONE = { bad: 'bg-red-500/5', warn: 'bg-amber-500/5', ok: '' }
 
-function Metric({ label, value, tone }: { label: string; value: number; tone?: 'danger' }) {
+function Lbl({ label, children, className = '' }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className="flex items-center justify-between text-sm">
-      <span className="text-brand/70">{label}</span>
-      <span className={`tabular-nums ${tone === 'danger' ? 'text-danger' : 'text-brand'}`}>{formatNumber(value)}</span>
-    </div>
+    <label className={`flex flex-col gap-1 text-xs text-text-muted ${className}`}>
+      {label}
+      {children}
+    </label>
   )
 }
 
-function Badge({ children, tone }: { children: string; tone: 'muted' | 'plain' }) {
-  return <span className={tone === 'muted' ? 'rounded-full bg-text-muted/80 px-2 py-0.5 text-xs font-medium text-white' : 'rounded-full bg-surface-hover px-2 py-0.5 text-xs text-text'}>{children}</span>
-}
-
-function StockCard({ row }: { row: StockListRow }) {
-  return (
-    <div className="rounded-md border border-border bg-surface-alt p-3 shadow-sm">
-      <div className="flex items-start gap-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-warning/20 text-warning">
-          <Package size={17} />
-        </span>
-        <div className="min-w-0">
-          {row.id ? (
-            <Link to={ROUTES.productDetail.replace(':id', row.id)} className="block truncate font-semibold text-brand hover:underline">
-              {row.label}
-            </Link>
-          ) : (
-            <span className="block truncate font-semibold text-text!">{row.label}</span>
-          )}
-          <span className="text-xs text-text-faint">Ref: {row.ref}</span>
-        </div>
-      </div>
-      <p className="mt-2 text-sm text-text!">{row.label}</p>
-      <div className="mt-1 space-y-0.5">
-        <Metric label="Physical Stock" value={row.physical} tone={row.physical < 0 ? 'danger' : undefined} />
-        <Metric label="Stock limit for alert" value={row.stockLimit} />
-        <Metric label="Desired Stock" value={row.desiredStock} />
-        {row.virtual !== null && <Metric label="Virtual stock" value={row.virtual} tone={row.virtual < 0 ? 'danger' : undefined} />}
-      </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {row.zra && <Badge tone="muted">{row.zra}</Badge>}
-        <Badge tone="plain">{row.forSale}</Badge>
-        <Badge tone="plain">{/not for/i.test(row.forPurchase) ? 'Product Status Off Buy' : 'Product Status On Buy'}</Badge>
-      </div>
-      {row.id && (
-        <Link to={`${ROUTES.stockMovements}?idproduct=${row.id}`} className="mt-2 inline-block text-sm text-brand hover:underline">
-          Movements
-        </Link>
-      )}
-    </div>
-  )
-}
-
-// Products (Stocks) — the classic board: four columns (Out of Stock, Low Stock,
-// In Stock, Overstock) of product cards, each with its physical / alert / desired /
-// virtual stock, ZRA state and sale status. Data: product/stock/fapi/reassort.php
-// (server-side search, warehouse, tag and "below alert" filters and paging; the
-// board groups the current page), or the product/reassort.php scrape on an older
-// backend. The list is "what is stocked": a product with no stock row in a
-// warehouse is not on it, as on the classic page.
 export function ProductStocksPage() {
-  const [search, setSearch] = useState('')
-  const deferredSearch = useDeferredValue(search)
-  const [filters, setFilters] = useState<Omit<StockListFilters, 'search'>>({ warehouse: 0, categ: 0, lowStock: false, page: 1, limit: 50 })
-  const { data, isLoading, isError, error, refetch, isFetching } = useStockList({ ...filters, search: deferredSearch })
+  const [draft, setDraft] = useState<StockFilters>(EMPTY)
+  const [applied, setApplied] = useState<StockFilters>(EMPTY)
+  const { data, isLoading, isFetching, error, refetch } = useProductStocks(applied)
   const { data: warehouses } = useWarehousePickerOptions()
-  const { data: categories } = useCategories(0)
-  const legacy = data?.source === 'legacy'
-  const setFilter = (patch: Partial<typeof filters>) => setFilters((f) => ({ ...f, ...patch, page: 1 }))
-  const grouped = new Map<StockBucket, StockListRow[]>(COLUMNS.map((c) => [c.key, []]))
-  for (const row of data?.rows ?? []) grouped.get(stockBucket(row))!.push(row)
+  // Text boxes run on Search / Enter; the selects and the checkbox run at once, as on the live page.
+  const run = (patch: Partial<StockFilters> = {}) => {
+    const next = { ...draft, ...patch, page: 1 }
+    setDraft(next)
+    setApplied(next)
+  }
+  const pages = Math.max(1, Math.ceil((data?.total ?? 0) / applied.limit))
+  const go = (page: number) => setApplied({ ...applied, page })
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3 shrink-0">
-        <div className="relative w-64">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              setFilters((f) => ({ ...f, page: 1 }))
-            }}
-            placeholder="Search ref, label, barcode…"
-            className="w-full rounded-md border border-input-border bg-input-bg py-1.5 pl-8 pr-3 text-sm text-text"
-          />
-        </div>
-        <select value={filters.warehouse} onChange={(e) => setFilter({ warehouse: Number(e.target.value) })} className={selectCls} disabled={legacy} aria-label="Warehouse">
-          <option value={0}>All warehouses</option>
-          {(warehouses ?? []).map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.ref}
-              {w.label && w.label !== w.ref ? ` — ${w.label}` : ''}
-            </option>
-          ))}
-        </select>
-        <select value={filters.categ} onChange={(e) => setFilter({ categ: Number(e.target.value) })} className={selectCls} disabled={legacy} aria-label="Tag">
-          <option value={0}>All tags</option>
-          <option value={-2}>No tag</option>
-          {(categories?.items ?? []).map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.fullLabel}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-2 text-sm text-text">
-          <input type="checkbox" checked={filters.lowStock} onChange={(e) => setFilter({ lowStock: e.target.checked })} />
-          Below alert level only
-        </label>
-        {isFetching && <span className="text-xs text-text-faint">Refreshing…</span>}
-      </div>
-      {legacy && <p className="text-xs text-text-faint">This backend has no stock API yet — showing the classic page; the warehouse and tag filters need the newer backend.</p>}
-
-      {isError && <LegacyErrorCard title="Couldn't load stock levels" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}
-      {isLoading && <LegacyLoadingCard label="Loading stock levels…" />}
-
-      {data && (
-        <>
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {COLUMNS.map((col) => {
-              const rows = grouped.get(col.key)!
-              return (
-                <section key={col.key} className="flex min-h-0 flex-col rounded-md bg-surface p-2.5 shadow-sm">
-                  <header className={`mb-2 flex shrink-0 items-center justify-between rounded px-3 py-1.5 text-sm font-semibold ${col.head}`}>
-                    {col.title}
-                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-xs font-bold text-black">{rows.length}</span>
-                  </header>
-                  {rows.length === 0 ? <p className="py-3 text-center text-sm text-text-faint">None</p> : <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">{rows.map((r) => <StockCard key={r.id ?? r.ref} row={r} />)}</div>}
-                </section>
-              )
-            })}
+    <div className="space-y-3">
+      <Card className="!h-auto">
+        <form
+          className="grid grid-cols-2 items-end gap-2 md:grid-cols-12"
+          onSubmit={(e) => {
+            e.preventDefault()
+            run()
+          }}
+        >
+          <Lbl label="Search" className="md:col-span-3">
+            <input value={draft.search} onChange={(e) => setDraft({ ...draft, search: e.target.value })} placeholder="Ref, label or barcode" className={CONTROL} />
+          </Lbl>
+          <Lbl label="Barcode" className="md:col-span-2">
+            <input value={draft.barcode} onChange={(e) => setDraft({ ...draft, barcode: e.target.value })} className={CONTROL} />
+          </Lbl>
+          <Lbl label="Warehouse" className="md:col-span-2">
+            <select value={draft.warehouse} onChange={(e) => run({ warehouse: e.target.value })} className={CONTROL}>
+              <option value="">All</option>
+              {(warehouses ?? []).map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.label}
+                </option>
+              ))}
+            </select>
+          </Lbl>
+          <Lbl label="ZRA" className="md:col-span-1">
+            <select value={draft.zra} onChange={(e) => run({ zra: e.target.value as StockFilters['zra'] })} className={CONTROL}>
+              <option value="">All</option>
+              <option value="synced">Synced</option>
+              <option value="notsynced">Not synced</option>
+            </select>
+          </Lbl>
+          <Lbl label="Sell" className="md:col-span-1">
+            <select value={draft.tosell} onChange={(e) => run({ tosell: e.target.value as StockFilters['tosell'] })} className={CONTROL}>
+              <option value="">All</option>
+              <option value="1">Yes</option>
+              <option value="0">No</option>
+            </select>
+          </Lbl>
+          <Lbl label="Buy" className="md:col-span-1">
+            <select value={draft.tobuy} onChange={(e) => run({ tobuy: e.target.value as StockFilters['tobuy'] })} className={CONTROL}>
+              <option value="">All</option>
+              <option value="1">Yes</option>
+              <option value="0">No</option>
+            </select>
+          </Lbl>
+          <label className="flex items-center gap-1.5 pb-2 text-xs text-text md:col-span-1">
+            <input type="checkbox" checked={draft.low} onChange={(e) => run({ low: e.target.checked })} /> Low stock
+          </label>
+          <div className="flex justify-end gap-1 md:col-span-1">
+            <button type="button" aria-label="Clear" onClick={() => (setDraft(EMPTY), setApplied(EMPTY))} className="rounded-md border border-border px-2 py-1.5 text-text hover:bg-surface-hover">
+              <Eraser size={14} />
+            </button>
+            <button type="submit" className="inline-flex items-center gap-1 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
+              <Play size={12} /> Search
+            </button>
           </div>
-          <ListPagination page={filters.page} perPage={filters.limit} total={data.total} onPageChange={(page) => setFilters((f) => ({ ...f, page }))} />
-        </>
+        </form>
+      </Card>
+
+      {error ? (
+        <LegacyErrorCard title="Could not load stock." message={error instanceof Error ? error.message : 'Request failed.'} onRetry={() => void refetch()} />
+      ) : (
+        <Card className="!h-auto !p-0">
+          <div className="flex items-center justify-between px-4 py-2">
+            <span className="text-sm font-bold text-text!">{data ? `${data.total} product(s)` : ''}</span>
+            {(isLoading || isFetching) && (
+              <span className="inline-flex items-center gap-1 text-xs text-text-muted">
+                <Loader2 size={12} className="animate-spin" /> Loading…
+              </span>
+            )}
+          </div>
+          <table data-no-autopage className="w-full text-sm">
+            <thead>
+              <tr className="border-y border-border text-left text-xs text-text-muted">
+                <th className="px-3 py-2">Ref</th>
+                <th className="px-3 py-2">Label</th>
+                <th className="px-3 py-2">Barcode</th>
+                <th className="px-3 py-2 text-right">Stock on hand</th>
+                <th className="px-3 py-2 text-right">Min. stock</th>
+                <th className="px-3 py-2 text-right">Target stock</th>
+                <th className="px-3 py-2 text-right">Unit price</th>
+                <th className="px-3 py-2">Status</th>
+                <th className="px-3 py-2">Flags</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data && data.rows.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-6 text-center text-text-muted">
+                    No products match the filters.
+                  </td>
+                </tr>
+              ) : (
+                (data?.rows ?? []).map((r) => {
+                  const s = stockStatus(r)
+                  return (
+                    <tr key={r.id} className={`border-b border-border last:border-0 ${ROW_TONE[s.tone]}`}>
+                      <td className="px-3 py-2">
+                        <Link to={ROUTES.productDetail.replace(':id', String(r.id))} className="font-bold text-brand hover:underline">
+                          {r.ref}
+                        </Link>
+                      </td>
+                      <td className="px-3 py-2 text-text!">{r.label}</td>
+                      <td className="px-3 py-2">{r.barcode}</td>
+                      <td className="px-3 py-2 text-right font-bold">
+                        {num(r.stock)}
+                        {r.unit && <span className="ml-1 font-normal text-text-muted">{r.unit}</span>}
+                      </td>
+                      <td className="px-3 py-2 text-right">{num(r.alert)}</td>
+                      <td className="px-3 py-2 text-right">{num(r.desired)}</td>
+                      <td className="px-3 py-2 text-right">{num(r.priceTtc)}</td>
+                      <td className="px-3 py-2">
+                        <span className={`rounded px-1.5 py-0.5 text-xs ${TONE[s.tone]}`}>{s.label}</span>
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className="flex gap-1">
+                          {r.toSell && <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-xs text-emerald-700">Sell</span>}
+                          {r.toBuy && <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-xs text-sky-700">Buy</span>}
+                          {r.batch && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-xs text-amber-700">Batch</span>}
+                        </span>
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+          <div className="flex items-center justify-between px-4 py-2">
+            <span className="text-xs text-text-muted">
+              Page {applied.page} / {pages}
+            </span>
+            <span className="flex gap-1">
+              <button type="button" aria-label="Previous page" disabled={applied.page <= 1} onClick={() => go(applied.page - 1)} className="rounded-md border border-border p-1 disabled:opacity-40">
+                <ChevronLeft size={14} />
+              </button>
+              <button type="button" aria-label="Next page" disabled={applied.page >= pages} onClick={() => go(applied.page + 1)} className="rounded-md border border-border p-1 disabled:opacity-40">
+                <ChevronRight size={14} />
+              </button>
+            </span>
+          </div>
+        </Card>
       )}
     </div>
   )

@@ -71,6 +71,7 @@ export function Field({ field, value, onChange }: { field: FieldSpec; value: str
             type="text"
             inputMode={field.digitsOnly ? 'numeric' : undefined}
             maxLength={field.maxLength}
+            placeholder={field.placeholder}
             value={value}
             onChange={(e) => {
               const raw = field.digitsOnly ? e.target.value.replace(/\D/g, '') : e.target.value

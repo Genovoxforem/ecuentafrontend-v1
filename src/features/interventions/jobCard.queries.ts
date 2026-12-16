@@ -1,43 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fapiGet } from '../../api/fapiEnvelope'
-import { fetchLegacyDocument } from '../../shared/legacyHtmlFetch'
-import { parseJobCardAccessories, type JobCardAccessory } from './jobCardAccessoriesParser'
+import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 
-// fichinter/create.php — Dolibarr's core "Interventions" module (fichinter),
-// custom-branded "Job Card" in this skin, read directly. Its own header
-// comment calls it "Single Page Intervention Creation with API and
-// localStorage" — a custom rewrite of the classic card.php create flow.
-// Confirmed by reading it directly: action=create_intervention is a genuine
-// JSON write (wrapped in $db->begin()/commit(), calls $object->create($user)
-// + $object->addline() per Item Table row, responds
-// header('Content-Type: application/json'); echo json_encode(['success',
-// 'id','ref']) on both success and error paths) — not a classic
-// full-page-reload form. This is a DIFFERENT, more capable real endpoint
-// than fichinter/card.php?action=create (the one QuotationConvertReplica's
-// "intervention" mode already correctly found to be classic/no-JSON — left
-// untouched, that's a different conversion flow).
-const CREATE_URL = '/fichinter/create.php'
-
-interface CreateJobCardResponse {
-  success: boolean
-  id?: number
-  ref?: string
-  error?: string
-}
+// Job Card create (Sales S-2) on key-authenticated fapi since 4 Dec 2026; the classic fichinter/create.php (accessory picker parsed from its HTML,
+// action=create_intervention) and fichinter/add_gadget.php are no longer called:
+//   GET  fichinter/fapi/accessories.php          (API #488) -> {items [{id, label, active, status, entity}], total}: the active accessories, as the
+//        classic picker (newecuenta: 0, the same as the classic picker, checked by the backend 4 Dec 2026)
+//   POST fichinter/fapi/accessories.php {label}  (API #488) -> 201 {id, label, ...}; 422 empty / too long / duplicate (names the existing id)
+//   POST fichinter/fapi/create.php               (API #489) -> 201 the saved job card (header, accessories, lines); 404 unknown socid / project /
+//        user; 422 errors{field|lines.N.field} before any write. Fichinter::create() + addline() per line in one transaction, then setValid().
+// The writes were tested by the backend on its whtest clone (equal to the classic action, then deleted); none was run on newecuenta.
+// Backend note: the classic job card page reads gadgetid as a llx_jobcard_updateaccessories row id, so accessories ticked on Create show as
+// "--" on the card (a classic bug, kept by the backend).
 
 export interface JobCardLineInput {
   description: string
-  // Decomposed from a single "Start Date & Time" input — matches the real
-  // handler's own date_day/month/year/hour/min POST fields exactly.
   day: number
   month: number
   year: number
   hour: number
   min: number
-  // Real handler's fallback path (no end date supplied) reads only
-  // line.duration as decimal HOURS (`duration = line['duration'] * 3600`) —
-  // no separate minutes field in that fallback, so Duration(Hours)+Min from
-  // the UI are combined into one decimal value here to match it exactly.
+  // Duration (hours + minutes of the form) as decimal hours.
   durationHours: number
 }
 
@@ -57,64 +39,46 @@ export interface CreateJobCardInput {
   lines: JobCardLineInput[]
 }
 
+const pad = (n: number) => String(n).padStart(2, '0')
+
+export function createJobCardBody(input: CreateJobCardInput): Record<string, unknown> {
+  return {
+    socid: input.socid,
+    ...(input.projectId ? { projectid: input.projectId } : {}),
+    ...(input.refInput ? { ref: input.refInput } : {}),
+    vehicle: input.vehicleInput ?? '',
+    model: input.modelInput ?? '',
+    chassis: input.chassisInput ?? '',
+    engine: input.engineInput ?? '',
+    odometer: input.odometerInput ?? '',
+    ...(input.userInput ? { user_id: input.userInput } : {}),
+    description: input.description ?? '',
+    accessory_ids: input.gadgetIds,
+    validate: input.validateAfterCreate,
+    lines: input.lines.map((l) => ({ description: l.description, date: `${l.year}-${pad(l.month)}-${pad(l.day)} ${pad(l.hour)}:${pad(l.min)}`, duration_hours: l.durationHours })),
+  }
+}
+
 export function useCreateJobCard() {
   return useMutation({
     mutationFn: async (input: CreateJobCardInput) => {
-      const params = new URLSearchParams({ action: 'create_intervention' })
-      params.set('socid', String(input.socid))
-      if (input.projectId) params.set('projectid', String(input.projectId))
-      if (input.refInput) params.set('ref_input', input.refInput)
-      if (input.vehicleInput) params.set('vehicle_input', input.vehicleInput)
-      if (input.modelInput) params.set('model_input', input.modelInput)
-      if (input.chassisInput) params.set('chassis_input', input.chassisInput)
-      if (input.engineInput) params.set('engine_input', input.engineInput)
-      if (input.odometerInput) params.set('odometer_input', input.odometerInput)
-      if (input.userInput) params.set('user_input', String(input.userInput))
-      if (input.description) params.set('description', input.description)
-      if (input.gadgetIds.length) params.set('gadgetid', input.gadgetIds.join(','))
-      params.set('validate_after_create', input.validateAfterCreate ? '1' : '0')
-      params.set(
-        'lines',
-        JSON.stringify(
-          input.lines.map((l) => ({
-            description: l.description,
-            date_day: l.day,
-            date_month: l.month,
-            date_year: l.year,
-            date_hour: l.hour,
-            date_min: l.min,
-            duration: l.durationHours,
-          })),
-        ),
-      )
-      const res = await fetch(CREATE_URL, { method: 'POST', credentials: 'same-origin', body: params })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const data: CreateJobCardResponse = await res.json()
-      if (!data.success) throw new Error(data.error ?? 'Failed to create job card.')
-      return { id: data.id as number, ref: data.ref as string }
+      const d = await fapiPost<{ id: number; ref: string }>('/fichinter/fapi/create.php', createJobCardBody(input))
+      return { id: d.id, ref: d.ref }
     },
   })
 }
 
-// fichinter/add_gadget.php — real JSON write confirmed by reading it
-// directly (INSERT INTO llx_jobcardaccessories, responds
-// json_encode(['success','id','label'])). The existing accessories are
-// read off create.php's own picker (see useJobCardAccessories).
-interface AddGadgetResponse {
-  success: boolean
-  id?: number
-  label?: string
-  error?: string
+export interface JobCardAccessory {
+  id: number
+  label: string
 }
 
-export type { JobCardAccessory }
-
-// The accessories the Job Card create page offers — the active rows of
-// llx_jobcardaccessories, printed by create.php itself as toggles.
+// The accessories the Job Card create page offers (the active rows of llx_jobcardaccessories).
 export function useJobCardAccessories() {
   return useQuery({
     queryKey: ['interventions', 'accessories'],
-    queryFn: async (): Promise<JobCardAccessory[]> => parseJobCardAccessories(await fetchLegacyDocument('/fichinter/create.php')),
+    queryFn: async (): Promise<JobCardAccessory[]> =>
+      ((await fapiGet<{ items?: Array<{ id: number; label: string; active?: boolean }> }>('/fichinter/fapi/accessories.php')).items ?? []).filter((a) => a.active !== false).map((a) => ({ id: a.id, label: a.label })),
     staleTime: 1000 * 60,
   })
 }
@@ -123,12 +87,8 @@ export function useCreateAccessory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (label: string) => {
-      const params = new URLSearchParams({ action: 'add_gadget', label })
-      const res = await fetch('/fichinter/add_gadget.php', { method: 'POST', credentials: 'same-origin', body: params })
-      if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-      const data: AddGadgetResponse = await res.json()
-      if (!data.success) throw new Error(data.error ?? 'Failed to add accessory.')
-      return { id: data.id as number, label: data.label as string }
+      const d = await fapiPost<{ id: number; label: string }>('/fichinter/fapi/accessories.php', { label })
+      return { id: d.id, label: d.label }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['interventions', 'accessories'] }),
   })

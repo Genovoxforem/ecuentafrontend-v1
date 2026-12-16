@@ -1,77 +1,19 @@
-import { loadMemberFormOptions } from './membersApi.data'
-import { loadTagRows } from '../customers/tagTree.data'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fapiGet } from '../../api/fapiEnvelope'
-import { fetchLegacyDocument, legacyRefusalMessages, looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
-import { readMemberTables } from './membersClassic.data'
+import { fapiPost } from '../../api/fapiEnvelope'
+import { loadTagRows } from '../customers/tagTree.data'
+import { loadMemberFormOptions, loadMemberStates, loadMemberTypes, saveMemberType, type ApiOption, type MemberTypeRow } from './membersApi.data'
 
-// New member type (adherents/type.php?action=create) and New member (adherents/card.php?action=create): both are classic forms with a CSRF
-// token, no JSON API. Run on newecuenta on 6 Nov 2026 with the user's approval (one throwaway type and one throwaway member named
-// "ZZ-TEST-DELETE-ME", both deleted again, 0 left):
-//   - type add: POST type.php {token, action: add, label, status 0|1, morphy ''|phy|mor, subscription 1|0, vote 1|0, duration_value,
-//     duration_unit s|i|h|d|w|m|y, comment, mail_valid} answers 302 to type.php and the row is listed as
-//     "1 | ZZ-TEST-DELETE-ME type | Moral and Physical | Yes | No | Open" (Ref. is the row id);
-//   - member add: POST card.php {token, action: add, socid: 0, typeid, morphy, societe, civility_id, lastname, firstname, gender,
-//     member_email, address, zipcode, town, country_id, state_id, phone, phone_perso, phone_mobile, birth (+ birthday/birthmonth/birthyear),
-//     public, memcats[], member_facebook/skype/twitter/linkedin/instagram/snapchat/googleplus/youtube/whatsapp, button} answers 200;
-//     an empty form answers the toast "Field 'Nature of member' is required / Field 'Last name' is required / Field 'First name' is required /
-//     Field 'Type' is required"; the member then appears on adherents/fapi/list.php as a Draft (status -1);
-//   - the date of birth was not sent in the test, so its text format (mm/dd/yyyy, as the other classic date fields) is not verified.
-// Deleting is done on the classic card (card.php?rowid=N&action=confirm_delete&confirm=yes&token=); the app has no delete button for them
-// because the classic Members pages have no list with one.
+// New / edit member type and New member, on adherents/fapi since 3 Dec 2026 (M-2, M-3). The classic adherents/type.php and card.php forms (token,
+// form POST, toast reading) are no longer used:
+//   - types.php POST {action: create|update|delete, ...}: 422 missing / duplicate label, 404 unknown id, 409 delete of a type that has members;
+//   - create.php POST (JSON, #482) with the classic card.php fields: 201 {id, ref, member}; 422 per field (type, nature, last / first name, email,
+//     state of the country, tags, ...); the social networks are saved (the classic add dropped them).
+// With the Members module off every write answers 409 "Members module is disabled". The backend tested the writes on its whtest clone; none was
+// run on newecuenta.
 
-const clean = (s: string | null | undefined) => (s ?? '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim()
+export type Option = ApiOption
 
-export interface Option {
-  value: string
-  label: string
-}
-
-const optionsOf = (sel: Element | null | undefined): Option[] =>
-  Array.from((sel as HTMLSelectElement | null)?.options ?? []).map((o) => ({ value: o.value.trim(), label: clean(o.textContent) }))
-
-const selectedValue = (sel: Element | null | undefined): string => {
-  const s = sel as HTMLSelectElement | null
-  return (s?.selectedOptions[0] ?? s?.options[0])?.value.trim() ?? ''
-}
-
-// The form the page posts: the one that carries action=add (the app shell has hidden forms that reuse field names).
-function addForm(doc: Document): ParentNode {
-  return doc.querySelector('input[name="action"][value="add"]')?.closest('form') ?? doc
-}
-
-function tokenOf(doc: Document): string {
-  const t = addForm(doc).querySelector<HTMLInputElement>('input[name="token"]')?.value
-  if (!t) throw new Error('The backend page did not give a form token.')
-  return t
-}
-
-// The Members forms refuse with showToast("Field \'Last name\' is required<br>\nField ...", "error") (seen on newecuenta 6 Nov 2026); other classic
-// pages use toastr.error("..."), which legacyRefusalMessages reads.
-const SHOW_TOAST_ERROR = /showToast\("((?:[^"\\]|\\.)*)",\s*"error"\)/g
-
-export function memberRefusals(html: string): string[] {
-  const shown = Array.from(html.matchAll(SHOW_TOAST_ERROR), (m) =>
-    m[1]
-      .replace(/<br\s*\/?>/gi, '')
-      .replace(/\\n/g, '\n')
-      .replace(/\\(["'\\/])/g, '$1')
-      .trim(),
-  )
-  return [...shown, ...legacyRefusalMessages(html)].filter(Boolean)
-}
-
-async function postForm(path: string, body: URLSearchParams): Promise<string> {
-  const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body })
-  if (!res.ok) throw new Error(`Legacy backend returned ${res.status}.`)
-  const html = await res.text()
-  if (looksLikeLegacyLoginPageText(html)) throw new Error(NOT_SIGNED_IN_MESSAGE)
-  const refusal = memberRefusals(html)
-  if (refusal.length > 0) throw new Error(refusal.join('\n'))
-  return html
-}
-
-// ---- New member type -----------------------------------------------------------------------------------------------------------
+// ---- Member types ----------------------------------------------------------------------------------------------------------------
 
 export const MEMBER_TYPE_UNITS: Option[] = [
   { value: 's', label: 'Second' },
@@ -88,58 +30,56 @@ export const MEMBER_TYPE_NATURES: Option[] = [
   { value: 'mor', label: 'Moral' },
 ]
 
-export interface MemberTypeInput {
-  label: string
-  status: '0' | '1'
-  morphy: '' | 'phy' | 'mor'
-  subscription: '0' | '1'
-  vote: '0' | '1'
-  durationValue: string
-  durationUnit: string
-  comment: string
-  mailValid: string
-}
+export type MemberTypeInput = Omit<MemberTypeRow, 'id' | 'memberCount'>
 
 export const EMPTY_MEMBER_TYPE: MemberTypeInput = { label: '', status: '1', morphy: '', subscription: '1', vote: '1', durationValue: '', durationUnit: 'y', comment: '', mailValid: '' }
 
-const TYPE_PATH = '/adherents/type.php'
+export function useMemberTypes() {
+  return useQuery({ queryKey: ['members', 'types'], queryFn: loadMemberTypes, staleTime: 1000 * 30 })
+}
 
 export function useCreateMemberType() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (i: MemberTypeInput): Promise<void> => {
+    mutationFn: async (i: MemberTypeInput) => {
       if (!i.label.trim()) throw new Error("Field 'Label' is required")
-      const doc = await fetchLegacyDocument(TYPE_PATH, new URLSearchParams({ action: 'create' }))
-      const body = new URLSearchParams({
-        token: tokenOf(doc),
-        action: 'add',
-        label: i.label.trim(),
-        status: i.status,
-        morphy: i.morphy,
-        subscription: i.subscription,
-        vote: i.vote,
-        duration_value: i.durationValue,
-        duration_unit: i.durationUnit,
-        comment: i.comment,
-        mail_valid: i.mailValid,
-        button: 'Add',
-      })
-      // The page answers 302 to its own list and fetch follows it, so the answer IS the list: it is read to be sure the type is recorded
-      // (a separate read of the list, as this did before, cost a further 0.9 s on newecuenta: the save took 6.2 s, three page loads of 500 KB).
-      const html = await postForm(TYPE_PATH, body)
-      const after = readMemberTables(new DOMParser().parseFromString(html, 'text/html'))[0]
-      if (!after?.rows.some((r) => r[1] === i.label.trim())) throw new Error('The backend did not record this member type.')
+      return saveMemberType('create', i)
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['members'] }),
   })
 }
 
-// ---- New member ----------------------------------------------------------------------------------------------------------------
+// Sends only the fields that differ from the type as read (the backend keeps the fields not sent).
+export function changedTypeFields(before: MemberTypeInput, after: MemberTypeInput): Partial<MemberTypeInput> {
+  const out: Partial<MemberTypeInput> = {}
+  for (const k of Object.keys(after) as Array<keyof MemberTypeInput>) if (after[k] !== before[k]) (out as Record<string, string>)[k] = after[k]
+  return out
+}
 
-const CARD_PATH = '/adherents/card.php'
+export function useUpdateMemberType() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ id, before, after }: { id: string; before: MemberTypeInput; after: MemberTypeInput }) => {
+      if (!after.label.trim()) throw new Error("Field 'Label' is required")
+      return saveMemberType('update', { id, ...changedTypeFields(before, after) })
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['members'] }),
+  })
+}
+
+export function useDeleteMemberType() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string) => saveMemberType('delete', { id }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['members'] }),
+  })
+}
+
+// ---- New member ------------------------------------------------------------------------------------------------------------------
 
 export interface NewMemberOptions {
-  // adherents/card.php prints "No member types defined" and leaves out the Member type select until a type exists.
+  moduleEnabled: boolean
+  // the classic form prints "No member types defined" and leaves out the Member type select until a type exists
   noTypes: boolean
   types: Option[]
   natures: Option[]
@@ -147,65 +87,59 @@ export interface NewMemberOptions {
   genders: Option[]
   countries: Option[]
   defaultCountry: string
-  // The states of the country the page preselects (Zambia on newecuenta).
+  // the states of the country the form preselects (Zambia on newecuenta)
   defaultStates: Option[]
   tags: Option[]
   isPublic: Option[]
   isPublicDefault: string
-}
-
-export function readNewMemberOptions(doc: Document): NewMemberOptions {
-  const form = addForm(doc)
-  const sel = (name: string) => form.querySelector(`select[name="${name}"]`)
-  const typeSel = sel('typeid')
-  return {
-    noTypes: !typeSel,
-    types: optionsOf(typeSel).filter((o) => o.value),
-    natures: optionsOf(sel('morphy')),
-    civilities: optionsOf(sel('civility_id')),
-    genders: optionsOf(sel('gender')),
-    countries: optionsOf(sel('country_id')),
-    defaultCountry: selectedValue(sel('country_id')),
-    defaultStates: optionsOf(sel('state_id')),
-    tags: optionsOf(sel('memcats[]')).filter((o) => o.value),
-    isPublic: optionsOf(sel('public')),
-    isPublicDefault: selectedValue(sel('public')),
-  }
+  socialNetworks: Array<{ field: string; label: string }>
+  loginRequired: boolean
+  emailRequired: boolean
 }
 
 export function useNewMemberOptions() {
   return useQuery({
     queryKey: ['members', 'newMemberOptions'],
-    // member types, natures, civilities and countries: adherents/fapi/form_options.php; the tags: categories/fapi/list.php?type=member (since 11 Nov 2026);
-    // genders, states and the public flag are not in an answer and still come from the classic form (when the classic session is there)
+    // adherents/fapi/form_options.php; the tags: categories/fapi/list.php?type=member
     queryFn: async (): Promise<NewMemberOptions> => {
-      const api = await loadMemberFormOptions()
-      const classic = await fetchLegacyDocument(CARD_PATH, new URLSearchParams({ leftmenu: 'members', action: 'create' }))
-        .then(readNewMemberOptions)
-        .catch(() => null)
-      // an unanswered tag feed leaves the classic form's own list (when that was read)
-      const tags = await loadTagRows('member').then((rows) => rows.map((t) => ({ value: String(t.id), label: t.fullLabel }))).catch(() => classic?.tags ?? [])
+      // an unanswered tag feed leaves the tag list empty rather than blocking the form
+      const [o, tags] = await Promise.all([
+        loadMemberFormOptions(),
+        loadTagRows('member')
+          .then((rows) => rows.map((t) => ({ value: String(t.id), label: t.fullLabel })))
+          .catch(() => [] as Option[]),
+      ])
       return {
-        noTypes: api.types.length === 0,
-        types: api.types,
-        natures: api.natures,
-        civilities: api.civilities,
-        genders: classic?.genders ?? [],
-        countries: api.countries,
-        defaultCountry: classic?.defaultCountry ?? '',
-        defaultStates: classic?.defaultStates ?? [],
+        moduleEnabled: o.moduleEnabled,
+        noTypes: o.types.length === 0,
+        types: o.types,
+        natures: o.natures,
+        civilities: o.civilities,
+        genders: o.genders,
+        countries: o.countries,
+        defaultCountry: o.defaultCountry,
+        defaultStates: o.states,
         tags,
-        isPublic: classic?.isPublic ?? [],
-        isPublicDefault: classic?.isPublicDefault ?? '',
+        isPublic: o.publicOptions,
+        isPublicDefault: o.publicDefault,
+        socialNetworks: o.socialNetworks,
+        loginRequired: o.loginRequired,
+        emailRequired: o.emailRequired,
       }
     },
     staleTime: 0,
   })
 }
 
+// The states of a country other than the preselected one (form_options.php?country_id=).
+export function useMemberStates(countryId: string | undefined) {
+  return useQuery({ queryKey: ['members', 'states', countryId], queryFn: () => loadMemberStates(countryId!), enabled: !!countryId, staleTime: 1000 * 60 * 10 })
+}
+
 export interface NewMemberInput {
   typeid: string
   morphy: string
+  login: string
   societe: string
   civility_id: string
   lastname: string
@@ -224,20 +158,14 @@ export interface NewMemberInput {
   birth: string
   public: string
   memcats: string[]
-  member_facebook: string
-  member_skype: string
-  member_twitter: string
-  member_linkedin: string
-  member_instagram: string
-  member_snapchat: string
-  member_googleplus: string
-  member_youtube: string
-  member_whatsapp: string
+  // member_facebook, member_skype, ... (form_options.php social_networks[].field)
+  social: Record<string, string>
 }
 
 export const EMPTY_NEW_MEMBER: NewMemberInput = {
   typeid: '',
   morphy: '',
+  login: '',
   societe: '',
   civility_id: '',
   lastname: '',
@@ -255,52 +183,41 @@ export const EMPTY_NEW_MEMBER: NewMemberInput = {
   birth: '',
   public: '1',
   memcats: [],
-  member_facebook: '',
-  member_skype: '',
-  member_twitter: '',
-  member_linkedin: '',
-  member_instagram: '',
-  member_snapchat: '',
-  member_googleplus: '',
-  member_youtube: '',
-  member_whatsapp: '',
+  social: {},
 }
 
-async function memberTotal(): Promise<number | null> {
-  try {
-    const d = await fapiGet<{ pagination?: { total?: number } }>('/adherents/fapi/list.php', { limit: 1 })
-    return typeof d.pagination?.total === 'number' ? d.pagination.total : null
-  } catch {
-    return null
+// The JSON body of create.php: the classic card.php field names, ids and flags as numbers, the tags as `categories`, the date as YYYY-MM-DD.
+export function newMemberBody(i: NewMemberInput): Record<string, unknown> {
+  const n = (v: string) => (v === '' ? undefined : Number(v))
+  return {
+    typeid: n(i.typeid),
+    morphy: i.morphy,
+    ...(i.login.trim() ? { login: i.login.trim() } : {}),
+    societe: i.societe,
+    civility_id: i.civility_id,
+    lastname: i.lastname,
+    firstname: i.firstname,
+    gender: i.gender,
+    member_email: i.member_email,
+    address: i.address,
+    zipcode: i.zipcode,
+    town: i.town,
+    country_id: n(i.country_id),
+    state_id: Number(i.state_id) || 0,
+    phone: i.phone,
+    phone_perso: i.phone_perso,
+    phone_mobile: i.phone_mobile,
+    birth: i.birth,
+    public: Number(i.public) || 0,
+    categories: i.memcats.map(Number),
+    ...i.social,
   }
 }
 
 export function useCreateMember() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (i: NewMemberInput): Promise<void> => {
-      const doc = await fetchLegacyDocument(CARD_PATH, new URLSearchParams({ leftmenu: 'members', action: 'create' }))
-      const before = await memberTotal()
-      const birthParts = i.birth.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-      const [bm, bd, by] = birthParts ? [birthParts[2], birthParts[3], birthParts[1]] : ['', '', '']
-      const { memcats, birth: _birth, ...fields } = i
-      void _birth
-      const body = new URLSearchParams({
-        token: tokenOf(doc),
-        action: 'add',
-        socid: '0',
-        ...fields,
-        birth: bm ? `${bm}/${bd}/${by}` : '',
-        birthday: bd,
-        birthmonth: bm,
-        birthyear: by,
-        button: 'Create member',
-      })
-      for (const c of memcats) body.append('memcats[]', c)
-      await postForm(CARD_PATH, body)
-      const after = await memberTotal()
-      if (before !== null && after !== null && after <= before) throw new Error('The backend did not record this member.')
-    },
+    mutationFn: async (i: NewMemberInput) => fapiPost<{ id: number; ref: string }>('/adherents/fapi/create.php', newMemberBody(i)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['members'] }),
   })
 }

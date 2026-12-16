@@ -1,3 +1,4 @@
+import { loadUserDirectory } from './userDirectory.data'
 import { useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
 
@@ -80,7 +81,7 @@ export const useLeaveTypeFilterOptions = () =>
 export const useEmployeeFilterOptions = () =>
   useQuery({
     queryKey: ['users', 'hrm', 'employees'],
-    queryFn: async () => (await fapiGet<{ items: Array<{ id: number; fullname: string; login: string; employee: boolean }> }>('/core/fapi/users.php', { limit: 500 })).items.filter((u) => u.employee).map((u) => ({ value: String(u.id), label: u.fullname || u.login })),
+    queryFn: async () => (await loadUserDirectory()).filter((u) => u.employee).map((u) => ({ value: String(u.id), label: u.fullname || u.login })),
     staleTime: 1000 * 60 * 10,
     retry: false,
   })

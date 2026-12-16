@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { api } from '../../api/axios'
+import { api, getStoredToken } from '../../api/axios'
 import { fapiGet } from '../../api/fapiEnvelope'
+import { getSignedInUser } from '../auth/AuthContext'
+import { isCrossOriginDeployment, resolveBackendUrl } from '../../api/backends'
 
 interface GeneralSettings {
   app_name: string
@@ -25,12 +27,41 @@ interface GeneralSettingsResponse {
 
 // GET /api/general/ — company/currency/entity settings, shared by every
 // backend this app talks to (see src/api/backends.ts).
+// On the deployed site (another origin than the backend) GET /api/general/ is blocked by the browser: its preflight answer carries no
+// Access-Control-Allow-Origin (seen 28 Nov 2026 from https://ecuentafrontend.ecuenta.app). core/fapi/company.php sends the CORS headers for
+// that origin and carries the same company fields (name, currency, TPIN, branch, country, time zone; checked live 28 Nov 2026), so it is read
+// there, and whenever /api/general/ fails. It has no logo and no entity: the logo is left out (the initials show) and the entity is the
+// signed-in user's own (kept from the sign-in).
+async function generalFromCompany(): Promise<GeneralSettings> {
+  const d = await fapiGet<{ name?: string; currency?: string; tpin?: string; branch_code?: string; timezone?: string; country?: { id?: number; code?: string; name?: string } | null }>(
+    '/core/fapi/company.php',
+  )
+  let entity = 1
+  // the signed-in user's entity (kept in memory by AuthContext, BUG-110); entity 1 when none is known yet
+  entity = Number(getSignedInUser()?.entity ?? 1) || 1
+  return {
+    app_name: d.name ?? '',
+    tpin: d.tpin ?? '',
+    branch_code: d.branch_code ?? '',
+    country: d.country ? `${d.country.id ?? ''}:${d.country.code ?? ''}:${d.country.name ?? ''}` : '',
+    currency: d.currency ?? '',
+    timezone: d.timezone ?? '',
+    entity,
+  }
+}
+
 export function useGeneralSettings() {
   return useQuery({
     queryKey: ['settings', 'general'],
     queryFn: async () => {
-      const { data } = await api.get<GeneralSettingsResponse>('/general/')
-      return data.settings
+      if (isCrossOriginDeployment()) return generalFromCompany()
+      try {
+        const { data } = await api.get<GeneralSettingsResponse>('/general/')
+        if (data?.settings) return data.settings
+      } catch {
+        // fall back to core/fapi/company.php below
+      }
+      return generalFromCompany()
     },
     staleTime: 1000 * 60 * 10,
   })
@@ -40,15 +71,50 @@ export interface CompanyAccountDetails {
   tpin: string
   branchCode: string
   country: string
+  // The dictionary id of the country (239 = Zambia on newecuenta): what the Company page's Country select holds.
+  countryId: number | null
   // The company time zone (core/fapi/company.php timezone = MAIN_SERVER_TZ). /api/general/ always answers "UTC" (BUG-69).
   timezone: string
+  // The company contact fields core/fapi/company.php returns (all empty on newecuenta, like the classic Company page).
+  address: string
+  town: string
+  zip: string
+  email: string
+  phone: string
+  vrn: string
+  vatId: string
 }
 
 // core/fapi/company.php carries the company's TPIN, branch code and country (key-authenticated JSON); /api/general/ omits
 // them, and the company time zone. The classic account summary (admin/company.php) is no longer read.
 async function fetchCompanyAccountDetails(): Promise<CompanyAccountDetails> {
-  const d = await fapiGet<{ tpin?: string; branch_code?: string; country?: { name?: string } | null; timezone?: string }>('/core/fapi/company.php')
-  return { tpin: d.tpin ?? '', branchCode: d.branch_code ?? '', country: d.country?.name ?? '', timezone: d.timezone ?? '' }
+  const d = await fapiGet<{
+    tpin?: string
+    branch_code?: string
+    country?: { id?: number; name?: string } | null
+    timezone?: string
+    address?: string
+    town?: string
+    zip?: string
+    email?: string
+    phone?: string
+    vrn?: string
+    tva_intra?: string
+  }>('/core/fapi/company.php')
+  return {
+    tpin: d.tpin ?? '',
+    branchCode: d.branch_code ?? '',
+    country: d.country?.name ?? '',
+    countryId: d.country?.id ?? null,
+    timezone: d.timezone ?? '',
+    address: d.address ?? '',
+    town: d.town ?? '',
+    zip: d.zip ?? '',
+    email: d.email ?? '',
+    phone: d.phone ?? '',
+    vrn: d.vrn ?? '',
+    vatId: d.tva_intra ?? '',
+  }
 }
 
 export function useCompanyAccountDetails() {
@@ -65,19 +131,28 @@ export interface EntityOption {
   label: string
 }
 
-interface EntitiesResponse {
-  entities: EntityOption[]
+// One file for both cases (S-2, 9 Dec 2026): GET admin/fapi/entities.php lists the entities the way the classic Switch Entity does.
+// Signed in: with the key, items {value, label, active, name, visible}. Signed out (the entity picker of the sign-in screen): the same file with ?public=1
+// answers without a key, items {id, label}. The signed-out call is a plain fetch with no custom headers: on the deployed origin the preflight allows only
+// Content-Type and Authorization, so the app's own X-API-Key header made every call after sign-in fail with a CORS error (checked 26 Nov 2026).
+interface FapiEntities {
+  items?: Array<{ id?: number | string; value?: string; label?: string; name?: string }>
 }
 
-// GET /api/entities/ — public, no auth required. Its own PHP source is
-// explicitly commented "Used by React login page to show entity names
-// instead of IDs", so this is the intended source for any entity picker.
 export function useEntities() {
+  const signedIn = Boolean(getStoredToken())
   return useQuery({
-    queryKey: ['settings', 'entities'],
-    queryFn: async () => {
-      const { data } = await api.get<EntitiesResponse>('/entities/')
-      return data.entities
+    queryKey: ['settings', 'entities', signedIn ? 'fapi' : 'public'],
+    queryFn: async (): Promise<EntityOption[]> => {
+      if (signedIn) {
+        // No abort signal: in dev, React StrictMode mounts the page twice and the signal cancelled the first request (a red ERR_ABORTED row next to the good one).
+        const data = await fapiGet<FapiEntities>('/admin/fapi/entities.php')
+        return (data.items ?? []).map((e) => ({ id: Number(e.id ?? e.value), label: String(e.label ?? e.name ?? '') }))
+      }
+      const res = await fetch(resolveBackendUrl('/admin/fapi/entities.php?public=1'), { credentials: 'omit' })
+      if (!res.ok) throw new Error(`Entities request failed (${res.status}).`)
+      const body = (await res.json()) as { data?: FapiEntities }
+      return (body.data?.items ?? []).map((e) => ({ id: Number(e.id ?? e.value), label: String(e.label ?? e.name ?? '') }))
     },
     staleTime: 1000 * 60 * 10,
   })

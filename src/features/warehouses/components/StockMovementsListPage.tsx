@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Warehouse, ShoppingCart, ShoppingBag, RefreshCw, Search, RotateCcw, LoaderCircle, AlertTriangle, CloudUpload } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ListPagination } from '../../../shared/components/ListPagination'
@@ -108,7 +108,9 @@ function sortValue(m: StockMovementRow, key: SortKey): string | number {
 // margins and sticky header that would pull it up over the form above.
 export function StockMovementsListPage({ embedded = false }: { embedded?: boolean }) {
   const warehouses = useWarehouses()
-  const [warehouseId, setWarehouseId] = useState('')
+  // ?warehouse=<id> comes from the "Stock movements" action on the Warehouse Details list.
+  const [searchParams] = useSearchParams()
+  const [warehouseId, setWarehouseId] = useState(embedded ? '' : (searchParams.get('warehouse') ?? ''))
   const [dateFrom, setDateFrom] = useState(firstOfMonth())
   const [dateTo, setDateTo] = useState(lastOfMonth())
   const [productId, setProductId] = useState('')
@@ -255,7 +257,7 @@ export function StockMovementsListPage({ embedded = false }: { embedded?: boolea
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1) }}
                 placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
+                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text !pl-8 pr-3 py-1.5"
               />
             </div>
             <div className="w-[270px]">

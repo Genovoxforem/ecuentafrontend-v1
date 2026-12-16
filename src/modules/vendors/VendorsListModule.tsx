@@ -1,10 +1,14 @@
+import { useState } from 'react'
 import { useVendorsSummary } from '../../features/vendors/vendors.queries'
 import { VendorsList } from '../../features/vendors/components/VendorsList'
 import { BackendUnavailableCard, isBackendUnavailable, isLegacySessionExpired, LegacySessionExpiredCard } from '../../shared/components/BackendUnavailable'
 import { useAuth } from '../../features/auth/AuthContext'
 
 export function VendorsListModule() {
-  const { data: summary, isError, error } = useVendorsSummary()
+  const [countryFilter, setCountryFilter] = useState<'default' | 'other' | null>(null)
+  // the live page's status tab (see thirdPartySegments.ts): shown and kept here, never sent to the API, which answers 422 to search_status
+  const [segment, setSegment] = useState('')
+  const { data: summary, isError, error } = useVendorsSummary(countryFilter ?? undefined)
   const { logout } = useAuth()
 
   if (isError && isBackendUnavailable(error)) {
@@ -21,7 +25,15 @@ export function VendorsListModule() {
     <>
       {isError && <p className="text-sm text-danger">Could not load the vendor list.</p>}
       {!summary && !isError && <p className="text-sm text-text-muted">Loading…</p>}
-      {summary && <VendorsList summary={summary} />}
+      {summary && (
+        <VendorsList
+          summary={summary}
+          countryFilter={countryFilter}
+          onCountryFilterChange={(filter) => setCountryFilter((current) => (current === filter ? null : filter))}
+          segment={segment}
+          onSegmentChange={setSegment}
+        />
+      )}
     </>
   )
 }

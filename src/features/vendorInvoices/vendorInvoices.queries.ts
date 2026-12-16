@@ -74,7 +74,8 @@ function usDate(value: unknown): string {
   return m ? `${m[1]}-${m[2]}-${m[3]}` : typeof value === 'string' ? value : ''
 }
 
-function rowFromFapi(o: any): VendorInvoiceRow {
+// Also used by ZRA > Pending Purchase Invoices (zraLists.queries.ts): the same list, filtered to status=zra_pending.
+export function rowFromFapi(o: any): VendorInvoiceRow {
   const paid = Boolean(Number(o.paid ?? o.paye))
   const code = o.status == null ? (paid ? 2 : 1) : Number(o.status)
   return {
@@ -101,16 +102,33 @@ function rowFromFapi(o: any): VendorInvoiceRow {
   }
 }
 
-async function fetchViaFapi(queryClient: QueryClient, status: VendorInvoiceStatus, search: string, dateRange?: { from: string; to: string }): Promise<VendorInvoicesPayload> {
+async function fetchViaFapi(
+  queryClient: QueryClient,
+  status: VendorInvoiceStatus,
+  search: string,
+  dateRange?: { from: string; to: string },
+  cards = true,
+  late = false,
+): Promise<VendorInvoicesPayload> {
   const base: Record<string, string | number | undefined> = {
     view: FAPI_VIEW[status] ?? 'all',
     status: FAPI_STATUS[status],
     search: search || undefined,
     date_from: dateRange?.from || undefined,
     date_to: dateRange?.to || undefined,
+    // late=1: overdue only (the live "Overdue" due-date choice; list.php echoes filters.late=true, checked 14 Dec 2026)
+    late: late ? 1 : undefined,
     sort: 'date',
     direction: 'desc',
   }
+  // The classic cards: how many vendors and the automatic / manual totals. They do not depend on the rows, so they are asked at the same time as the
+  // list pages instead of after them. Only the Purchase Invoices page shows the two amounts; a caller that only needs the rows and the vendor count
+  // (the Home dashboard) passes cards=false and skips them.
+  const cardCalls = Promise.all([
+    fetchVendorSummary(queryClient).catch(() => null),
+    cards && status === 'all' ? fapiGet<any>('/fourn/facture/fapi/list.php', { view: 'automatic', limit: 1 }).catch(() => null) : null,
+    cards && status === 'all' ? fapiGet<any>('/fourn/facture/fapi/list.php', { view: 'manual', limit: 1 }).catch(() => null) : null,
+  ])
   const items: any[] = []
   let summary: any = null
   let pages = 1
@@ -120,12 +138,7 @@ async function fetchViaFapi(queryClient: QueryClient, status: VendorInvoiceStatu
     pages = d.pages ?? 1
     items.push(...(d.items ?? []))
   }
-  // The classic cards: how many vendors, how many invoices and the automatic / manual totals (the "all" view's own).
-  const [vendors, automatic, manual] = await Promise.all([
-    fetchVendorSummary(queryClient).catch(() => null),
-    status === 'all' ? fapiGet<any>('/fourn/facture/fapi/list.php', { view: 'automatic', limit: 1 }).catch(() => null) : null,
-    status === 'all' ? fapiGet<any>('/fourn/facture/fapi/list.php', { view: 'manual', limit: 1 }).catch(() => null) : null,
-  ])
+  const [vendors, automatic, manual] = await cardCalls
   const rows = items.map(rowFromFapi)
   return {
     items: rows,
@@ -139,12 +152,12 @@ async function fetchViaFapi(queryClient: QueryClient, status: VendorInvoiceStatu
   }
 }
 
-export function useVendorInvoices(status: VendorInvoiceStatus, search = '', dateRange?: { from: string; to: string }) {
+export function useVendorInvoices(status: VendorInvoiceStatus, search = '', dateRange?: { from: string; to: string }, cards = true, late = false) {
   const queryClient = useQueryClient()
   const datefilter = dateRange?.from && dateRange.to ? `${dateRange.from} - ${dateRange.to}` : ''
   return useQuery({
-    queryKey: ['vendor-invoices', status, search, datefilter],
-    queryFn: (): Promise<VendorInvoicesPayload> => fetchViaFapi(queryClient, status, search, dateRange),
+    queryKey: cards ? ['vendor-invoices', status, search, datefilter, late] : ['vendor-invoices', status, search, datefilter, late, 'no-amount-cards'],
+    queryFn: (): Promise<VendorInvoicesPayload> => fetchViaFapi(queryClient, status, search, dateRange, cards, late),
     placeholderData: (prev) => prev,
   })
 }

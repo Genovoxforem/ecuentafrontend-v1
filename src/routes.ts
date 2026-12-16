@@ -2,9 +2,6 @@ export const ROUTES = {
   login: '/login',
   home: '/home',
   reports: '/reports',
-  incomeExpense: '/reports/income-expense',
-  profitLoss: '/reports/profit-loss',
-  trialBalance: '/reports/trial-balance',
   zra: '/zra',
   salesDashboard: '/sales-dashboard',
   purchasesDashboard: '/purchases-dashboard',
@@ -68,11 +65,16 @@ export const ROUTES = {
   memberSubscriptions: '/members/subscriptions',
   memberStatistics: '/members/statistics',
   memberCards: '/members/cards',
+  memberTags: '/members/tags',
+  // classic menu "New subscription": the member list of drafts and validated members (list.php?statut=-1,1), where a member is picked
+  memberListNewSubscription: '/members/list?status=-1,1',
   memberListDraft: '/members/list?status=-1',
   memberListValidated: '/members/list?status=1',
   memberListUpToDate: '/members/list?status=1&filter=uptodate',
   memberListOutOfDate: '/members/list?status=1&filter=outofdate',
   memberListTerminated: '/members/list?status=0',
+  // The asset dashboard (asset/index.php#/dashboard, asset/fapi/dashboard.php), the classic module's opening section since Dec 2026.
+  fixedAssetDashboard: '/fixed-assets/dashboard',
   fixedAssetList: '/fixed-assets/list',
   fixedAssetNew: '/fixed-assets/new',
   fixedAssetDetail: '/fixed-assets/view/:id',
@@ -83,7 +85,7 @@ export const ROUTES = {
   fixedAssetGroup: '/fixed-assets/group',
   fixedAssetInsuranceCompany: '/fixed-assets/insurance-company',
   fixedAssetTransactionReport: '/fixed-assets/transaction-report',
-  // The "Classic view" of the asset pages: read-only copies of the previous asset module's pages (asset_old/...).
+  // The "previous version" pages of the asset module: read-only lists on asset/fapi (the asset_old pages are gone from the live server).
   fixedAssetClassicList: '/fixed-assets/classic/list',
   fixedAssetClassicTypes: '/fixed-assets/classic/types',
   fixedAssetClassicCategory: '/fixed-assets/classic/category',
@@ -94,12 +96,27 @@ export const ROUTES = {
   installmentList: '/installments/list',
   installmentNew: '/installments/new',
   installmentDetail: '/installments/view/:id',
+  // The same page with a tab in the path (/installments/view/11/history); the route pattern matches with or without the tab.
+  installmentDetailPattern: '/installments/view/:id/:tab?',
   installmentPay: '/installments/pay/:id',
   installmentPayments: '/installments/payments',
   installmentReceipts: '/installments/receipts',
   installmentReceiptDetail: '/installments/receipt/:id',
   installmentReports: '/installments/reports',
   installmentSettings: '/installments/settings',
+  // Lead Management (leads/index.php on newecuenta: one page with #dashboard, #leads, #deals, #activities, #calendar, #settings[/tab],
+  // #lead/ID[/tab], #deal/ID[/tab]). /leads itself is the backend's directory (proxied), so the app's pages sit under /lead-management.
+  leadsDashboard: '/lead-management/dashboard',
+  leadsLeads: '/lead-management/leads',
+  leadDetail: '/lead-management/leads/:id',
+  leadDetailPattern: '/lead-management/leads/:id/:tab?',
+  leadsDeals: '/lead-management/deals',
+  dealDetail: '/lead-management/deals/:id',
+  dealDetailPattern: '/lead-management/deals/:id/:tab?',
+  leadsActivities: '/lead-management/activities',
+  leadsCalendar: '/lead-management/calendar',
+  leadsSettings: '/lead-management/settings',
+  leadsSettingsTab: '/lead-management/settings/:tab',
   reportDetail: '/reports/:category/:report',
   stockMovements: '/stock-movements',
   userGroupEdit: '/users-dashboard/groups/:id/edit',
@@ -248,7 +265,9 @@ export const ROUTES = {
   payrollTypesOfLeave: '/payroll/types-of-leave',
   payrollHrmDepartmentList: '/payroll/hrm-department-list',
   payrollHrmJobPositions: '/payroll/hrm-job-positions',
+  // The Ledger overview dashboard; the "Operations - View By Accounting Account (Ledger)" report that used to sit at /ledger-dashboard is ledgerByAccount.
   ledgerDashboard: '/ledger-dashboard',
+  ledgerByAccount: '/ledger-by-account',
   ledgerList: '/ledger-list',
   ledgerPieceDetail: '/ledger/piece/:pieceNum',
   ledgerSubledger: '/ledger-subledger',
@@ -326,8 +345,11 @@ export const ROUTES = {
   ledgerReportTurnover: '/ledger/report-turnover',
   ledgerDonationsArea: '/ledger/donations-area',
   usersDashboard: '/users-dashboard',
+  // the signed-in user's own dashboard (classic /userdashboard.php); not under /users-dashboard/:id
+  userDashboard: '/user-dashboard',
   userCreate: '/users-dashboard/create',
   userDetail: '/users-dashboard/:id',
+  userEdit: '/users-dashboard/:id/edit',
   userGroupList: '/users-dashboard/groups',
   userGroupCreate: '/users-dashboard/groups/create',
   userTags: '/users-dashboard/tags',
@@ -509,6 +531,7 @@ export const ROUTES = {
   productBulkPrice: '/products/bulk-price',
   productImport: '/products/import',
   productVatUpdate: '/products/vat-update',
+  serviceArea: '/services/area',
   serviceList: '/services/list',
   serviceCreate: '/services/create',
   serviceStats: '/services/statistics',
@@ -529,7 +552,6 @@ export const ROUTES = {
   projectCategoryList: '/projects/categories',
   projectCategoryCreate: '/projects/categories/create',
   supplierProposalStats: '/supplier-proposals/statistics',
-  brandingSettings: '/settings/branding',
   setupLanding: '/settings/setup',
   // Where a backend menu item with no React page opens (see shared/nav/underConstruction.ts).
   underConstruction: '/under-construction/:section/:page',
@@ -544,6 +566,9 @@ export const ROUTES = {
   limitsSetup: '/settings/limits',
   pdfSetup: '/settings/pdf',
   emailsSetup: '/settings/emails',
+  toolsHome: '/settings/tools',
+  // cron/list.php, read-only; the classic menu of newecuenta has no entry for it.
+  scheduledJobs: '/settings/scheduled-jobs',
   emailTemplates: '/settings/email-templates',
   smsSetup: '/settings/sms',
   dictionaries: '/settings/dictionaries',
@@ -552,8 +577,14 @@ export const ROUTES = {
   importAssistant: '/settings/import',
   cashflowSettings: '/settings/cashflow',
   whatsappSettings: '/settings/whatsapp',
+  // Salon & Spa > Setup (custom/salon/admin/setup.php).
+  salonSetup: '/salon/setup',
+  // Salon & Spa workspace (custom/salon/app.php): its own full-screen app, same tier as the Hotel Suite. Every screen is /salon/<id> (see salonNav.ts).
+  salonDashboard: '/salon/dashboard',
+  applicationUpdateSettings: '/settings/application-update',
   // takepos/admin/terminal.php?terminal=<n> — real classic Dolibarr page,
   // no dedicated left-menu leaf of its own on this backend (reached via
   // the TakePOS module's own "Point of Sales module setup" tabs instead).
   takeposTerminalSetup: '/pos-terminal-setup',
+  offer30: '/offer/30-percent-off',
 } as const

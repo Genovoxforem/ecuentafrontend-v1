@@ -68,7 +68,8 @@ function hoistableActions(row: HTMLElement, titleChild: HTMLElement, content: HT
 
 export function findTitleRow(content: HTMLElement): TitleRow | null {
   const heading = [...content.querySelectorAll<HTMLElement>('h1, h2, h3')].find((h) => isShown(h, content))
-  if (!heading || heading.closest('table, dialog, [role="dialog"]')) return null
+  // [data-banner-keep]: a card's own title that only happens to sit at the top (the live page shows it under its banner too).
+  if (!heading || heading.closest('table, dialog, [role="dialog"], [data-banner-keep]')) return null
   const text = textOf(heading)
   if (!text || GREETING.test(text)) return null
   const paddingTop = parseFloat(getComputedStyle(content).paddingTop) || 0

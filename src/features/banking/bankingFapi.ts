@@ -55,6 +55,10 @@ export interface FapiBankAccount {
   balance: number
 }
 
+export function sumUnreconciledAccounts(accounts: Pick<FapiBankAccount, 'to_reconcile'>[]): number {
+  return accounts.reduce((total, account) => total + account.to_reconcile, 0)
+}
+
 // 1 = can be reconciled (a count), -2 = cash, -3 = closed; anything else has reconciliation switched off.
 function reconcileOf(a: FapiBankAccount): BankAccountReconcile {
   if (a.reconcilable === 1) return { kind: 'count', count: a.to_reconcile_summary?.count ?? a.to_reconcile, late: a.to_reconcile_summary?.late ?? a.to_reconcile_late ?? 0 }
@@ -79,8 +83,15 @@ export const mapBankAccountRow = (a: FapiBankAccount): BankAccountListRow => ({
 })
 
 // list.php?detail=1 answers each row's to_reconcile_summary {count, late} (late = lines older than the alert delay, the classic badge) and balance_text, so nothing is counted here.
+// The detailed list answers the balance of every account as well (checked on newecuenta, 7 Dec 2026: the same balances as list.php?with_balance=1), so the open accounts
+// are read once in their raw form and the Home dashboard (balances + the unreconciled total), the bank list and the entries screens all take their view of it.
+export async function loadOpenAccountsRaw(): Promise<FapiBankAccount[]> {
+  return (await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status: 'opened', limit: 1000 })).accounts
+}
+
 export async function loadBankAccountsDetailed(status: BankAccountStatusFilter): Promise<BankAccountListRow[]> {
-  const d = await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status: status === 'opened' ? 'opened' : status, limit: 1000 })
+  if (status === 'opened') return (await loadOpenAccountsRaw()).map(mapBankAccountRow)
+  const d = await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status, limit: 1000 })
   return d.accounts.map(mapBankAccountRow)
 }
 
@@ -230,8 +241,11 @@ export const mapBankAccountCard = (d: FapiBankAccountCard, currency: string): Ba
 })
 export const loadBankAccountCard = async (accountId: number, currency: string) => mapBankAccountCard(await fapiGet<FapiBankAccountCard>('/compta/bank/fapi/account.php', { id: accountId }), currency)
 
-// The count of lines still to reconcile (one account, or all of them): the endpoint's own summary.
+// The all-account entries summary is absent on live FAPI, so read account counts from list.php instead.
 export async function countUnreconciled(accountId?: number): Promise<number> {
+  if (accountId === undefined) {
+    return sumUnreconciledAccounts(await loadOpenAccountsRaw())
+  }
   const d = await fapiGet<FapiBankEntries>('/compta/bank/fapi/entries.php', { account: accountId || undefined, limit: 1 })
   return d.summary?.to_reconcile ?? 0
 }
@@ -575,6 +589,7 @@ export interface FapiAccountOptions {
   default_country: { id: number; code: string }
   currency_default: string
   zra_enabled?: number | boolean
+  zra_banks?: Array<{ code: string; label: string }>
 }
 
 // The currency symbol comes as a list of character codes ("[75,77]"): the classic list prints it after the name, e.g. "Bosnia ... Marka (KM)".
@@ -587,15 +602,9 @@ const symbolOf = (c: { code: string; symbol: string }) => {
   }
 }
 
-const decodeEntities = (s: string) => {
-  if (!s.includes('&')) return s
-  const el = document.createElement('textarea')
-  el.innerHTML = s
-  return el.value
-}
-
-// The ZRA banks of the classic New Financial Account form (select zra_bank_code: 16 banks, read on newecuenta on 12 Nov 2026 by GET). form_options only answers zra_enabled, not the
-// list, and account.php?action=create answers 422 "ZRA bank is required for non-cash accounts" without one, so the list is kept here (master report: ask for it in form_options).
+// The ZRA banks of the classic New Financial Account form (select zra_bank_code: 16 banks, read on newecuenta on 12 Nov 2026 by GET).
+// compta/bank/fapi/account.php?action=form_options now returns zra_banks: [{code, label}] from the llx_c_zra_banks dictionary (AN-208, 17 Nov 2026).
+// The hard-coded list is kept as a fallback for backends without the field.
 export const ZRA_BANKS: BankAccountFormOption[] = [
   ['ABB', 'AB Bank Zambia Limited'], ['BBZ', 'Absa Bank Zambia Plc'], ['ACZ', 'Access Bank Zambia Limited'], ['BOC', 'Bank of China (Zambia) Limited'], ['BOZ', 'Bank of Zambia'],
   ['CIT', 'Citibank Zambia Limited'], ['ECO', 'Ecobank Zambia Limited'], ['FAB', 'First Alliance Bank Limited'], ['FCB', 'First Capital Bank Zambia'], ['FNB', 'First National Bank Zambia Limited'],
@@ -606,10 +615,16 @@ export const ZRA_BANKS: BankAccountFormOption[] = [
 export const mapAccountOptions = (d: FapiAccountOptions): BankAccountFormContext => ({
   token: '',
   zraEnabled: !!d.zra_enabled,
-  zraBanks: ZRA_BANKS,
+  zraBanks: Array.isArray(d.zra_banks) && d.zra_banks.length > 0
+    ? d.zra_banks.map((b) => ({
+        value: b.code,
+        label: b.label.includes(`(${b.code})`) ? b.label : `${b.label} (${b.code})`,
+      }))
+    : ZRA_BANKS,
   currencies: d.currencies.map((c) => ({ value: c.code, label: `${c.label} (${symbolOf(c)})` })),
-  // English names since 11 Nov 2026 ("Zambie" -> "Zambia"); the names come HTML-escaped ("&Aring;land Islands")
-  countries: d.countries.map((c) => ({ value: String(c.id), label: decodeEntities(c.label) })),
+  // English names since 11 Nov 2026 ("Zambie" -> "Zambia"); real UTF-8 since 25 Nov 2026 (BUG-58: they came HTML-escaped, "&Aring;land Islands", and were decoded here; checked
+  // live on 25 Nov: 244 countries, no entity left, "Åland Islands", "Curaçao", "Haïti")
+  countries: d.countries.map((c) => ({ value: String(c.id), label: c.label })),
   defaultCountryValue: String(d.default_country.id),
   states: d.states.map((s) => ({ value: String(s.id ?? s.value ?? ''), label: s.label ?? s.name ?? '' })),
   accountingAccounts: d.accounting_accounts.map((a) => ({ value: a.account_number, label: `${a.account_number} - ${a.label}` })),

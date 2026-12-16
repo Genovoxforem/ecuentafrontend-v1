@@ -36,7 +36,7 @@ export function HotelRooms() {
         <Card className="!h-auto">
           <div className="flex items-center mb-4">
             <h3 className="font-semibold text-text!">Suite Rack — live status</h3>
-            <span className="ml-auto text-[10.5px] tracking-[2.2px] uppercase text-text-faint font-medium">{rack.length} keys</span>
+            <span className="ml-auto text-sm tracking-[2.2px] uppercase text-text-faint font-medium">{rack.length} keys</span>
           </div>
 
           {rack.length === 0 ? (
@@ -53,7 +53,7 @@ export function HotelRooms() {
                       .map((r) => {
                         const s = STATUS_STYLES[r.status] ?? STATUS_STYLES.ready
                         return (
-                          <span key={r.id} title={`${r.type} · ${r.status}`} className={`w-11 h-10 rounded-[9px] grid place-items-center text-[11.5px] font-medium ${s.cls}`}>
+                          <span key={r.id} title={`${r.type} · ${r.status}`} className={`w-11 h-10 rounded-[9px] grid place-items-center text-sm font-medium ${s.cls}`}>
                             {r.no}
                           </span>
                         )
@@ -66,7 +66,7 @@ export function HotelRooms() {
 
           <div className="flex flex-wrap gap-4 mt-3">
             {Object.values(STATUS_STYLES).map((s) => (
-              <span key={s.label} className="flex items-center gap-1.5 text-[11px] text-text-faint">
+              <span key={s.label} className="flex items-center gap-1.5 text-sm text-text-faint">
                 <span className={`w-2.5 h-2.5 rounded-[3px] ${s.cls}`} />
                 {s.label}
               </span>

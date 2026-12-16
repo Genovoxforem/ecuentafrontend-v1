@@ -1,233 +1,193 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search } from 'lucide-react'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
-import { formatMoney } from '../../../utils/format'
+import { Clock, Play } from 'lucide-react'
 import { ROUTES } from '../../../routes'
+import { StatusTabs, matchesStatus, type StatusTab } from '../../../shared/components/StatusTabs'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
+import { ListKpiCard, ListKpiRow } from '../../../shared/components/ListKpiCard'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
+import { usDateFromIso } from '../../../utils/dates'
+import { formatMoney, formatNumber } from '../../../utils/format'
 import { useInvoiceTemplates, type InvoiceTemplateRow } from '../invoiceTemplates.queries'
+import { templateKpis } from '../templateKpis.data'
 
-function fmtDate(v: string | null) {
-  if (!v) return 'NA'
-  const d = new Date(v)
-  if (Number.isNaN(d.getTime())) return 'NA'
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
+// compta/facture/invoicetemplate_list.php since the Dec 2026 server update, titled "Recurring invoices" (compta/sales/js/recurring-invoices-list.js, an
+// AcwsList): its status tabs, the Recurring and Frequency unit choices, the four cards, the "N pending" count, columns and "Filtered totals" footer.
+const STATUS_TABS: StatusTab[] = [
+  { key: '', label: 'All' },
+  { key: '0', label: 'Draft', codes: [0] },
+  { key: '1', label: 'Active', codes: [1] },
+  { key: '-1', label: 'Suspended', codes: [-1] },
+]
+const UNIT_LABEL: Record<string, string> = { d: 'day', m: 'month', y: 'year' }
+const CONTROL = 'rounded-md border border-input-border bg-input-bg px-2 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
+
+// "1 × month", "3 × months", "—" when the template does not recur (the classic list's freqTxt)
+function frequencyText(r: InvoiceTemplateRow): string {
+  if (!(r.frequency > 0)) return '—'
+  return `${r.frequency} × ${UNIT_LABEL[r.frequencyUnit] ?? r.frequencyUnit}${r.frequency > 1 ? 's' : ''}`
 }
 
-type SortKey = 'ref' | 'thirdParty' | 'amountExclTax' | 'vat' | 'amountInclTax' | 'recurring' | 'frequency' | 'frequencyUnit' | 'nbGen' | 'dateLastGen' | 'dateNextGen' | 'status'
-
-const COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Ref.', key: 'ref' },
-  { label: 'Third-Party', key: 'thirdParty' },
-  { label: 'Amount (Excl. Tax)', key: 'amountExclTax' },
-  { label: 'VAT', key: 'vat' },
-  { label: 'Amount (Inc. Tax)', key: 'amountInclTax' },
-  { label: 'Template/Recurring Invoice', key: 'recurring' },
-  { label: 'Frequency', key: 'frequency' },
-  { label: 'Frequency Unit', key: 'frequencyUnit' },
-  { label: 'Number Of Generation Done', key: 'nbGen' },
-  { label: 'Date Latest Gen.', key: 'dateLastGen' },
-  { label: 'Date Next Gen.', key: 'dateNextGen' },
-  { label: 'Status', key: 'status' },
-]
-const COLUMN_LABELS = COLUMNS.map((c) => c.label)
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
+const today = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 function matchesSearch(r: InvoiceTemplateRow, query: string) {
   const q = query.trim().toLowerCase()
   if (!q) return true
-  return [r.ref, r.thirdParty ?? '', r.statusLabel].some((field) => field.toLowerCase().includes(q))
+  return [r.ref, r.thirdParty ?? ''].some((field) => field.toLowerCase().includes(q))
 }
 
-function sortValue(r: InvoiceTemplateRow, key: SortKey): string | number {
-  switch (key) {
-    case 'ref':
-      return r.ref
-    case 'thirdParty':
-      return r.thirdParty ?? ''
-    case 'amountExclTax':
-      return r.amountExclTax
-    case 'vat':
-      return r.vat
-    case 'amountInclTax':
-      return r.amountInclTax
-    case 'recurring':
-      return r.isRecurring ? 'Yes' : 'No'
-    case 'frequency':
-      return r.frequency
-    case 'frequencyUnit':
-      return r.frequencyUnit
-    case 'nbGen':
-      return r.nbGenDone
-    case 'dateLastGen':
-      return r.dateLastGen ?? ''
-    case 'dateNextGen':
-      return r.dateNextGen ?? ''
-    case 'status':
-      return r.statusLabel
-  }
-}
-
-// Real recurring-invoice list data (see invoiceTemplates.queries.ts),
-// reading llx_facture_rec directly. Read-only, matching the legacy page's
-// supported list contract. Template-specific edit/delete/generate endpoints
-// are not present in the frontend's verified API contracts.
 export function TemplateInvoicesPage() {
-  const { data, isLoading, isError, error } = useInvoiceTemplates()
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
+  const { data, isLoading, error, refetch } = useInvoiceTemplates()
+  const [status, setStatus] = useState('')
+  const [recurring, setRecurring] = useState('')
+  const [unit, setUnit] = useState('')
   const [search, setSearch] = useState('')
 
-  const items = useMemo(() => data?.items ?? [], [data])
-  const filteredItems = useMemo(() => items.filter((r) => matchesSearch(r, search)), [items, search])
-  const { sorted: sortedItems, sort, toggleSort } = useSortableRows<InvoiceTemplateRow, SortKey>(filteredItems, sortValue)
-  const pageItems = sortedItems.slice((page - 1) * perPage, page * perPage)
-
-  const totals = sortedItems.reduce(
-    (acc, r) => ({ ht: acc.ht + r.amountExclTax, vat: acc.vat + r.vat, ttc: acc.ttc + r.amountInclTax }),
-    { ht: 0, vat: 0, ttc: 0 },
+  const all = useMemo(() => data?.items ?? [], [data])
+  const rows = useMemo(
+    () =>
+      data
+        ? all.filter(
+            (r) => matchesStatus(STATUS_TABS, status, r.statusCode) && (recurring === '' || (r.isRecurring ? '1' : '0') === recurring) && (unit === '' || r.frequencyUnit === unit),
+          )
+        : undefined,
+    [data, all, status, recurring, unit],
   )
+  // Like the classic cards, these count what the table holds.
+  const kpis = templateKpis((rows ?? []).filter((r) => matchesSearch(r, search)))
+  // The "N pending" count: active templates whose next generation date has come (on newecuenta, 10 Dec 2026, the server's own dueCount was 1 for the
+  // one active template due 11/05/2026).
+  const pending = all.filter((r) => r.statusCode === 1 && r.dateNextGen && r.dateNextGen <= today()).length
 
-  function handleSearchChange(value: string) {
-    setSearch(value)
-    setPage(1)
-  }
-
-  function handlePerPageChange(value: number) {
-    setPerPage(value)
-    setPage(1)
-  }
-
-  function getExportData() {
-    const rows = sortedItems.map((r) => [
-      r.ref,
-      r.thirdParty || '-',
-      formatMoney(r.amountExclTax),
-      formatMoney(r.vat),
-      formatMoney(r.amountInclTax),
-      r.isRecurring ? 'Yes' : 'No',
-      r.isRecurring ? String(r.frequency) : '',
-      r.isRecurring ? r.frequencyUnit.toUpperCase() : '',
-      r.isRecurring ? `${r.nbGenDone} / ${r.nbGenMax}` : 'NA',
-      fmtDate(r.dateLastGen),
-      fmtDate(r.dateNextGen),
-      r.statusLabel,
-    ])
-    return { headers: COLUMN_LABELS, rows }
-  }
+  const columns = useMemo<DataColumn<InvoiceTemplateRow>[]>(
+    () => [
+      { key: 'ref', header: 'Ref', sort: true, cell: (r) => <span className="font-bold">{r.ref}</span> },
+      {
+        key: 'thirdParty',
+        header: 'Third-party',
+        sort: true,
+        value: (r) => r.thirdParty ?? '',
+        cell: (r) =>
+          r.socid ? (
+            <Link to={ROUTES.customerDetail.replace(':id', String(r.socid))} className="text-brand hover:underline">
+              {r.thirdParty}
+            </Link>
+          ) : (
+            r.thirdParty
+          ),
+      },
+      { key: 'amountExclTax', header: 'Amount HT', sort: true, num: true, cell: (r) => formatMoney(r.amountExclTax) },
+      { key: 'vat', header: 'VAT', num: true, cell: (r) => formatMoney(r.vat) },
+      { key: 'amountInclTax', header: 'Amount TTC', sort: true, num: true, cell: (r) => formatMoney(r.amountInclTax) },
+      { key: 'recurring', header: 'Recurring', fit: true, cell: (r) => (r.frequency > 0 ? 'Yes' : 'No') },
+      { key: 'frequency', header: 'Frequency', sort: true, fit: true, value: (r) => r.frequency, cell: frequencyText },
+      { key: 'nbGenDone', header: 'Gen. Done', sort: true, fit: true, cell: (r) => `${formatNumber(r.nbGenDone)}${r.nbGenMax > 0 ? ` / ${formatNumber(r.nbGenMax)}` : ''}` },
+      { key: 'dateLastGen', header: 'Last Generation', sort: true, fit: true, value: (r) => r.dateLastGen ?? '', cell: (r) => (r.dateLastGen ? usDateFromIso(r.dateLastGen) : '—') },
+      { key: 'dateNextGen', header: 'Next Execution', sort: true, fit: true, value: (r) => r.dateNextGen ?? '', cell: (r) => (r.dateNextGen ? usDateFromIso(r.dateNextGen) : '—') },
+      {
+        key: 'status',
+        header: 'Status',
+        sort: true,
+        fit: true,
+        value: (r) => r.statusLabel,
+        cell: (r) => (
+          <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${r.statusLabel === 'Active' ? 'bg-success-bg text-success-fg' : r.statusLabel === 'Suspended' ? 'bg-warning-bg text-warning-fg' : 'bg-surface-hover text-text-muted'}`}>
+            {r.statusLabel}
+          </span>
+        ),
+      },
+    ],
+    [],
+  )
 
   return (
     <div className="-m-6 flex-1 flex flex-col min-h-0">
-      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
-        <p className="text-sm text-text-muted">
-          To create a template invoice, create a standard invoice, then, without validating it, click onto button "Convert into template invoice".
-        </p>
+      <BannerNote>Recurring invoice</BannerNote>
+      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-[16px] py-4">
+        <ListKpiRow count={4}>
+          <ListKpiCard label="Templates" value={formatNumber(kpis.templates)} caption="in this view" />
+          <ListKpiCard label="Active" value={formatNumber(kpis.active)} caption="recurring & running" tone="ok" />
+          <ListKpiCard label="Suspended" value={formatNumber(kpis.suspended)} caption="paused templates" tone="warn" />
+          <ListKpiCard label="Total TTC" value={`${kpis.totalTtc} ZMW`} caption={`next run: ${kpis.nextRun}`} />
+        </ListKpiRow>
 
-        <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-          <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
-            <select
-              value={perPage}
-              onChange={(e) => handlePerPageChange(Number(e.target.value))}
-              className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <div className="relative w-48">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
-                placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
-              />
-            </div>
-            <TableExportButtons title="Template Invoices" getExportData={getExportData} />
-          </div>
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-10">
-                <TheadRow>
-                  {COLUMNS.map((col) => (
-                    <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort} align={col.key.toLowerCase().includes('amount') || col.key === 'vat' ? 'right' : 'left'}>
-                      {col.label}
-                    </Th>
-                  ))}
-                  <th className="px-4 py-2.5 text-left text-xs font-medium text-text-faint uppercase tracking-wide">Actions</th>
-                </TheadRow>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length + 1} className="px-4 py-4 text-text-faint italic">
-                      Loading…
-                    </td>
-                  </tr>
-                ) : isError ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length + 1} className="px-4 py-4">
-                      <span className="text-danger">{error instanceof Error ? error.message : 'Could not load template invoices.'}</span>
-                    </td>
-                  </tr>
-                ) : items.length === 0 ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length + 1} className="px-4 py-4 text-text-faint italic">
-                      No Data Available In Table
-                    </td>
-                  </tr>
-                ) : filteredItems.length === 0 ? (
-                  <tr>
-                    <td colSpan={COLUMN_LABELS.length + 1} className="px-4 py-4 text-text-faint italic">
-                      No template invoices match "{search}".
-                    </td>
-                  </tr>
-                ) : (
-                  <>
-                    {pageItems.map((r) => (
-                      <tr key={r.id} className="border-b border-border last:border-0 hover:bg-surface-hover">
-                        <td className="px-4 py-3 text-brand font-medium">{r.ref}</td>
-                        <td className="px-4 py-3 text-text!">{r.thirdParty || '-'}</td>
-                        <td className="px-4 py-3 text-right tabular-nums text-text-muted">{formatMoney(r.amountExclTax)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums text-text-muted">{formatMoney(r.vat)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums text-text!">{formatMoney(r.amountInclTax)}</td>
-                        <td className="px-4 py-3 text-text-muted">{r.isRecurring ? 'Yes' : 'No'}</td>
-                        <td className="px-4 py-3 text-text-muted">{r.isRecurring ? r.frequency : ''}</td>
-                        <td className="px-4 py-3 text-text-muted">{r.isRecurring ? r.frequencyUnit.toUpperCase() : ''}</td>
-                        <td className="px-4 py-3 text-text-muted">{r.isRecurring ? `${r.nbGenDone} / ${r.nbGenMax}` : 'NA'}</td>
-                        <td className="px-4 py-3 text-text-muted whitespace-nowrap">{fmtDate(r.dateLastGen)}</td>
-                        <td className="px-4 py-3 text-text-muted whitespace-nowrap">{fmtDate(r.dateNextGen)}</td>
-                        <td className="px-4 py-3">
-                          <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${r.statusLabel === 'Active' ? 'bg-success-bg text-success-fg' : 'bg-surface-hover text-text-muted'}`}>{r.statusLabel}</span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <Link to={ROUTES.invoiceDetail.replace(':id', String(r.id))} className="text-xs font-medium text-brand hover:underline">
-                            Open invoice
-                          </Link>
-                        </td>
-                      </tr>
-                    ))}
-                    <tr className="font-semibold text-text!">
-                      <td className="px-4 py-3">Total</td>
-                      <td className="px-4 py-3" />
-                      <td className="px-4 py-3 text-right tabular-nums">{formatMoney(totals.ht)}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">{formatMoney(totals.vat)}</td>
-                      <td className="px-4 py-3 text-right tabular-nums">{formatMoney(totals.ttc)}</td>
-                      <td className="px-4 py-3" colSpan={8} />
-                    </tr>
-                  </>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        <DataTable
+          mode="client"
+          columns={columns}
+          rows={rows}
+          loading={isLoading}
+          error={error}
+          onRetry={() => void refetch()}
+          getRowId={(r) => String(r.id)}
+          initialQuery={{ sort: 'ref', dir: 'asc' }}
+          searchPlaceholder="Search ref or third-party…"
+          searchMatch={matchesSearch}
+          onSearch={setSearch}
+          resetKey={`${status}|${recurring}|${unit}`}
+          emptyTitle="No recurring invoices"
+          emptyText="Adjust the filters or create a new template."
+          leading={<StatusTabs tabs={STATUS_TABS} value={status} onChange={setStatus} />}
+          filters={
+            <>
+              <select aria-label="Recurring" value={recurring} onChange={(e) => setRecurring(e.target.value)} className={CONTROL}>
+                <option value="">Recurring</option>
+                <option value="1">Yes</option>
+                <option value="0">No</option>
+              </select>
+              <select aria-label="Frequency unit" value={unit} onChange={(e) => setUnit(e.target.value)} className={CONTROL}>
+                <option value="">Frequency unit</option>
+                <option value="d">Day</option>
+                <option value="m">Month</option>
+                <option value="y">Year</option>
+              </select>
+              <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${pending > 0 ? 'bg-warning-bg text-warning-fg' : 'bg-surface-hover text-text-muted'}`}>
+                <Clock size={12} /> {formatNumber(pending)} pending
+              </span>
+              {/* the classic button posts action=run_due to the session-only list endpoint; this app has no JSON call for it */}
+              <button type="button" disabled title="Running the due templates is not available in this app yet." className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-text-muted disabled:opacity-60">
+                <Play size={12} /> Run recurring
+              </button>
+            </>
+          }
+          canClear={Boolean(status || recurring || unit)}
+          onClear={() => {
+            setStatus('')
+            setRecurring('')
+            setUnit('')
+          }}
+          exportTitle="Recurring invoices"
+          exportData={(list) => ({
+            headers: ['Ref', 'Third-party', 'Amount HT', 'VAT', 'Amount TTC', 'Recurring', 'Frequency', 'Gen. Done', 'Last Generation', 'Next Execution', 'Status'],
+            rows: list.map((r) => [
+              r.ref,
+              r.thirdParty ?? '',
+              formatMoney(r.amountExclTax),
+              formatMoney(r.vat),
+              formatMoney(r.amountInclTax),
+              r.frequency > 0 ? 'Yes' : 'No',
+              frequencyText(r),
+              `${r.nbGenDone}${r.nbGenMax > 0 ? ` / ${r.nbGenMax}` : ''}`,
+              r.dateLastGen ? usDateFromIso(r.dateLastGen) : '—',
+              r.dateNextGen ? usDateFromIso(r.dateNextGen) : '—',
+              r.statusLabel,
+            ]),
+          })}
+          footerRow={(list) => (
+            <tr className="border-t border-border bg-surface font-bold text-text!">
+              <th colSpan={2} className="px-4 py-3 text-right">
+                Filtered totals ({formatNumber(list.length)} templates)
+              </th>
+              <th className="px-4 py-3 text-right tabular-nums">{formatMoney(list.reduce((sum, r) => sum + r.amountExclTax, 0))}</th>
+              <th className="px-4 py-3 text-right tabular-nums">{formatMoney(list.reduce((sum, r) => sum + r.vat, 0))}</th>
+              <th className="px-4 py-3 text-right tabular-nums">{formatMoney(list.reduce((sum, r) => sum + r.amountInclTax, 0))}</th>
+              <th colSpan={6} />
+            </tr>
+          )}
+        />
       </div>
-      <ListPagination page={page} perPage={perPage} total={filteredItems.length} onPageChange={setPage} edgeToEdge />
     </div>
   )
 }

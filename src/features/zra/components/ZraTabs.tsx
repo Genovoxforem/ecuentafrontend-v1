@@ -1,4 +1,5 @@
 import { Globe, LayoutDashboard } from 'lucide-react'
+import { BannerNote, InBanner } from '../../../shared/components/layout/bannerSlot'
 import { useZraMonitorUrl } from '../zra.queries'
 
 export type ZraTab = 'dashboard' | 'monitor'
@@ -31,6 +32,21 @@ export function ZraTabs({ value, onChange, embedded = false }: { value: ZraTab; 
         )
       })}
     </div>
+  )
+}
+
+// The backend dashboard's header (zraindex.php): the page title, its one-line description and the two tabs. The page banner already prints the title,
+// so the description goes into the banner next to it (BannerNote) and the tabs into the banner's own controls area (InBanner); where the banner is
+// not shown they stay on the page, the description as a line and the tabs in a row.
+export function ZraHeader({ value, onChange }: { value: ZraTab; onChange: (tab: ZraTab) => void }) {
+  return (
+    <>
+      <h2 className="sr-only">ZRA Synchronization</h2>
+      <BannerNote>Live sync status across invoices, stock and purchases</BannerNote>
+      <InBanner>
+        <ZraTabs value={value} onChange={onChange} embedded />
+      </InBanner>
+    </>
   )
 }
 

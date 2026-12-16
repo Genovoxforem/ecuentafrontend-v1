@@ -97,3 +97,12 @@ export function visibleValues(items: FormItem[], values: FormValues): FormValues
   return out
 }
 
+// acws-list footer of the asset app (asset-ui.js): "1–3 of 3", ‹ Prev, Page n / m, Next ›. Rows-per-page choices are 15 / 25 / 50 / 100.
+export const PER_PAGE_OPTIONS = [15, 25, 50, 100]
+
+export function usePagedRows<R>(rows: R[], perPage: number) {
+  const [page, setPage] = useState(1)
+  const pages = Math.max(1, Math.ceil(rows.length / perPage))
+  const current = Math.min(page, pages)
+  return { page: current, pages, setPage, slice: rows.slice((current - 1) * perPage, current * perPage), total: rows.length, perPage }
+}

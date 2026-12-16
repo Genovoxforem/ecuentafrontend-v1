@@ -7,6 +7,8 @@ export const nav: NavSection = {
   label: 'Zra',
   icon: Shield,
   items: [
+    // the live ZRA menu starts with the dashboard (custom/zra/zraindex.php)
+    { label: 'ZRA Dashboard', path: ROUTES.zra },
     {
       label: 'ASYCUDA',
       items: [

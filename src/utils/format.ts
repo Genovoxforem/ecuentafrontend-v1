@@ -56,3 +56,10 @@ export function formatDateTimeAmPm(value: string | number | Date | null | undefi
   const ampm = hours24 < 12 ? 'AM' : 'PM'
   return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()} ${pad(hours12)}:${pad(d.getMinutes())} ${ampm}`
 }
+
+// Same, for a zone-less "YYYY-MM-DD HH:MM[:SS]" the server stores in UTC: shown in the user's time zone, as the classic page does
+// (societe/fapi/list.php date_creation "2026-11-28 10:02:51" -> classic "11/28/2026 03:32 PM" on India time, checked 10 Dec 2026).
+export function formatUtcDateTimeAmPm(value: string | null | undefined) {
+  const m = value ? /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/.exec(value) : null
+  return formatDateTimeAmPm(m ? `${m[1]}T${m[2]}Z` : value)
+}

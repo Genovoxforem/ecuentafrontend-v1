@@ -1,33 +1,41 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Wrench, ImageUp } from 'lucide-react'
+import { Image, ImageUp, Trash2, Wrench } from 'lucide-react'
+import { resolveBackendAsset } from '../../../api/backends'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { useGeneralSettings, useEntities } from '../settings.queries'
+import { useGeneralSettings, useCompanyAccountDetails } from '../settings.queries'
 import { useCurrencyDictionary } from '../currencyDictionary.data'
-import { useProductFormOptions } from '../../products/productFormOptions.queries'
+import { useCustomerLookups } from '../../customers/thirdPartyOptions.queries'
+import { constId, useCompanyConstants, useCountryStates, type CompanyConstant } from '../companySetup.data'
 import { SetupShell } from './SetupShell'
 
 function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: React.ReactNode }) {
   return (
     <div>
-      <label className={`block text-sm mb-1 ${required ? 'text-danger' : 'text-text-muted'}`}>
+      <label className={`block text-xs font-medium mb-1 ${required ? 'text-danger' : 'text-text-muted'}`}>
         {label}
         {required && '*'}
-        {hint && <span className="ml-1 text-[10px] font-normal text-text-faint italic">({hint})</span>}
+        {hint && <span className="ml-1 text-xs font-normal text-text-faint italic">({hint})</span>}
       </label>
       {children}
     </div>
   )
 }
 
-const inputCls = 'w-full h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
+const inputCls = 'w-full h-7 px-2.5 rounded-md border border-input-border bg-input-bg text-text text-xs outline-none focus:ring-2 focus:ring-brand/30'
 const selectCls = inputCls + ' appearance-none'
 
 function SectionPill({ children }: { children: React.ReactNode }) {
-  return <div className="inline-block rounded-md bg-brand/10 text-brand text-sm font-semibold px-4 py-2 mb-4">{children}</div>
+  return (
+    <div className="mb-4 flex items-center gap-3">
+      <span className="h-px flex-1 bg-border" />
+      <span className="rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-text">{children}</span>
+      <span className="h-px flex-1 bg-border" />
+    </div>
+  )
 }
 
 function SectionGrid({ children }: { children: React.ReactNode }) {
-  return <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-3 items-start">{children}</div>
+  return <div className="grid grid-cols-1 items-start gap-x-3 gap-y-2.5 sm:grid-cols-2 xl:grid-cols-3">{children}</div>
 }
 
 // The currency select lists the 127 currencies of accountancy/fapi/currency.php?action=dictionary (currencyDictionary.data.ts), as the classic
@@ -41,226 +49,278 @@ const BASE_CURRENCIES = [
   { code: 'INR', label: 'Indian Rupee (INR)' },
 ]
 
-const TABS = ['Company', 'Opening Hours', 'Accountant', 'Social Networks', 'Update Commission', 'ZRA Info'] as const
+// The classic tab labels (admin/company.php head).
+const TABS = ['Company', 'Opening hours', 'Accountant', 'Social networks', 'Update Commission', 'Zra Info'] as const
 type Tab = (typeof TABS)[number]
 
-const BUSINESS_ENTITY_TYPES = ['Sole Proprietorship', 'Partnership', 'Limited Company', 'Public Limited Company', 'NGO / Non-Profit', 'Government']
-
 const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-const SOCIAL_NETWORKS = ['Facebook', 'Skype', 'Twitter', 'Linkedin', 'Instagram', 'Snapchat', 'Googleplus', 'Youtube', 'Whatsapp', 'Diaspora']
+// The twelve rows of the classic Social networks tab (the same list societe/fapi/meta.php social_networks sends).
+const SOCIAL_NETWORKS = ['Facebook', 'Skype', 'Twitter', 'Linkedin', 'Instagram', 'Snapchat', 'Googleplus', 'Youtube', 'Whatsapp', 'Diaspora', 'Viber', 'Github']
 
-function SocialIcon({ platform }: { platform: string }) {
-  return (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-input-border bg-surface text-xs font-bold text-text-muted">
-      {platform.slice(0, 2).toUpperCase()}
-    </span>
-  )
-}
+// Company form field -> the constant it is read from (see companySetup.data.ts for which names are verified by a stored value).
+const COMPANY_CONSTS = {
+  fax: 'MAIN_INFO_SOCIETE_FAX',
+  web: 'MAIN_INFO_SOCIETE_WEB',
+  barcode: 'MAIN_INFO_SOCIETE_GENCOD',
+  note: 'MAIN_INFO_SOCIETE_NOTE',
+  managers: 'MAIN_INFO_SOCIETE_MANAGERS',
+  gdpr: 'MAIN_INFO_GDPR',
+  capital: 'MAIN_INFO_CAPITAL',
+  formeJuridique: 'MAIN_INFO_SOCIETE_FORME_JURIDIQUE',
+  tpin: 'MAIN_INFO_SIREN',
+  trackingId: 'MAIN_INFO_SIRET',
+  profId3: 'MAIN_INFO_APE',
+  profId4: 'MAIN_INFO_RCS',
+  profId5: 'MAIN_INFO_PROFID5',
+  profId6: 'MAIN_INFO_PROFID6',
+  invoiceBackDate: 'MAIN_INFO_INVOICE_VALID',
+  tva: 'MAIN_INFO_TVAINTRA',
+  object: 'MAIN_INFO_SOCIETE_OBJECT',
+  fiscalMonth: 'SOCIETE_FISCAL_MONTH_START',
+  limitTot: 'LIMIT_TOT',
+  optionTva: 'FACTURE_TVAOPTION',
+} as const
 
-function LogoUpload({ label }: { label: string }) {
+const ACCOUNTANT_FIELDS = [
+  ['name', 'Company name', 'NAME'],
+  ['address', 'Address', 'ADDRESS'],
+  ['zip', 'Zip', 'ZIP'],
+  ['town', 'Town', 'TOWN'],
+  ['phone', 'Phone', 'PHONE'],
+  ['fax', 'Fax', 'FAX'],
+  ['mail', 'EMail', 'MAIL'],
+  ['web', 'Web', 'WEB'],
+  ['code', 'Accountant code', 'CODE'],
+  ['note', 'Note', 'NOTE'],
+] as const
+
+function LogoUpload({ label, imageUrl }: { label: string; imageUrl?: string }) {
   const [preview, setPreview] = useState<string | null>(null)
+  const [fileName, setFileName] = useState('')
+  const displayedUrl = preview ?? (imageUrl ? resolveBackendAsset(imageUrl) : null)
+
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview)
+    }
+  }, [preview])
+
   return (
-    <div>
-      <label className="block text-sm mb-1 text-text-muted">{label}</label>
-      <div className="w-40 h-28 rounded-md border border-dashed border-border flex items-center justify-center bg-surface overflow-hidden">
-        {preview ? <img src={preview} alt={label} className="max-w-full max-h-full object-contain" /> : <span className="text-[10px] text-text-faint text-center px-2">No image available</span>}
+    <div className="min-w-0">
+      <label className="mb-1 block text-xs font-medium text-text-muted">{label}</label>
+      <div className="overflow-hidden rounded-md border border-input-border bg-input-bg">
+        <div className="flex h-[4.5rem] items-start p-1">
+          {displayedUrl ? (
+            <img src={displayedUrl} alt={label} className="h-16 w-16 object-contain" />
+          ) : (
+            <div className="flex h-14 w-12 flex-col items-center justify-center bg-surface text-xs font-semibold leading-tight text-text-faint">
+              <Image size={20} strokeWidth={1.5} />
+              <span className="mt-0.5 text-center">NO IMAGE<br />AVAILABLE</span>
+            </div>
+          )}
+        </div>
+        <div className="flex h-7 items-center border-t border-input-border bg-surface text-xs">
+          <label className="flex h-full cursor-pointer items-center border-r border-input-border px-2 text-text hover:bg-surface-hover">
+            <ImageUp size={12} className="mr-1.5" /> Choose File
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (!file) return
+                setPreview(URL.createObjectURL(file))
+                setFileName(file.name)
+              }}
+            />
+          </label>
+          <span className="min-w-0 flex-1 truncate px-2 text-text-faint">{fileName || 'No file chosen'}</span>
+          {preview && (
+            <button
+              type="button"
+              aria-label={`Remove ${label.toLowerCase()}`}
+              onClick={() => {
+                setPreview(null)
+                setFileName('')
+              }}
+              className="px-2 text-text-faint hover:text-danger"
+            >
+              <Trash2 size={12} />
+            </button>
+          )}
+        </div>
       </div>
-      <label className="mt-2 flex items-center gap-1.5 w-fit text-xs text-text-muted border border-input-border rounded px-2 py-1 cursor-pointer hover:bg-surface-hover">
-        <ImageUp size={12} /> Choose File
-        <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && setPreview(URL.createObjectURL(e.target.files[0]))} />
-      </label>
-      <p className="text-[10px] text-text-faint mt-1">Preview only — no upload endpoint exists yet.</p>
     </div>
   )
 }
 
+function ErrorLine({ what, error, retry }: { what: string; error: unknown; retry: () => void }) {
+  return (
+    <p role="alert" className="rounded-md border border-danger/30 bg-danger-bg px-3 py-2 text-xs text-danger-fg">
+      Couldn’t load {what}: {error instanceof Error ? error.message : 'Unknown error.'}{' '}
+      <button type="button" onClick={retry} className="font-semibold underline">
+        Retry
+      </button>
+    </p>
+  )
+}
+
+const NOT_AVAILABLE = 'Not available'
+
 export function CompanyOrganizationSetup() {
-  const { data: settings, isLoading } = useGeneralSettings()
-  const { data: formOptions } = useProductFormOptions()
-  const { data: entities } = useEntities()
+  const settingsQuery = useGeneralSettings()
+  const settings = settingsQuery.data
+  // core/fapi/company.php: name, country, TPIN (the ZRA one), branch code, address, town, zip, email, phone, VRN, VAT ID.
+  const companyQuery = useCompanyAccountDetails()
+  const company = companyQuery.data
+  // admin/fapi/consts.php: every other value of the classic tabs (companySetup.data.ts).
+  const constsQuery = useCompanyConstants()
+  const consts = constsQuery.data
+  // societe/fapi/meta.php: the country list (English names, as the classic select) and the business entity types.
+  const lookupsQuery = useCustomerLookups()
+  const lookups = lookupsQuery.data
+  const { data: currencyDictionary } = useCurrencyDictionary()
 
   const [tab, setTab] = useState<Tab>('Company')
+  const [form, setForm] = useState<Record<string, string>>({})
+  const [loadedFrom, setLoadedFrom] = useState<string>('')
+  const set = (key: string, value: string) => setForm((cur) => ({ ...cur, [key]: value }))
+  const v = (key: string) => form[key] ?? ''
 
-  // Fields backed by GET /api/general/ (see AccountPanel's own use of this
-  // same hook). Everything else on this page has no matching column on
-  // that endpoint (its field list: app_name, tpin, branch_code, country,
-  // currency, timezone, entity — nothing else), so it's local-only state,
-  // same "demo only" convention as the rest of this app's forms.
-  const [name, setName] = useState('')
-  const [countryId, setCountryId] = useState('')
-  const [currencyCode, setCurrencyCode] = useState('')
-  const [tpin, setTpin] = useState('')
-
+  // Fill the form once every source has answered (an edit in progress is not overwritten by a refetch).
   useEffect(() => {
-    if (!settings) return
-    setName(settings.app_name || '')
-    setCountryId(settings.country?.split(':')[0] ?? '')
-    setCurrencyCode(settings.currency || '')
-    setTpin(settings.tpin || '')
-  }, [settings])
+    if (!consts || !company || !settings) return
+    const stamp = 'loaded'
+    if (loadedFrom === stamp) return
+    const c = (name: string): string => consts[name]?.value ?? ''
+    const next: Record<string, string> = {
+      name: c('MAIN_INFO_SOCIETE_NOM') || settings.app_name || '',
+      address: company.address,
+      zip: company.zip,
+      town: company.town,
+      countryId: constId(c('MAIN_INFO_SOCIETE_COUNTRY')) || (company.countryId ? String(company.countryId) : ''),
+      stateId: constId(c('MAIN_INFO_SOCIETE_STATE')),
+      currency: settings.currency || '',
+      phone: company.phone,
+      email: company.email,
+      vrn: company.vrn,
+    }
+    for (const [key, name] of Object.entries(COMPANY_CONSTS)) next[key] = c(name)
+    if (!next.tva) next.tva = company.vatId
+    for (const day of DAYS_OF_WEEK) next[`hours.${day}`] = c(`MAIN_INFO_OPENINGHOURS_${day.toUpperCase()}`)
+    for (const [key, , suffix] of ACCOUNTANT_FIELDS) next[`acct.${key}`] = c(`MAIN_INFO_ACCOUNTANT_${suffix}`)
+    next['acct.countryId'] = constId(c('MAIN_INFO_ACCOUNTANT_COUNTRY'))
+    next['acct.stateId'] = constId(c('MAIN_INFO_ACCOUNTANT_STATE'))
+    for (const net of SOCIAL_NETWORKS) {
+      next[`social.${net}.url`] = c(`MAIN_INFO_SOCIETE_${net.toUpperCase()}_URL`)
+      next[`social.${net}.id`] = c(`MAIN_INFO_SOCIETE_${net.toUpperCase()}`)
+    }
+    setForm(next)
+    setLoadedFrom(stamp)
+  }, [consts, company, settings, loadedFrom])
 
-  const { data: currencyDictionary } = useCurrencyDictionary()
+  const licenseKey: CompanyConstant | undefined = consts?.MAIN_INFO_LICENSE_KEY
+
   const currencyOptions = useMemo(() => {
     const list = currencyDictionary && currencyDictionary.length ? currencyDictionary : BASE_CURRENCIES
-    if (!currencyCode || list.some((c) => c.code === currencyCode)) return list
-    return [...list, { code: currencyCode, label: currencyCode }]
-  }, [currencyCode, currencyDictionary])
+    const code = v('currency')
+    if (!code || list.some((c) => c.code === code)) return list
+    return [...list, { code, label: code }]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currencyDictionary, form.currency])
 
-  // Local-only fields (no backend column — see comment above).
-  const [address, setAddress] = useState('')
-  const [zip, setZip] = useState('')
-  const [town, setTown] = useState('')
-  const [stateProvince, setStateProvince] = useState('')
-  const [phone, setPhone] = useState('')
-  const [fax, setFax] = useState('')
-  const [email, setEmail] = useState('')
-  const [web, setWeb] = useState('')
-  const [licenseKey, setLicenseKey] = useState('')
-  const [barcode, setBarcode] = useState('')
-  const [note, setNote] = useState('')
-  const [managerName, setManagerName] = useState('')
-  const [dpo, setDpo] = useState('')
-  const [capital, setCapital] = useState('')
-  const [entityType, setEntityType] = useState('')
-  const [vrn, setVrn] = useState('')
-  const [trackingId, setTrackingId] = useState('')
-  const [profId3, setProfId3] = useState('')
-  const [profId4, setProfId4] = useState('')
-  const [profId5, setProfId5] = useState('')
-  const [profId6, setProfId6] = useState('')
-  const [invoiceBackDate, setInvoiceBackDate] = useState('1')
-  const [vatId, setVatId] = useState('')
-  const [companyObject, setCompanyObject] = useState('')
-  const [fiscalYearStart, setFiscalYearStart] = useState('January')
-  const [limitForTot, setLimitForTot] = useState('')
-  const [salesTaxMode, setSalesTaxMode] = useState('standard')
-
-  // Opening Hours tab — local-only, no scheduling backend.
-  const [openingHours, setOpeningHours] = useState<Record<string, string>>(() => Object.fromEntries(DAYS_OF_WEEK.map((d) => [d, '09.00 - 06.30'])))
-
-  // Accountant tab — an external bookkeeper's contact details, entirely
-  // separate from the company's own (above) — no backend column for any of
-  // this either.
-  const [accountant, setAccountant] = useState({
-    name: '',
-    address: '',
-    zip: '',
-    town: '',
-    countryId: '',
-    stateProvince: '',
-    phone: '',
-    fax: '',
-    email: '',
-    web: '',
-    accountantCode: '',
-    note: '',
-    commissionPercent: '',
-  })
-  function setAccountantField<K extends keyof typeof accountant>(key: K, value: string) {
-    setAccountant((cur) => ({ ...cur, [key]: value }))
-  }
-
-  // Social Networks tab — local-only, no social-links backend.
-  const [socialNetworks, setSocialNetworks] = useState<Record<string, { url: string; id: string }>>(
-    () => Object.fromEntries(SOCIAL_NETWORKS.map((p) => [p, { url: '', id: '' }])),
-  )
-  function setSocialField(platform: string, field: 'url' | 'id', value: string) {
-    setSocialNetworks((cur) => ({ ...cur, [platform]: { ...cur[platform], [field]: value } }))
-  }
-
-  // Update Commission tab — "Entity Name" is real (GET /api/entities/, the
-  // same list AccountPanel's Switch Entity picker uses); the per-entity
-  // commission % itself has no backend column, so it's a local map.
-  const [entityCommission, setEntityCommission] = useState<Record<number, string>>({})
-
-  // ZRA Info tab — TPIN/Branch Code mirror the same real /api/general/
-  // fields used on the Company tab (kept in sync below); everything else
-  // here has no backend column.
-  const [zraInfo, setZraInfo] = useState({
-    taxPayerName: '',
-    scdId: '',
-    mcrNo: '',
-    lastInvoiceNo: '',
-    lastPurchaseInvoiceNo: '',
-    lastSalesInvoiceNo: '',
-    address: '',
-    province: '',
-    jurisdiction: '',
-    town: '',
-    mobile: '',
-    email: '',
-  })
-  function setZraField<K extends keyof typeof zraInfo>(key: K, value: string) {
-    setZraInfo((cur) => ({ ...cur, [key]: value }))
-  }
-  const [branchCode, setBranchCode] = useState('')
-  useEffect(() => {
-    if (settings) setBranchCode(settings.branch_code || '')
-  }, [settings])
+  // "Zambia (ZM)", as the classic country select prints a country.
+  const countryOptions = useMemo(() => (lookups?.countries ?? []).filter((c) => c.id > 0).map((c) => ({ value: String(c.id), label: c.code ? `${c.label} (${c.code})` : c.label })), [lookups])
+  const countryName = (lookups?.countries ?? []).find((c) => String(c.id) === v('countryId'))?.label ?? ''
+  // The business entity types of the company's country (the classic select lists Zambia's four, highest code first).
+  const entityTypes = useMemo(() => {
+    const prefix = `[${countryName}] `
+    return (lookups?.legalForms ?? [])
+      .filter((f) => countryName && f.label.startsWith(prefix))
+      .map((f) => ({ value: f.code, label: f.label.slice(prefix.length) }))
+      .sort((a, b) => b.value.localeCompare(a.value))
+  }, [lookups, countryName])
+  const states = useCountryStates(v('countryId')).data ?? []
+  const accountantStates = useCountryStates(v('acct.countryId')).data ?? []
 
   const [saved, setSaved] = useState(false)
-
-  // Nothing on this page has a save endpoint wired: the old handler only edited the cached settings, so the page said "Saved" and the next reload brought the old
-  // values back. It now says so and sends nothing (temporary until the fields are wired to the constants writer).
+  // Nothing on this page is saved yet: the values are read from the server, but the writes (admin/fapi/const_save.php for the constants,
+  // a logo upload) have not been wired or tested on the live server. Save says so and sends nothing.
   function handleSave() {
     setSaved(true)
     setTimeout(() => setSaved(false), 4000)
   }
 
+  const loading = !loadedFrom && (constsQuery.isLoading || companyQuery.isLoading || settingsQuery.isLoading)
+
+  const text = (key: string, label: string, opts: { required?: boolean; textarea?: boolean } = {}) => (
+    <Field label={label} required={opts.required} key={key}>
+      {opts.textarea ? (
+        <textarea value={v(key)} onChange={(e) => set(key, e.target.value)} rows={1} className={`${inputCls} min-h-7 resize-y py-1.5`} disabled={loading} />
+      ) : (
+        <input value={v(key)} onChange={(e) => set(key, e.target.value)} className={inputCls} disabled={loading} />
+      )}
+    </Field>
+  )
+
   return (
     <SetupShell
       icon={Wrench}
       title="Company/Organization"
-      description='Edit the information of your company/organization. Click on "Save" when done.'
       tabs={TABS.map((t) => (
         <button
           key={t}
           type="button"
           onClick={() => setTab(t)}
-          className={`px-4 py-2 text-sm font-semibold uppercase tracking-wide border-b-2 ${
-            tab === t ? 'border-brand text-brand' : 'border-transparent text-text-muted hover:text-text'
-          }`}
+          className={`px-4 py-2 text-sm font-semibold uppercase tracking-wide border-b-2 ${tab === t ? 'border-brand text-brand' : 'border-transparent text-text-muted hover:text-text'}`}
         >
           {t}
         </button>
       ))}
-      onSave={handleSave}
-      saved={saved ? 'Not saved to the server — this page has no save endpoint wired yet, so nothing was changed.' : undefined}
+      onSave={tab === 'Zra Info' ? undefined : handleSave}
+      saved={saved ? 'Not saved to the server: saving this page is not wired yet, so nothing was changed.' : undefined}
     >
+      {settingsQuery.isError && <ErrorLine what="the company settings" error={settingsQuery.error} retry={() => void settingsQuery.refetch()} />}
+      {companyQuery.isError && <ErrorLine what="the company details" error={companyQuery.error} retry={() => void companyQuery.refetch()} />}
+      {constsQuery.isError && <ErrorLine what="the stored company values" error={constsQuery.error} retry={() => void constsQuery.refetch()} />}
+      {lookupsQuery.isError && <ErrorLine what="the country list" error={lookupsQuery.error} retry={() => void lookupsQuery.refetch()} />}
 
       {tab === 'Company' ? (
         <>
-          <Card className="!h-auto">
+          <div className="rounded-lg border border-info/30 bg-info-bg px-3 py-2 text-xs text-info-fg">
+            Edit the information of your company/organization. Click on &quot;Save&quot; button at the bottom of the page when done.
+          </div>
+          <Card className="!h-auto !p-1">
             <SectionPill>Company/Organization</SectionPill>
             <SectionGrid>
-              <Field label="Name" required>
-                <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} disabled={isLoading} />
-              </Field>
-              <Field label="Address" hint="demo only">
-                <input value={address} onChange={(e) => setAddress(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Zip" hint="demo only">
-                <input value={zip} onChange={(e) => setZip(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Town" hint="demo only">
-                <input value={town} onChange={(e) => setTown(e.target.value)} className={inputCls} />
-              </Field>
+              {text('name', 'Company name', { required: true })}
+              {text('address', 'Address', { textarea: true })}
+              {text('zip', 'Zip')}
+              {text('town', 'Town')}
               <Field label="Country" required>
-                <select value={countryId} onChange={(e) => setCountryId(e.target.value)} className={selectCls} disabled={isLoading}>
+                <select value={v('countryId')} onChange={(e) => { set('countryId', e.target.value); set('stateId', '') }} className={selectCls} disabled={loading}>
                   <option value="">Select…</option>
-                  {(formOptions?.countries ?? []).map((c) => (
+                  {countryOptions.map((c) => (
                     <option key={c.value} value={c.value}>
                       {c.label}
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field label="State/Province" hint="demo only">
-                <input value={stateProvince} onChange={(e) => setStateProvince(e.target.value)} className={inputCls} />
+              <Field label="State/Province">
+                <select value={v('stateId') === '0' ? '' : v('stateId')} onChange={(e) => set('stateId', e.target.value)} className={selectCls} disabled={loading}>
+                  <option value="">Select a state / province</option>
+                  {states.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
               </Field>
               <Field label="Main currency">
-                <select value={currencyCode} onChange={(e) => setCurrencyCode(e.target.value)} className={selectCls} disabled={isLoading}>
+                <select value={v('currency')} onChange={(e) => set('currency', e.target.value)} className={selectCls} disabled={loading}>
                   {currencyOptions.map((c) => (
                     <option key={c.code} value={c.code}>
                       {c.label}
@@ -268,96 +328,59 @@ export function CompanyOrganizationSetup() {
                   ))}
                 </select>
               </Field>
-              <Field label="Phone" hint="demo only">
-                <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} />
+              {text('phone', 'Phone')}
+              {text('fax', 'Fax')}
+              {text('email', 'EMail')}
+              {text('web', 'Web')}
+              <Field label="License Key">
+                {/* admin/fapi/consts.php sends this constant redacted, so the key the classic page prints cannot be shown here */}
+                <input value="" readOnly placeholder={licenseKey?.redacted ? 'Not available: the server hides the license key' : 'Enter license key'} className={inputCls} />
               </Field>
-              <Field label="Fax" hint="demo only">
-                <input value={fax} onChange={(e) => setFax(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="EMail" hint="demo only">
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Web" hint="demo only">
-                <input value={web} onChange={(e) => setWeb(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="License Key" hint="demo only">
-                <input value={licenseKey} onChange={(e) => setLicenseKey(e.target.value)} placeholder="Enter license key" className={inputCls} />
-              </Field>
-              <Field label="Barcode" hint="demo only">
-                <input value={barcode} onChange={(e) => setBarcode(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Note" hint="demo only">
-                <input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} />
-              </Field>
+              {text('barcode', 'Barcode')}
+              {text('note', 'Note', { textarea: true })}
             </SectionGrid>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mt-5">
-              <LogoUpload label="Logo" />
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <LogoUpload label="Logo" imageUrl={settings?.company_logo} />
               <LogoUpload label="Logo (squarred)" />
             </div>
           </Card>
 
-          <Card className="!h-auto">
+          <Card className="!h-auto !p-1">
             <SectionPill>Account Details</SectionPill>
             <SectionGrid>
-              <Field label="Manager(s) name (CEO, director, president...)" hint="demo only">
-                <input value={managerName} onChange={(e) => setManagerName(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Data Protection Officer (DPO, Data Privacy or GDPR contact)" hint="demo only">
-                <input value={dpo} onChange={(e) => setDpo(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Capital" hint="demo only">
-                <input value={capital} onChange={(e) => setCapital(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Business entity type" hint="demo only">
-                <select value={entityType} onChange={(e) => setEntityType(e.target.value)} className={selectCls}>
+              {text('managers', 'Manager(s) name (CEO, director, president...)')}
+              {text('gdpr', 'Data Protection Officer (DPO, Data Privacy or GDPR contact)')}
+              {text('capital', 'Capital')}
+              <Field label="Business entity type">
+                <select value={v('formeJuridique') === '0' ? '' : v('formeJuridique')} onChange={(e) => set('formeJuridique', e.target.value)} className={selectCls} disabled={loading}>
                   <option value="">Select a business entity type</option>
-                  {BUSINESS_ENTITY_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
+                  {entityTypes.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field label="Tpin">
-                <input value={tpin} onChange={(e) => setTpin(e.target.value)} className={inputCls} disabled={isLoading} />
-              </Field>
-              <Field label="VRN Number" hint="demo only">
-                <input value={vrn} onChange={(e) => setVrn(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Tracking Id" hint="demo only">
-                <input value={trackingId} onChange={(e) => setTrackingId(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Professional ID 3" hint="demo only">
-                <input value={profId3} onChange={(e) => setProfId3(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Professional ID 4" hint="demo only">
-                <input value={profId4} onChange={(e) => setProfId4(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Professional ID 5" hint="demo only">
-                <input value={profId5} onChange={(e) => setProfId5(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Professional ID 6" hint="demo only">
-                <input value={profId6} onChange={(e) => setProfId6(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Invoice Back Date" hint="demo only">
-                <input value={invoiceBackDate} onChange={(e) => setInvoiceBackDate(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="VAT ID" hint="demo only">
-                <input value={vatId} onChange={(e) => setVatId(e.target.value)} className={inputCls} />
-              </Field>
-              <Field label="Object of the company" hint="demo only">
-                <input value={companyObject} onChange={(e) => setCompanyObject(e.target.value)} className={inputCls} />
-              </Field>
+              {text('tpin', 'Tpin')}
+              {text('vrn', 'VRN Number')}
+              {text('trackingId', 'Tracking Id')}
+              {text('profId3', 'Professional ID 3')}
+              {text('profId4', 'Professional ID 4')}
+              {text('profId5', 'Professional ID 5')}
+              {text('profId6', 'Professional ID 6')}
+              {text('invoiceBackDate', 'Invoice Back Date')}
+              {text('tva', 'VAT ID')}
+              {text('object', 'Object of the company', { textarea: true })}
             </SectionGrid>
           </Card>
 
           <Card className="!h-auto">
             <SectionPill>Fiscal Year</SectionPill>
             <div className="max-w-xs">
-              <Field label="Starting month of the fiscal year" hint="demo only">
-                <select value={fiscalYearStart} onChange={(e) => setFiscalYearStart(e.target.value)} className={selectCls}>
-                  {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m) => (
-                    <option key={m} value={m}>
+              <Field label="Starting month of the fiscal year">
+                <select value={v('fiscalMonth') || '1'} onChange={(e) => set('fiscalMonth', e.target.value)} className={selectCls} disabled={loading}>
+                  {MONTHS.map((m, i) => (
+                    <option key={m} value={String(i + 1)}>
                       {m}
                     </option>
                   ))}
@@ -368,131 +391,87 @@ export function CompanyOrganizationSetup() {
 
           <Card className="!h-auto">
             <SectionPill>Type of sales tax</SectionPill>
-            <div className="max-w-xs mb-4">
-              <Field label="Limit For TOT" hint="demo only">
-                <input value={limitForTot} onChange={(e) => setLimitForTot(e.target.value)} className={inputCls} />
-              </Field>
-            </div>
+            <div className="max-w-xs mb-4">{text('limitTot', 'Limit For TOT')}</div>
             <label className="flex items-start gap-2 cursor-pointer">
-              <input type="radio" name="sales-tax-mode" checked={salesTaxMode === 'standard'} onChange={() => setSalesTaxMode('standard')} className="mt-1 text-brand focus:ring-brand/30" />
+              <input type="radio" name="optiontva" checked={v('optionTva') !== '0'} onChange={() => set('optionTva', '1')} className="mt-1 text-brand focus:ring-brand/30" />
               <span className="text-sm text-text!">Sales tax used</span>
             </label>
-            <p className="text-xs text-text-muted mt-2 leading-relaxed">
+            <p className="text-xs text-text-muted mt-2 mb-4 leading-relaxed">
               By default when creating prospects, invoices, orders etc. the Sales Tax rate follows the active standard rule:
               <br />
-              If the seller is not subject to Sales tax, then the Sales tax by default equals 0. End of rule.
+              If the seller is not subject to Sales tax, then Sales tax defaults to 0. End of rule.
               <br />
-              If the (seller's country = buyer's country), then the Sales tax by default equals the Sales tax of the product in the seller's country. End of rule.
+              If the (seller&apos;s country = buyer&apos;s country), then the Sales tax by default equals the Sales tax of the product in the seller&apos;s country. End of rule.
               <br />
               If the seller and buyer are both in the European Community and goods are transport-related products (haulage, shipping, airline), the default VAT is 0. This rule is dependant on the
-              seller's country — please consult with your accountant. The VAT should be paid by the buyer to the customs office in their country and not to the seller. End of rule.
+              seller&apos;s country - please consult with your accountant. The VAT should be paid by the buyer to the customs office in their country and not to the seller. End of rule.
               <br />
               If the seller and buyer are both in the European Community and the buyer is not a company (with a registered intra-Community VAT number) then the VAT defaults to the VAT rate of the
-              seller's country. End of rule.
+              seller&apos;s country. End of rule.
               <br />
               If the seller and buyer are both in the European Community and the buyer is a company (with a registered intra-Community VAT number), then the VAT is 0 by default. End of rule.
               <br />
               In any other case the proposed default is Sales tax=0. End of rule.
             </p>
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input type="radio" name="optiontva" checked={v('optionTva') === '0'} onChange={() => set('optionTva', '0')} className="mt-1 text-brand focus:ring-brand/30" />
+              <span className="text-sm text-text!">Sales tax is not used</span>
+            </label>
+            <p className="text-xs text-text-muted mt-2 leading-relaxed">By default the proposed Sales tax is 0 which can be used for cases like associations, individuals or small companies.</p>
           </Card>
         </>
-      ) : tab === 'Opening Hours' ? (
+      ) : tab === 'Opening hours' ? (
         <Card className="!h-auto">
           <p className="text-sm text-info-fg bg-info-bg border border-info/30 rounded-md px-3 py-2 mb-4">Enter here the regular opening hours of your company.</p>
-          <SectionGrid>
-            {DAYS_OF_WEEK.map((day) => (
-              <Field label={day} key={day} hint="demo only">
-                <input
-                  value={openingHours[day]}
-                  onChange={(e) => setOpeningHours((cur) => ({ ...cur, [day]: e.target.value }))}
-                  className={inputCls}
-                />
-              </Field>
-            ))}
-          </SectionGrid>
+          <SectionGrid>{DAYS_OF_WEEK.map((day) => text(`hours.${day}`, day))}</SectionGrid>
         </Card>
       ) : tab === 'Accountant' ? (
         <Card className="!h-auto">
           <p className="text-sm text-info-fg bg-info-bg border border-info/30 rounded-md px-3 py-2 mb-4">If you have an external accountant/bookkeeper, you can edit here its information.</p>
           <SectionGrid>
-            <Field label="Name" hint="demo only">
-              <input value={accountant.name} onChange={(e) => setAccountantField('name', e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Address" hint="demo only">
-              <input value={accountant.address} onChange={(e) => setAccountantField('address', e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Zip" hint="demo only">
-              <input value={accountant.zip} onChange={(e) => setAccountantField('zip', e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Town" hint="demo only">
-              <input value={accountant.town} onChange={(e) => setAccountantField('town', e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Country" hint="demo only">
-              <select value={accountant.countryId} onChange={(e) => setAccountantField('countryId', e.target.value)} className={selectCls}>
+            {ACCOUNTANT_FIELDS.slice(0, 4).map(([key, label]) => text(`acct.${key}`, label, { textarea: key === 'address' }))}
+            <Field label="Country">
+              <select value={v('acct.countryId')} onChange={(e) => { set('acct.countryId', e.target.value); set('acct.stateId', '') }} className={selectCls} disabled={loading}>
                 <option value="">Select…</option>
-                {(formOptions?.countries ?? []).map((c) => (
+                {countryOptions.map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.label}
                   </option>
                 ))}
               </select>
             </Field>
-            <Field label="State/Province" hint="demo only">
-              <input value={accountant.stateProvince} onChange={(e) => setAccountantField('stateProvince', e.target.value)} placeholder="Select a state / province" className={inputCls} />
-            </Field>
-            <Field label="Phone" hint="demo only">
-              <input value={accountant.phone} onChange={(e) => setAccountantField('phone', e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Fax" hint="demo only">
-              <input value={accountant.fax} onChange={(e) => setAccountantField('fax', e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="EMail" hint="demo only">
-              <input type="email" value={accountant.email} onChange={(e) => setAccountantField('email', e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Web" hint="demo only">
-              <input value={accountant.web} onChange={(e) => setAccountantField('web', e.target.value)} className={inputCls} />
-            </Field>
-            <Field label="Accountant code" hint="demo only">
-              <select value={accountant.accountantCode} onChange={(e) => setAccountantField('accountantCode', e.target.value)} className={selectCls}>
-                <option value="">Select…</option>
+            <Field label="State/Province">
+              <select value={v('acct.stateId') === '0' ? '' : v('acct.stateId')} onChange={(e) => set('acct.stateId', e.target.value)} className={selectCls} disabled={loading}>
+                <option value="">Select a state / province</option>
+                {accountantStates.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
               </select>
             </Field>
-            <Field label="Note" hint="demo only">
-              <input value={accountant.note} onChange={(e) => setAccountantField('note', e.target.value)} className={inputCls} />
-            </Field>
+            {ACCOUNTANT_FIELDS.slice(4).map(([key, label]) => text(`acct.${key}`, label, { textarea: key === 'note' }))}
           </SectionGrid>
           <div className="max-w-xs mt-3">
-            <Field label="Sales Profit Commission %" hint="demo only">
-              <input value={accountant.commissionPercent} onChange={(e) => setAccountantField('commissionPercent', e.target.value)} className={inputCls} />
-            </Field>
+            {/* the classic box is empty on newecuenta; which constant holds it is not known, so it is not read */}
+            {text('acct.commission', 'Sales Profit Commission %')}
           </div>
         </Card>
-      ) : tab === 'Social Networks' ? (
+      ) : tab === 'Social networks' ? (
         <Card className="!h-auto space-y-4">
-          {SOCIAL_NETWORKS.map((platform) => (
-            <div key={platform}>
+          {SOCIAL_NETWORKS.map((net) => (
+            <div key={net}>
               <div className="flex items-center justify-between mb-1">
-                <span className="text-sm text-text-muted">{platform}</span>
+                <span className="text-sm text-text-muted">{net}</span>
                 <span className="text-xs text-brand cursor-default">Link</span>
               </div>
               <div className="flex items-stretch gap-0 max-w-2xl">
-                <SocialIcon platform={platform} />
-                <input
-                  value={socialNetworks[platform].url}
-                  onChange={(e) => setSocialField(platform, 'url', e.target.value)}
-                  placeholder="URL"
-                  className={inputCls + ' rounded-l-none border-l-0'}
-                />
-                <input
-                  value={socialNetworks[platform].id}
-                  onChange={(e) => setSocialField(platform, 'id', e.target.value)}
-                  placeholder="ID"
-                  className={inputCls + ' max-w-[10rem] rounded-l-none border-l-0'}
-                />
+                <span className="flex h-7 w-9 shrink-0 items-center justify-center rounded-l-md border border-input-border bg-surface text-xs font-bold text-text-muted">{net.slice(0, 2).toUpperCase()}</span>
+                <input value={v(`social.${net}.url`)} onChange={(e) => set(`social.${net}.url`, e.target.value)} placeholder="URL" aria-label={`${net} URL`} className={inputCls + ' rounded-none border-l-0'} />
+                <input value={v(`social.${net}.id`)} onChange={(e) => set(`social.${net}.id`, e.target.value)} placeholder="ID" aria-label={`${net} ID`} className={inputCls + ' max-w-[10rem] rounded-l-none border-l-0'} />
               </div>
             </div>
           ))}
-          <p className="text-[10px] text-text-faint italic">Demo only — no social-links endpoint exists yet.</p>
         </Card>
       ) : tab === 'Update Commission' ? (
         <Card className="!h-auto">
@@ -505,109 +484,47 @@ export function CompanyOrganizationSetup() {
               </tr>
             </thead>
             <tbody>
-              {(entities ?? []).length === 0 ? (
-                <tr>
-                  <td colSpan={2} className="py-4 text-text-faint italic">
-                    No entities.
-                  </td>
-                </tr>
-              ) : (
-                (entities ?? []).map((e) => (
-                  <tr key={e.id} className="border-b border-border last:border-0">
-                    <td className="py-2.5 pr-4 text-text!">{e.label}</td>
-                    <td className="py-2.5">
-                      <input
-                        value={entityCommission[e.id] ?? ''}
-                        onChange={(ev) => setEntityCommission((cur) => ({ ...cur, [e.id]: ev.target.value }))}
-                        placeholder="0.00"
-                        className={inputCls + ' max-w-[10rem]'}
-                      />
-                    </td>
-                  </tr>
-                ))
-              )}
+              <tr>
+                <td colSpan={2} className="py-4 text-text-faint italic normal-case">
+                  {NOT_AVAILABLE}: no API gives the commission rows (the classic table lists none on this server).
+                </td>
+              </tr>
             </tbody>
           </table>
         </Card>
       ) : (
         <Card className="!h-auto">
           <p className="text-sm text-info-fg bg-info-bg border border-info/30 rounded-md px-3 py-2 mb-4">If you have an external accountant/bookkeeper, you can edit here its information.</p>
+          {/* TPIN and Branch Code come from core/fapi/company.php; no API gives the rest of the ZRA registration the classic tab prints */}
           <table className="w-full text-sm">
             <tbody>
-              <tr className="border-b border-border">
-                <td className="py-2.5 pr-4 font-semibold text-text! w-64">TPIN</td>
-                <td className="py-2.5 text-text!">{tpin || '—'}</td>
-              </tr>
-              <tr className="border-b border-border">
-                <td className="py-2.5 pr-4 font-semibold text-text!">Tax Payer Name</td>
-                <td className="py-2.5">
-                  <input value={zraInfo.taxPayerName} onChange={(e) => setZraField('taxPayerName', e.target.value)} className={inputCls + ' max-w-md'} />
-                </td>
-              </tr>
-              <tr className="border-b border-border">
-                <td className="py-2.5 pr-4 font-semibold text-text!">Scd ID</td>
-                <td className="py-2.5">
-                  <input value={zraInfo.scdId} onChange={(e) => setZraField('scdId', e.target.value)} className={inputCls + ' max-w-md'} />
-                </td>
-              </tr>
-              <tr className="border-b border-border">
-                <td className="py-2.5 pr-4 font-semibold text-text!">Mcr No</td>
-                <td className="py-2.5">
-                  <input value={zraInfo.mcrNo} onChange={(e) => setZraField('mcrNo', e.target.value)} className={inputCls + ' max-w-md'} />
-                </td>
-              </tr>
-              <tr className="border-b border-border">
-                <td className="py-2.5 pr-4 font-semibold text-text!">Branch Code</td>
-                <td className="py-2.5">
-                  <input value={branchCode} onChange={(e) => setBranchCode(e.target.value)} className={inputCls + ' max-w-md'} disabled={isLoading} />
-                </td>
-              </tr>
-              <tr className="border-b border-border">
-                <td className="py-2.5 pr-4 font-semibold text-text!">Last Invoice No</td>
-                <td className="py-2.5">
-                  <input value={zraInfo.lastInvoiceNo} onChange={(e) => setZraField('lastInvoiceNo', e.target.value)} className={inputCls + ' max-w-md'} />
-                </td>
-              </tr>
-              <tr className="border-b border-border">
-                <td className="py-2.5 pr-4 font-semibold text-text!">Last Purchase Invoice No</td>
-                <td className="py-2.5">
-                  <input value={zraInfo.lastPurchaseInvoiceNo} onChange={(e) => setZraField('lastPurchaseInvoiceNo', e.target.value)} className={inputCls + ' max-w-md'} />
-                </td>
-              </tr>
-              <tr className="border-b border-border">
-                <td className="py-2.5 pr-4 font-semibold text-text!">Last Sales Invoice No</td>
-                <td className="py-2.5">
-                  <input value={zraInfo.lastSalesInvoiceNo} onChange={(e) => setZraField('lastSalesInvoiceNo', e.target.value)} className={inputCls + ' max-w-md'} />
-                </td>
-              </tr>
-              <tr className="border-b border-border align-top">
-                <td className="py-2.5 pr-4 font-semibold text-text!">Address</td>
-                <td className="py-2.5">
-                  <div className="grid grid-cols-2 gap-2 max-w-md">
-                    <input value={zraInfo.address} onChange={(e) => setZraField('address', e.target.value)} placeholder="Address" className={inputCls} />
-                    <input value={zraInfo.province} onChange={(e) => setZraField('province', e.target.value)} placeholder="Province" className={inputCls} />
-                    <input value={zraInfo.jurisdiction} onChange={(e) => setZraField('jurisdiction', e.target.value)} placeholder="Jurisdiction" className={inputCls} />
-                    <input value={zraInfo.town} onChange={(e) => setZraField('town', e.target.value)} placeholder="Town" className={inputCls} />
-                  </div>
-                </td>
-              </tr>
-              <tr className="border-b border-border">
-                <td className="py-2.5 pr-4 font-semibold text-text!">Mobile</td>
-                <td className="py-2.5">
-                  <input value={zraInfo.mobile} onChange={(e) => setZraField('mobile', e.target.value)} className={inputCls + ' max-w-md'} />
-                </td>
-              </tr>
-              <tr>
-                <td className="py-2.5 pr-4 font-semibold text-text!">E-Mail</td>
-                <td className="py-2.5">
-                  <input type="email" value={zraInfo.email} onChange={(e) => setZraField('email', e.target.value)} className={inputCls + ' max-w-md'} />
-                </td>
-              </tr>
+              {(
+                [
+                  ['TPIN', company?.tpin || '—'],
+                  ['Tax Payer Name', NOT_AVAILABLE],
+                  ['Scd ID', NOT_AVAILABLE],
+                  ['Mcr No', NOT_AVAILABLE],
+                  ['Branch Code', company?.branchCode || '—'],
+                  ['Last Invoice No', NOT_AVAILABLE],
+                  ['Last Purchase Invoice No', NOT_AVAILABLE],
+                  ['Last Sales Invoice No', NOT_AVAILABLE],
+                  ['Address', NOT_AVAILABLE],
+                  ['Province', NOT_AVAILABLE],
+                  ['Jurisdiction', NOT_AVAILABLE],
+                  ['Town', NOT_AVAILABLE],
+                  ['Mobile', NOT_AVAILABLE],
+                  ['E-mail', NOT_AVAILABLE],
+                ] as const
+              ).map(([label, value]) => (
+                <tr key={label} className="border-b border-border last:border-0">
+                  <td className="py-2.5 pr-4 font-semibold text-text! w-64 normal-case">{label}</td>
+                  <td className={`py-2.5 normal-case ${value === NOT_AVAILABLE ? 'text-text-faint italic' : 'text-text!'}`}>{value}</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </Card>
       )}
-
     </SetupShell>
   )
 }
