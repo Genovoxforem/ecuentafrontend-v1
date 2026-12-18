@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, FileCheck, Loader2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileCheck, Loader2 } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
+import { ListKpiCard, ListKpiRow } from '../../../shared/components/ListKpiCard'
+import { useClosureLedger, type Sum } from '../closureLedger.data'
 import {
   useFinancialClosureForm,
   useSubmitFinancialClosure,
@@ -37,45 +39,46 @@ const PENDING_ROUTE: Record<string, string> = {
 // refuses the tick with "There is some journal need to be journalized").
 const pendingCount = (m: FinancialClosureMonth) => m.pending.reduce((sum, g) => sum + g.items.reduce((s, i) => s + i.count, 0), 0)
 
-function PendingDialog({ month, onClose }: { month: FinancialClosureMonth; onClose: () => void }) {
+const money = (v: number) => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const BTN = 'rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-50'
+const Badge = ({ tone, children }: { tone: 'ok' | 'bad' | 'neutral' | 'warn'; children: React.ReactNode }) => (
+  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone === 'ok' ? 'bg-success-bg text-success-fg' : tone === 'bad' ? 'bg-danger-bg text-danger' : tone === 'warn' ? 'bg-warning-bg text-warning-fg' : 'bg-neutral-bg text-neutral-fg'}`}>{children}</span>
+)
+
+function MonthCard({ month, sum, ticked, onTick }: { month: FinancialClosureMonth; sum?: Sum; ticked: boolean; onTick: () => void }) {
+  const future = !!month.from && month.from > new Date().toISOString().slice(0, 10)
+  const items = month.pending.flatMap((g) => g.items).filter((i) => i.count > 0)
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-gray-950" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-base font-bold text-text!">Month of {month.label}</h3>
-          <button type="button" onClick={onClose} className="rounded-md p-1.5 text-text-muted hover:bg-surface-hover" aria-label="Close">
-            <X size={18} />
-          </button>
-        </div>
-        {month.pending.length === 0 && <p className="text-sm text-text-faint italic">Nothing pending.</p>}
-        {month.pending.map((group) => (
-          <div key={group.title} className="mb-3 last:mb-0">
-            <h4 className="mb-1.5 text-sm font-semibold text-text!">{group.title}</h4>
-            <ul className="space-y-1">
-              {group.items.map((item) => {
-                const to = PENDING_ROUTE[item.label.toLowerCase()]
-                return (
-                  <li key={item.label} className="flex items-center justify-between gap-3 text-sm">
-                    <span className="text-text-muted">
-                      {item.label} <span className={item.count > 0 ? 'font-semibold text-danger' : 'text-text-faint'}>({item.count})</span>
-                    </span>
-                    {to && (
-                      <Link to={to} onClick={onClose} className="text-brand hover:underline whitespace-nowrap">
-                        {/journal/i.test(item.label) ? 'Click to journal' : 'Click to bind'}
-                      </Link>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        ))}
-        <div className="mt-4 flex justify-end">
-          <button type="button" onClick={onClose} className="rounded-md border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-            Close
-          </button>
-        </div>
+    <div className={`flex flex-col gap-1.5 rounded-xl border p-3 ${ticked ? 'border-success/50' : 'border-border'}`}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-bold text-text!">{month.label.replace('-', ' ')}</p>
+        {items.length ? <Badge tone="bad">{month.pendingTotal} issue(s)</Badge> : future ? <Badge tone="neutral">Not started</Badge> : <Badge tone="ok">Ready</Badge>}
       </div>
+      {(
+        [
+          ['Ledger lines', month.movements],
+          ['Debit', sum ? money(sum.debit) : month.movements === '0' ? money(0) : '—'],
+          ['Credit', sum ? money(sum.credit) : month.movements === '0' ? money(0) : '—'],
+        ] as const
+      ).map(([name, value]) => (
+        <p key={name} className="flex justify-between gap-2 text-sm">
+          <span className="text-text-muted">{name}</span>
+          <span className="tabular-nums text-text">{value}</span>
+        </p>
+      ))}
+      {items.map((item) => {
+        const to = PENDING_ROUTE[item.label.toLowerCase()]
+        const text = `${item.label}: ${item.count} →`
+        const cls = 'rounded-md bg-danger-bg px-2 py-1 text-xs font-medium text-danger'
+        return to ? (
+          <Link key={item.label} to={to} className={`${cls} hover:underline`}>{text}</Link>
+        ) : (
+          <span key={item.label} className={cls}>{text}</span>
+        )
+      })}
+      <label className="mt-auto flex items-center gap-1.5 pt-1 text-sm text-text">
+        <input type="checkbox" checked={ticked} onChange={onTick} aria-label={`Close ${month.label}`} /> Closed
+      </label>
     </div>
   )
 }
@@ -108,7 +111,7 @@ function ClosureForm({ form }: { form: FinancialClosureForm }) {
   const [note, setNote] = useState(form.note)
   const [result, setResult] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const [detail, setDetail] = useState<FinancialClosureMonth | null>(null)
+  const ledger = useClosureLedger(Number(form.year))
 
   const tick = (m: FinancialClosureMonth) => {
     setProblem(null)
@@ -124,7 +127,17 @@ function ClosureForm({ form }: { form: FinancialClosureForm }) {
     })
   }
 
-  const total = form.months.reduce((sum, m) => sum + Number(m.movements || 0), 0)
+  const lineCount = form.months.reduce((sum, m) => sum + Number(m.movements || 0), 0)
+  const readyMonths = form.months.filter((m) => pendingCount(m) === 0)
+  const openIssues = form.months.reduce((sum, m) => sum + pendingCount(m), 0)
+  const openBinding = form.months.reduce((sum, m) => sum + m.pending.filter((g) => /binding/i.test(g.title)).reduce((n, g) => n + g.items.reduce((x, i) => x + i.count, 0), 0), 0)
+  const totals = ledger.data?.total
+  const difference = totals ? totals.debit - totals.credit : 0
+  const balanced = Math.abs(difference) < 0.005
+  const saved = form.months.filter((m) => m.checked).length
+  const approved = /^approved$/i.test(form.existing?.approval ?? '')
+  const step = approved ? 4 : saved === 12 ? 3 : form.existing ? 2 : 1
+  const saveAction = form.actions.find((a) => a.action !== 'approve')
 
   const run = async (action: FinancialClosureAction) => {
     setResult(null)
@@ -156,40 +169,104 @@ function ClosureForm({ form }: { form: FinancialClosureForm }) {
         </div>
       )}
 
-      <h3 className="text-lg font-medium text-text!">Select month and validate</h3>
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-text-muted">
+            Fiscal year {form.year} · {form.year}-01-01 – {form.year}-12-31
+          </p>
+          <p className="mt-1 flex items-center gap-2 text-xl font-bold text-text!">
+            {approved ? 'Approved' : form.existing ? form.existing.workStatus : 'Open'} <Badge tone="warn">{months.size}/12 months closed</Badge>
+          </p>
+          <p className="mt-1 text-sm text-text-muted">
+            {form.startedBy ? `Started by ${form.startedBy}${form.startedOn ? ` on ${form.startedOn}` : ''}` : 'No closure started for this year yet.'}
+          </p>
+        </div>
+        <ol className="flex flex-wrap gap-4">
+          {['Review months', 'Close months', 'Approve', 'Locked'].map((name, i) => (
+            <li key={name} className={`flex items-center gap-2 text-sm font-semibold ${i + 1 === step ? 'text-brand' : i + 1 < step ? 'text-success-fg' : 'text-text-faint'}`}>
+              <span className="grid h-6 w-6 place-items-center rounded-full border border-current text-xs">{i + 1 < step ? '✓' : i + 1}</span>
+              {name}
+            </li>
+          ))}
+        </ol>
+      </div>
 
-      <Card className="!h-auto !p-0 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-surface">
-                {form.months.map((m) => (
-                  <th key={m.value} className="px-3 py-2 text-left text-xs font-semibold text-text whitespace-nowrap">
-                    {m.label}
-                  </th>
-                ))}
-                <th className="px-3 py-2 text-left text-xs font-bold text-text">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="align-top">
-                {form.months.map((m) => (
-                  <td key={m.value} className="px-3 py-3">
-                    <div className="whitespace-nowrap text-text">
-                      {m.movements}
-                      <button type="button" onClick={() => setDetail(m)} title="What is still pending in this month" className="ml-0.5 text-danger hover:underline">
-                        ({m.unvalidated})
-                      </button>
-                    </div>
-                    <input type="checkbox" checked={months.has(m.value)} onChange={() => tick(m)} aria-label={`Close ${m.label}`} className="mt-3" />
-                  </td>
-                ))}
-                <td className="px-3 py-3 font-bold text-text">{total}</td>
-              </tr>
-            </tbody>
-          </table>
+      <ListKpiRow count={4}>
+        <ListKpiCard label="Ledger lines" value={String(lineCount)} caption={totals ? `${totals.locked} locked` : '—'} />
+        <ListKpiCard label="Ready months" value={`${readyMonths.length}/12`} caption="nothing left to bind or journalize" tone={readyMonths.length === 12 ? 'ok' : 'warn'} />
+        <ListKpiCard label="Open issues" value={String(openIssues)} caption={`${openBinding} to bind · ${openIssues - openBinding} to journalize`} tone={openIssues ? 'warn' : 'ok'} />
+        <ListKpiCard
+          label="Trial balance"
+          value={!totals ? '—' : balanced ? 'Balanced' : money(difference)}
+          caption={totals ? `${money(totals.debit)} Dr / ${money(totals.credit)} Cr` : ledger.isError ? 'Ledger lines could not be loaded' : 'Loading…'}
+          tone={totals && balanced ? 'ok' : 'warn'}
+        />
+      </ListKpiRow>
+
+      <Card className="!h-auto">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-text-muted">
+            <b className="text-text!">Months</b> Tick a month once its documents are bound and transferred.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" className={BTN} onClick={() => { setProblem(null); setMonths((s) => new Set([...s, ...readyMonths.map((m) => m.value)])) }}>
+              Tick all ready months
+            </button>
+            {saveAction && (
+              <button type="button" className={BTN} disabled={submit.isPending} onClick={() => run(saveAction.action)}>
+                Save
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-6">
+          {form.months.map((m) => (
+            <MonthCard key={m.value} month={m} sum={ledger.data?.months.get(Number(m.value))} ticked={months.has(m.value)} onTick={() => tick(m)} />
+          ))}
         </div>
       </Card>
+
+      <Card className="!h-auto">
+        <div className="mb-2 flex items-center justify-between">
+          <p className="text-sm font-bold text-text!">Journals</p>
+          <Link to={ROUTES.ledgerByAccount} className="text-sm text-brand hover:underline">Open ledger</Link>
+        </div>
+        {!form.journals?.length ? (
+          <p className="py-4 text-center text-sm text-text-faint">No ledger entries. Nothing has been transferred to the ledger for this year.</p>
+        ) : (
+          <div className="overflow-x-auto" data-no-autopage>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-xs font-semibold uppercase text-text-faint">
+                  <th className="px-3 py-2 text-left">Journal</th>
+                  <th className="px-3 py-2 text-right">Pieces</th>
+                  <th className="px-3 py-2 text-right">Lines</th>
+                  <th className="px-3 py-2 text-right">Debit</th>
+                  <th className="px-3 py-2 text-right">Credit</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {form.journals.map((j) => {
+                  const sum = ledger.data?.journals.get(j.code)
+                  return (
+                    <tr key={j.code} className="border-b border-border/60 text-text">
+                      <td className="px-3 py-1.5"><b>{j.code}</b> <span className="text-text-muted">{sum?.label}</span></td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{j.documents}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{sum?.lines ?? '—'}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{money(j.debit)}</td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">{money(j.credit)}</td>
+                      <td className="px-3 py-1.5 text-right">{Math.abs(j.debit - j.credit) < 0.005 ? <Badge tone="ok">Balanced</Badge> : <Badge tone="bad">Debit ≠ credit</Badge>}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <p className="text-sm font-bold text-text!">Approval</p>
 
       <Card className="!h-auto !p-0 overflow-hidden">
         <Row label="Start Date" required>
@@ -254,7 +331,6 @@ function ClosureForm({ form }: { form: FinancialClosureForm }) {
       </div>
       {form.approveBlockedReason && form.actions.some((a) => a.action === 'approve') && <p className="text-xs text-warning-fg">Approve: {form.approveBlockedReason}</p>}
 
-      {detail && <PendingDialog month={detail} onClose={() => setDetail(null)} />}
     </div>
   )
 }
@@ -426,7 +502,7 @@ export function CreateFinancialClosurePage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <FileCheck size={20} className="text-brand" /> Financial Closing
+          <FileCheck size={20} className="text-brand" /> Financial closure
         </h2>
         <div className="flex items-center gap-1">
           <button type="button" onClick={() => setYear((y) => y - 1)} className="p-1.5 rounded-md text-brand hover:bg-surface-hover" aria-label="Previous year">

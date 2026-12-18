@@ -190,7 +190,8 @@ export function classicInvoiceListParams(f: ClassicInvoiceFilters): InvoiceListP
     date_from: f.from,
     date_to: f.to,
     type: f.type === '' ? 'all' : Number(f.type),
-    status: f.status ? Number(f.status) : undefined,
+    // list.php takes 0|1|2|3|8|9 only (status=4 answers 422 "Invalid status", 15 Dec 2026): Partially Paid is asked as 1 (unpaid) and narrowed in loadClassicInvoices
+    status: f.status === '4' ? 1 : f.status ? Number(f.status) : undefined,
     socid: f.customerId ? Number(f.customerId) : undefined,
     payment_mode: f.paymentMode ? Number(f.paymentMode) : undefined,
     zra_status: f.zraStatus || undefined,
@@ -205,7 +206,9 @@ export async function loadClassicInvoices(f: ClassicInvoiceFilters): Promise<Cla
   const params = classicInvoiceListParams(f)
   const first = await fetchInvoices(params)
   const rest = await loadRemainingPages(first.pagination.pages, async (page) => (await fetchInvoices({ ...params, page })).items)
-  const invoices = first.items.concat(...rest).map(mapFapiInvoiceToClassic)
+  const all = first.items.concat(...rest).map(mapFapiInvoiceToClassic)
+  // Partially Paid: unpaid invoices with a payment received and an amount still pending
+  const invoices = f.status === '4' ? all.filter((row) => row.received > 0 && row.pending > 0) : all
   const currencies = [...new Set(first.items.map((row) => row.multicurrency_code).filter(Boolean))]
   const totals = {
     ht: invoices.reduce((sum, row) => sum + row.totalHt, 0),
@@ -215,7 +218,7 @@ export async function loadClassicInvoices(f: ClassicInvoiceFilters): Promise<Cla
     pending: invoices.reduce((sum, row) => sum + row.pending, 0),
   }
   return {
-    total: first.pagination.total,
+    total: f.status === '4' ? invoices.length : first.pagination.total,
     totals,
     summary: reportSummary(invoices, f.currency ?? ''),
     payments: [],
@@ -257,14 +260,14 @@ export function invoicesTable(rows: ClassicInvoice[], variant: 'sales' | 'till')
     }
   }
   return {
-    headers: ['Ref.', 'Receipt No', 'Invoice date', 'Third-party', 'Payment Type', 'Amount (excl. tax)', 'Amount (inc. tax)', 'Pending', 'Received', 'Author', 'Status'],
+    // the live page (15 Dec 2026) has no Amount (excl. tax) column any more
+    headers: ['Ref.', 'Receipt No', 'Invoice date', 'Third-party', 'Payment type', 'Amount (inc. tax)', 'Pending', 'Received', 'Author', 'Status'],
     rows: rows.map((r) => [
       r.refClient ? `${r.ref}\nref: ${r.refClient}` : r.ref,
       r.receiptNo,
       r.date,
       r.type ? `${r.thirdParty}\n${r.type}` : r.thirdParty,
       r.paymentTerms ? `${r.paymentMode}\n${r.paymentTerms}` : r.paymentMode,
-      `${fmt(r.totalHt)}\nVAT: ${fmt(r.totalVat)}`,
       fmt(r.totalTtc),
       fmt(r.pending),
       fmt(r.received),

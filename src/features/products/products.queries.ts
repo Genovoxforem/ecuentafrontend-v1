@@ -234,8 +234,8 @@ export function useProductRows(enabled = true) {
     queryKey: ['products', 'all'],
     queryFn: async () => {
       const [items, summary] = await Promise.all([
-        queryClient.fetchQuery(productItemsQuery),
-        queryClient.fetchQuery({ queryKey: AREA_SUMMARY_KEY, queryFn: loadAreaSummary, staleTime: 1000 * 60 }).catch(() => null),
+        queryClient.query(productItemsQuery),
+        queryClient.query({ queryKey: AREA_SUMMARY_KEY, queryFn: loadAreaSummary, staleTime: 1000 * 60 }).catch(() => null),
       ])
       return { rows: items.map(rowFromListItem), currency: summary?.currency ?? '' }
     },
@@ -259,13 +259,11 @@ export function useProductsSummary() {
 // cannot give (stock counts only stock-managed products, value is at weighted
 // average cost). null on a backend that does not have the endpoint, so the area
 // simply omits those tiles.
+// Also prefetched from the Product area menu link (productAreaDashboard.data.ts prefetchProductArea).
+export const productAreaSummaryQuery = { queryKey: AREA_SUMMARY_KEY, queryFn: loadAreaSummary, staleTime: 1000 * 60, retry: false }
+
 export function useProductAreaSummary() {
-  return useQuery({
-    queryKey: AREA_SUMMARY_KEY,
-    queryFn: loadAreaSummary,
-    staleTime: 1000 * 60,
-    retry: false,
-  })
+  return useQuery(productAreaSummaryQuery)
 }
 
 // VAT categories (rate plus code, e.g. 16% (A)) from product/fapi/form_options.php, for
@@ -1937,7 +1935,7 @@ export function useProductInvoiceStats(id: string | undefined, page: number = 0,
     queryFn: (): Promise<ProductInvoiceStats> =>
       (async () => {
           // Fetched once per product; changing page / month / year re-slices it.
-          const [sales, documents] = await queryClient.fetchQuery({
+          const [sales, documents] = await queryClient.query({
             queryKey: ['products', 'detail', 'invoiceStatsSource', id],
             queryFn: () => Promise.all([getProductInvoiceStats(id!), getProductStats(id!)]),
             staleTime: 1000 * 30,

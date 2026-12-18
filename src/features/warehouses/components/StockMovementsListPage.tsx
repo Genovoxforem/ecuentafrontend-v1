@@ -1,401 +1,257 @@
 import { useMemo, useState } from 'react'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Warehouse, ShoppingCart, ShoppingBag, RefreshCw, Search, RotateCcw, LoaderCircle, AlertTriangle, CloudUpload } from 'lucide-react'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
+import { ArrowLeftRight, CloudUpload, LoaderCircle, Plus } from 'lucide-react'
+import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
-import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import { ROUTES } from '../../../routes'
-import { useWarehouses } from '../warehouseExtras.queries'
+import { formatMoney, formatNumber } from '../../../utils/format'
 import { useLotTrackingEnabled } from '../moduleSwitch.data'
-import { useStockMovementsList, useBulkUpdateZraStatus, type StockMovementRow, type StockMovementFilters } from '../stockMovementsList.queries'
+import { useBulkUpdateZraStatus } from '../stockMovementsList.queries'
+import { fetchAllMovements, useWorkspaceMovements, type MovementFigures, type MovementFilters, type WorkspaceMovement } from '../movementsWorkspace.data'
 
-const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
-const selectCls = inputCls + ' appearance-none'
+// The Movements tab of the live Warehouse Workspace: nine figures, the filters, and the movements (the current month unless "All dates").
+// The row tick boxes with "Update to ZRA" come from the classic full list (movement_list.php); the workspace tab itself has none.
+const CONTROL = 'rounded-md border border-input-border bg-input-bg px-2 py-1.5 text-sm text-text'
+const BUTTON = 'inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover'
 
-function StatTile({ label, value, today, icon: Icon }: { label: string; value: number; today: number; icon: typeof Warehouse }) {
+const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const monthFilters = (): MovementFilters => {
+  const now = new Date()
+  return { from: day(new Date(now.getFullYear(), now.getMonth(), 1)), to: day(new Date(now.getFullYear(), now.getMonth() + 1, 0)), all: false, warehouse: '', product: '', type: '', user: '', code: '', lot: '' }
+}
+const when = (iso: string) => iso.replace('T', ' ').slice(0, 16)
+const originText = (m: WorkspaceMovement) => m.origin_ref || (m.origin_type ? `${m.origin_type} #${m.origin_id}` : '')
+
+function Figures({ period, today }: { period?: MovementFigures; today?: MovementFigures }) {
+  const tiles: Array<[string, keyof MovementFigures, string?]> = [
+    ['Movements', 'movements'],
+    ['Qty in', 'qty_in', 'text-success'],
+    ['Qty out', 'qty_out', 'text-warning-fg'],
+    ['Net', 'net'],
+    ['Sale / use', 'sale_use_qty'],
+    ['Sold', 'sold_qty'],
+    ['Purchased', 'purchase_qty'],
+    ['Lots used', 'lot_used_count'],
+    ['Corrections', 'correction_count'],
+  ]
   return (
-    <Card className="!p-3 !flex-row items-center justify-between gap-3">
-      <div>
-        <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">{label}</p>
-        <p className="text-xl font-bold text-text! mt-1">{value.toLocaleString()} Qty</p>
-        <p className="text-xs text-text-faint mt-0.5">Today: {today.toLocaleString()} Qty</p>
-      </div>
-      <span className="shrink-0 w-9 h-9 rounded-lg flex items-center justify-center bg-brand/10 text-brand">
-        <Icon size={18} />
-      </span>
-    </Card>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-2">
+      {tiles.map(([label, key, tone]) => (
+        <div key={key} role="group" aria-label={label} className="rounded-lg border border-border bg-surface-alt px-3 py-2">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">{label}</p>
+          <p className={`text-lg font-bold tabular-nums ${tone ?? 'text-text'}`}>{period ? formatNumber(period[key]) : '…'}</p>
+          <p className="text-[11px] text-text-muted">
+            {key === 'net' ? `${period?.products ?? 0} product(s)` : `today ${formatNumber(today?.[key] ?? 0)}`}
+          </p>
+        </div>
+      ))}
+    </div>
   )
 }
 
-function firstOfMonth() {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth(), 1)
-}
-function lastOfMonth() {
-  const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth() + 1, 0)
-}
-function fmtUs(d: Date) {
-  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`
-}
-
-type SortKey = 'ref' | 'date' | 'productRef' | 'productLabel' | 'warehouse' | 'environment' | 'author' | 'invCode' | 'label' | 'type' | 'origin' | 'cost' | 'qty' | 'unit' | 'zra'
-const COLUMNS: { label: string; key: SortKey; align?: 'right' }[] = [
-  { label: 'Ref.', key: 'ref' },
-  { label: 'Date', key: 'date' },
-  { label: 'Product Ref.', key: 'productRef' },
-  { label: 'Product Label', key: 'productLabel' },
-  { label: 'Warehouse', key: 'warehouse' },
-  { label: 'Environment', key: 'environment' },
-  { label: 'Author', key: 'author' },
-  { label: 'Inv./Mov. Code', key: 'invCode' },
-  { label: 'Label Of Movement', key: 'label' },
-  { label: 'Type', key: 'type' },
-  { label: 'Origin', key: 'origin' },
-  { label: 'Cost Price', key: 'cost' },
-  { label: 'Qty', key: 'qty', align: 'right' },
-  { label: 'Unit Value', key: 'unit', align: 'right' },
-  { label: 'ZRA Status', key: 'zra' },
-]
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
-
-function sortValue(m: StockMovementRow, key: SortKey): string | number {
-  switch (key) {
-    case 'ref':
-      return m.id
-    case 'date':
-      return m.dateFormatted
-    case 'productRef':
-      return m.productRef
-    case 'productLabel':
-      return m.productLabel
-    case 'warehouse':
-      return m.warehouseRef
-    case 'environment':
-      return m.environment
-    case 'author':
-      return m.author
-    case 'invCode':
-      return m.inventoryCode ?? ''
-    case 'label':
-      return m.label
-    case 'type':
-      return m.typeLabel
-    case 'origin':
-      return m.originRef
-    case 'cost':
-      return m.costPrice
-    case 'qty':
-      return Number(m.qty)
-    case 'unit':
-      return Number(m.unitValue) || 0
-    case 'zra':
-      return m.zraStatusDisplay
-  }
-}
-
-// product/stock/movement_list.php ("List of Stock Movements"). See
-// stockMovementsList.queries.ts's header comment: an SPA backed by a
-// complete JSON API (product/stock/ajax/movement_list_api.php), not classic
-// HTML — every stat tile, filter option, table column and the bulk "Update
-// to ZRA" action below comes from it.
-// `embedded`: rendered under another form (Stock correction / transfer) instead of as a
-// page of its own — it then sits in the normal flow, without the full-page negative
-// margins and sticky header that would pull it up over the form above.
-export function StockMovementsListPage({ embedded = false }: { embedded?: boolean }) {
-  const warehouses = useWarehouses()
-  // ?warehouse=<id> comes from the "Stock movements" action on the Warehouse Details list.
-  const [searchParams] = useSearchParams()
-  const [warehouseId, setWarehouseId] = useState(embedded ? '' : (searchParams.get('warehouse') ?? ''))
-  const [dateFrom, setDateFrom] = useState(firstOfMonth())
-  const [dateTo, setDateTo] = useState(lastOfMonth())
-  const [productId, setProductId] = useState('')
-  const [batch, setBatch] = useState('')
-  // The Lot filter belongs to the Lots/Serials module; hidden only when the module list says it is off.
-  const lotTracking = useLotTrackingEnabled().data
-  const [inventoryCode, setInventoryCode] = useState('')
-  const [applied, setApplied] = useState<StockMovementFilters>({
-    dateRange: `${fmtUs(firstOfMonth())}-${fmtUs(lastOfMonth())}`,
-  })
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
+export function StockMovementsListPage() {
+  // ?warehouse= / ?product= come from "View stock movements" buttons elsewhere.
+  const [params] = useSearchParams()
+  const [filters, setFilters] = useState<MovementFilters>(() => ({ ...monthFilters(), warehouse: params.get('warehouse') ?? '', product: params.get('product') ?? '' }))
+  const [query, setQuery] = useState<DataTableQuery>({ page: 1, per: 50, q: '', sort: 'date', dir: 'desc' })
   const [selected, setSelected] = useState<Set<number>>(new Set())
-
-  const { data, isLoading, isError, error } = useStockMovementsList({ ...applied, warehouseId: warehouseId || undefined })
+  const { data, isLoading, isFetching, error, refetch } = useWorkspaceMovements(filters, query)
   const bulkZra = useBulkUpdateZraStatus()
   const confirm = useConfirm()
+  const lotModule = useLotTrackingEnabled().data
+  const options = data?.filter_options
+  const showLots = lotModule !== false && data?.columns?.lots !== false
+  const showZra = data?.columns?.zra !== false
+  const rows = data?.items
 
-  const stats = data?.stats
-
-  const filteredRows = useMemo(() => {
-    const movements = data?.movements ?? []
-    const q = search.trim().toLowerCase()
-    if (!q) return movements
-    return movements.filter(
-      (m) => m.productRef.toLowerCase().includes(q) || m.productLabel.toLowerCase().includes(q) || m.label.toLowerCase().includes(q) || String(m.id).includes(q),
-    )
-  }, [data, search])
-
-  const { sorted, sort, toggleSort } = useSortableRows<StockMovementRow, SortKey>(filteredRows, sortValue)
-  const pageRows = sorted.slice((page - 1) * perPage, page * perPage)
-
-  const productOptions = (data?.products ?? []).map((p) => ({ value: p.id, label: `${p.ref} — ${p.label}` }))
-
-  function handleSearch() {
-    setApplied({
-      dateRange: `${fmtUs(dateFrom)}-${fmtUs(dateTo)}`,
-      productId: productId || undefined,
-      batch: batch || undefined,
-      inventoryCode: inventoryCode || undefined,
-    })
-    setPage(1)
+  const change = (patch: Partial<MovementFilters>) => {
+    setFilters((f) => ({ ...f, ...patch }))
+    setQuery((q) => ({ ...q, page: 1 }))
     setSelected(new Set())
   }
-
-  function handleReset() {
-    setProductId('')
-    setBatch('')
-    setInventoryCode('')
-    setDateFrom(firstOfMonth())
-    setDateTo(lastOfMonth())
-    setApplied({ dateRange: `${fmtUs(firstOfMonth())}-${fmtUs(lastOfMonth())}` })
-    setPage(1)
-    setSelected(new Set())
-  }
-
-  function toggleAll() {
-    if (selected.size === pageRows.length && pageRows.length > 0) setSelected(new Set())
-    else setSelected(new Set(pageRows.map((r) => r.id)))
-  }
-
-  function toggleRow(id: number) {
+  const toggle = (id: number) =>
     setSelected((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
-  }
 
-  async function handleBulkZra() {
-    const rows = (data?.movements ?? []).filter((m) => selected.has(m.id)).map((m) => ({ rowid: m.id, inventoryCode: m.inventoryCode }))
-    if (rows.length === 0) return
-    const ok = await confirm({ title: 'Update to ZRA?', message: `Update ${rows.length} movement(s) to ZRA?`, variant: 'default', confirmLabel: 'Update' })
+  async function sendToZra() {
+    const ids = [...selected]
+    const ok = await confirm({ title: 'Update to ZRA?', message: `Update ${ids.length} movement(s) to ZRA?`, variant: 'default', confirmLabel: 'Update' })
     if (!ok) return
-    bulkZra.mutate(rows, { onSuccess: () => setSelected(new Set()) })
+    bulkZra.mutate(ids.map((rowid) => ({ rowid, inventoryCode: null })), { onSuccess: () => setSelected(new Set()) })
   }
 
-  function getExportData() {
-    return {
-      headers: COLUMNS.map((c) => c.label),
-      rows: sorted.map((m) => [
-        String(m.id),
-        m.dateFormatted,
-        m.productRef,
-        m.productLabel,
-        m.warehouseRef,
-        m.environment || '—',
-        m.author || '—',
-        m.inventoryCode || '—',
-        m.label,
-        m.typeLabel,
-        m.originRef || '—',
-        m.costPrice,
-        m.qty,
-        m.unitValue || '—',
-        m.zraStatusDisplay,
-      ]),
-    }
-  }
+  const columns = useMemo(() => {
+    const all = (rows ?? []).map((m) => m.id)
+    const list: Array<DataColumn<WorkspaceMovement> | false> = [
+      showZra && {
+        key: 'pick',
+        header: <input type="checkbox" aria-label="Select all" checked={all.length > 0 && all.every((id) => selected.has(id))} onChange={(e) => setSelected(e.target.checked ? new Set(all) : new Set())} />,
+        fit: true,
+        cell: (m) => <input type="checkbox" aria-label={`Select movement ${m.id}`} checked={selected.has(m.id)} onChange={() => toggle(m.id)} />,
+      },
+      { key: 'id', header: 'ID', sort: 'id', fit: true },
+      { key: 'date', header: 'Date', sort: 'date', cell: (m) => when(m.date) },
+      {
+        key: 'product',
+        header: 'Product',
+        sort: 'product',
+        cell: (m) => (
+          <Link to={ROUTES.productDetail.replace(':id', String(m.product_id))} className="block text-brand hover:underline">
+            <span className="block font-semibold">{m.product_ref}</span>
+            <small className="text-text-muted">{m.product_label}</small>
+          </Link>
+        ),
+      },
+      showLots && {
+        key: 'lot',
+        header: 'Lot / serial',
+        cell: (m) => (m.batch ? <><span className="block">{m.batch}</span>{m.eatby && <small className="text-text-muted">eat-by {m.eatby}</small>}</> : m.tobatch ? 'no lot' : ''),
+      },
+      {
+        key: 'warehouse',
+        header: 'Warehouse',
+        sort: 'warehouse',
+        cell: (m) => (
+          <Link to={ROUTES.warehouseDetail.replace(':id', String(m.warehouse_id))} className="block text-brand hover:underline">
+            <span className="block">{m.warehouse_ref}</span>
+            <small className="text-text-muted">{m.entity_label}</small>
+          </Link>
+        ),
+      },
+      {
+        key: 'type',
+        header: 'Type',
+        cell: (m) => (
+          <span className="whitespace-nowrap">
+            <span className={`mr-1.5 inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${m.qty >= 0 ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'}`}>{m.qty >= 0 ? 'In' : 'Out'}</span>
+            <span className="text-xs">{m.type_label}</span>
+          </span>
+        ),
+      },
+      { key: 'label', header: 'Label · code', cell: (m) => <><span className="block">{m.label}</span>{m.inventory_code && <small className="text-text-muted">{m.inventory_code}</small>}</> },
+      {
+        key: 'origin',
+        header: 'Origin',
+        cell: (m) => (
+          <>
+            {m.origin_type === 'facture' && m.origin_id ? (
+              <Link to={ROUTES.invoiceDetail.replace(':id', String(m.origin_id))} className="block text-brand hover:underline">{originText(m)}</Link>
+            ) : (
+              <span className="block">{originText(m)}</span>
+            )}
+            {m.thirdparty_name && <small className="text-text-muted">{m.thirdparty_name}</small>}
+          </>
+        ),
+      },
+      { key: 'user', header: 'User', cell: (m) => m.user_name || m.user_login },
+      {
+        key: 'qty',
+        header: 'Qty',
+        sort: 'qty',
+        num: true,
+        cell: (m) => (
+          <>
+            <span className={`block font-semibold ${m.qty < 0 ? 'text-danger' : 'text-success'}`}>{formatNumber(m.qty)}</span>
+            {m.uom?.transaction_unit?.label && <small className="text-text-muted">{formatNumber(m.uom.transaction_qty ?? 0)} {m.uom.transaction_unit.label}</small>}
+          </>
+        ),
+      },
+      { key: 'unit_price', header: 'Unit price', num: true, cell: (m) => (m.unit_price == null ? '' : formatMoney(m.unit_price)) },
+      { key: 'value', header: 'Value', num: true, cell: (m) => (m.value == null ? '' : formatMoney(m.value)) },
+      showZra && {
+        key: 'zra',
+        header: 'ZRA',
+        cell: (m) =>
+          m.zra_status ? (
+            <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${m.zra_sent_ok ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'}`}>{m.zra_sent_ok ? 'Sent' : m.zra_status}</span>
+          ) : (
+            ''
+          ),
+      },
+    ]
+    return list.filter(Boolean) as DataColumn<WorkspaceMovement>[]
+  }, [rows, selected, showLots, showZra])
+
+  const pick = (label: string, value: string, key: 'warehouse' | 'product' | 'type' | 'user', entries: Array<[string, string]>) => (
+    <select aria-label={label} value={value} onChange={(e) => change({ [key]: e.target.value })} className={`${CONTROL} max-w-48`}>
+      {entries.map(([v, text]) => (
+        <option key={v} value={v}>{text}</option>
+      ))}
+    </select>
+  )
+  const linked = [filters.warehouse && `warehouse=${filters.warehouse}`, filters.product && `product=${filters.product}`].filter(Boolean).join('&')
 
   return (
-    <div className={embedded ? 'flex flex-1 min-h-0 flex-col' : '-m-6 flex-1 flex flex-col min-h-0'}>
-      <InBanner>
-        <select value={warehouseId} onChange={(e) => { setWarehouseId(e.target.value); setPage(1) }} className={selectCls + ' w-56'}>
-          <option value="">Select Warehouse</option>
-          {warehouses.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.shortName || w.ref}
-            </option>
-          ))}
-        </select>
-      </InBanner>
-
-      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
-        {isError && (
-          <Card className="!bg-danger-bg border-danger/40 flex items-start gap-3">
-            <AlertTriangle size={18} className="text-danger-fg shrink-0 mt-0.5" />
-            <p className="text-sm text-danger-fg">{error instanceof Error ? error.message : 'Failed to load stock movements.'}</p>
-          </Card>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <StatTile label="Product Use For Sale" value={stats?.saleUseQty ?? 0} today={stats?.saleUseToday ?? 0} icon={ShoppingCart} />
-          <StatTile label="Total Product Sold" value={stats?.soldQty ?? 0} today={stats?.soldToday ?? 0} icon={ShoppingCart} />
-          <StatTile label="Total Purchase Done" value={stats?.purchaseQty ?? 0} today={stats?.purchaseToday ?? 0} icon={ShoppingBag} />
-          <StatTile label="Stock Correction" value={stats?.correctionCount ?? 0} today={stats?.correctionToday ?? 0} icon={RefreshCw} />
-        </div>
-
-        <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-          <div className="flex flex-wrap items-end gap-3 p-4 border-b border-border">
-            <select value={perPage} onChange={(e) => { setPerPage(Number(e.target.value)); setPage(1) }} className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5">
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <div className="relative w-48">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-                placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text !pl-8 pr-3 py-1.5"
-              />
-            </div>
-            <div className="w-[270px]">
-              <label className="block text-xs text-text-faint mb-1">Movement Date</label>
-              <div className="flex items-center gap-1.5">
-                <input type="date" value={dateFrom.toISOString().slice(0, 10)} onChange={(e) => setDateFrom(new Date(e.target.value))} className={inputCls + ' flex-1'} />
-                <span className="text-text-faint text-xs shrink-0">to</span>
-                <input type="date" value={dateTo.toISOString().slice(0, 10)} onChange={(e) => setDateTo(new Date(e.target.value))} className={inputCls + ' flex-1'} />
-              </div>
-            </div>
-            <div className="w-52">
-              <label className="block text-xs text-text-faint mb-1">Product</label>
-              <SearchableSelect value={productId} onChange={setProductId} options={productOptions} placeholder="Search a product" />
-            </div>
-            {lotTracking !== false && (
-              <div className="w-40">
-                <label className="block text-xs text-text-faint mb-1">Lot / Batch</label>
-                <select value={batch} onChange={(e) => setBatch(e.target.value)} className={selectCls + ' w-full'}>
-                  <option value="">Select a Lot</option>
-                  {(data?.batches ?? []).map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-              </div>
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <Figures period={data?.stats.period} today={data?.stats.today} />
+      {bulkZra.isError && <p className="text-xs text-danger">{bulkZra.error instanceof Error ? bulkZra.error.message : 'Could not update ZRA status.'}</p>}
+      <DataTable
+        mode="server"
+        columns={columns}
+        rows={isLoading ? undefined : rows}
+        loading={isLoading}
+        fetching={isFetching}
+        error={error}
+        onRetry={() => void refetch()}
+        query={query}
+        onQueryChange={(next) => {
+          setQuery(next)
+          setSelected(new Set())
+        }}
+        pageInfo={data ? { page: data.pagination.page, pages: data.pagination.pages, filtered: data.pagination.total } : undefined}
+        perPageOptions={[25, 50, 100, 200]}
+        searchPlaceholder="Label, code, product, lot…"
+        getRowId={(m) => String(m.id)}
+        emptyTitle="No movements match"
+        emptyText={filters.all ? 'Adjust the filters.' : 'Showing the chosen period — tick "All dates" to widen.'}
+        canClear={JSON.stringify(filters) !== JSON.stringify(monthFilters())}
+        onClear={() => change(monthFilters())}
+        filters={
+          <>
+            <label className="flex items-center gap-1.5 text-xs text-text-muted">From<input type="date" value={filters.from} disabled={filters.all} onChange={(e) => change({ from: e.target.value })} className={CONTROL} /></label>
+            <label className="flex items-center gap-1.5 text-xs text-text-muted">To<input type="date" value={filters.to} disabled={filters.all} onChange={(e) => change({ to: e.target.value })} className={CONTROL} /></label>
+            <label className="flex items-center gap-1.5 text-xs text-text-muted"><input type="checkbox" checked={filters.all} onChange={(e) => change({ all: e.target.checked })} />All dates</label>
+            {pick('Warehouse', filters.warehouse, 'warehouse', [['', 'All warehouses'], ...(options?.warehouses ?? []).map((w): [string, string] => [String(w.id), w.location ? `${w.ref} - ${w.location}` : w.ref])])}
+            {pick('Product', filters.product, 'product', [['', 'All products'], ...(options?.products ?? []).map((p): [string, string] => [String(p.id), `${p.ref} - ${p.label}`])])}
+            {pick('Type', filters.type, 'type', [['', 'All types'], ['in', 'All inputs'], ['out', 'All outputs'], ...(data?.movement_types ?? []).map((t, i): [string, string] => [String(i), t.label])])}
+            {pick('User', filters.user, 'user', [['', 'All users'], ...(options?.users ?? []).map((u): [string, string] => [String(u.id), u.name])])}
+            <input aria-label="Inventory code" placeholder="Inventory code" list="movement-codes" value={filters.code} onChange={(e) => change({ code: e.target.value })} className={`${CONTROL} w-40`} />
+            <datalist id="movement-codes">{(options?.inventory_codes ?? []).map((c) => <option key={c} value={c} />)}</datalist>
+            {showLots && (
+              <>
+                <input aria-label="Lot / serial" placeholder="Lot / serial" list="movement-lots" value={filters.lot} onChange={(e) => change({ lot: e.target.value })} className={`${CONTROL} w-36`} />
+                <datalist id="movement-lots">{(options?.lots ?? []).map((c) => <option key={c} value={c} />)}</datalist>
+              </>
             )}
-            <div className="w-40">
-              <label className="block text-xs text-text-faint mb-1">Inv./Mov. Code</label>
-              <select value={inventoryCode} onChange={(e) => setInventoryCode(e.target.value)} className={selectCls + ' w-full'}>
-                <option value="">Select a Inv/Code</option>
-                {(data?.inventoryCodes ?? []).map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={handleReset} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-text-muted hover:bg-surface-hover">
-                <RotateCcw size={14} /> Reset
-              </button>
-              <button type="button" onClick={handleSearch} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
-                <Search size={14} /> Search
-              </button>
-            </div>
-            <div className="ml-auto">
-              <TableExportButtons title="List Of Stock Movements" getExportData={getExportData} />
-            </div>
+          </>
+        }
+        actions={
+          <>
             {selected.size > 0 && (
-              <button
-                type="button"
-                disabled={bulkZra.isPending}
-                onClick={handleBulkZra}
-                className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50"
-              >
+              <button type="button" disabled={bulkZra.isPending} onClick={() => void sendToZra()} className={BUTTON}>
                 {bulkZra.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <CloudUpload size={14} />} Update {selected.size} to ZRA
               </button>
             )}
-          </div>
-          {bulkZra.isError && (
-            <p className="px-4 py-2 text-xs text-danger border-b border-border">{bulkZra.error instanceof Error ? bulkZra.error.message : 'Could not update ZRA status.'}</p>
-          )}
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-10">
-                <TheadRow>
-                  <Th className="w-10">
-                    <input type="checkbox" checked={pageRows.length > 0 && selected.size === pageRows.length} onChange={toggleAll} className="cursor-pointer" />
-                  </Th>
-                  {COLUMNS.map((col) => (
-                    <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort} align={col.align} className="whitespace-nowrap">
-                      {col.label}
-                    </Th>
-                  ))}
-                </TheadRow>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={COLUMNS.length + 1} className="px-4 py-6 text-center text-text-faint">
-                      <LoaderCircle size={16} className="inline animate-spin mr-2" /> Loading stock movements…
-                    </td>
-                  </tr>
-                ) : pageRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={COLUMNS.length + 1} className="px-4 py-4 text-text-faint italic">
-                      No Data Available In Table
-                    </td>
-                  </tr>
-                ) : (
-                  pageRows.map((m) => (
-                    <tr key={m.id} className="border-b border-border hover:bg-surface-hover">
-                      <td className="px-3 py-2.5">
-                        <input type="checkbox" checked={selected.has(m.id)} onChange={() => toggleRow(m.id)} className="cursor-pointer" />
-                      </td>
-                      <td className="px-4 py-2.5 text-brand font-medium whitespace-nowrap">{m.id}</td>
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{m.dateFormatted}</td>
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{m.productRef}</td>
-                      <td className="px-4 py-2.5 text-text!">{m.productLabel}</td>
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{m.warehouseRef}</td>
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{m.environment || '—'}</td>
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{m.author || '—'}</td>
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{m.inventoryCode || '—'}</td>
-                      <td className="px-4 py-2.5 text-text-muted">{m.label}</td>
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{m.typeLabel}</td>
-                      <td className="px-4 py-2.5 whitespace-nowrap">
-                        {m.originUrl.includes('facid=') ? (
-                          <Link to={ROUTES.invoiceDetail.replace(':id', m.originUrl.match(/facid=(\d+)/)?.[1] ?? '')} className="text-brand hover:underline">
-                            {m.originRef}
-                          </Link>
-                        ) : (
-                          <span className="text-text-muted">{m.originRef || '—'}</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{m.costPrice || '—'}</td>
-                      <td className={`px-4 py-2.5 text-right tabular-nums font-medium ${Number(m.qty) >= 0 ? 'text-success' : 'text-danger'}`}>
-                        {Number(m.qty) >= 0 ? '+' : ''}
-                        {m.qty}
-                      </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-text-muted whitespace-nowrap">{m.unitValue || '—'}</td>
-                      <td className="px-4 py-2.5">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${m.zraStatusClass === 'badge-danger' ? 'bg-danger-bg text-danger-fg' : 'bg-success-bg text-success-fg'}`}
-                          title={m.zraStatusDisplay}
-                        >
-                          {m.zraStatusDisplay || '—'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      </div>
-      <ListPagination page={page} perPage={perPage} total={sorted.length} onPageChange={setPage} edgeToEdge />
+            <Link to={`${ROUTES.stockCorrection}${linked ? `?${linked}` : ''}`} className={BUTTON}><Plus size={14} /> Correct stock</Link>
+            <Link to={`${ROUTES.stockTransfer}${linked ? `?${linked}` : ''}`} className={BUTTON}><ArrowLeftRight size={14} /> Transfer</Link>
+          </>
+        }
+        exportTitle="Stock movements"
+        exportData={async () => {
+          const items = await fetchAllMovements(filters, query)
+          return {
+            headers: ['ID', 'Date', 'Product ref', 'Product', 'Lot / serial', 'Warehouse', 'Type', 'Label', 'Inventory code', 'Origin', 'User', 'Qty', 'Unit price', 'Value', 'ZRA'],
+            rows: items.map((m) => [
+              String(m.id), when(m.date), m.product_ref, m.product_label, m.batch ?? '', m.warehouse_ref, m.type_label, m.label, m.inventory_code ?? '', originText(m), m.user_name || m.user_login,
+              String(m.qty), m.unit_price == null ? '' : String(m.unit_price), m.value == null ? '' : String(m.value), m.zra_status ?? '',
+            ]),
+          }
+        }}
+      />
     </div>
   )
 }

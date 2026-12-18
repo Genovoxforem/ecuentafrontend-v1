@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
 import type { BankAccountRow } from '../banking/banking.queries'
-import { type DashAttention, type DashBank, type DashInvoiceRow, type DashKpi, type DashKpiKey, type DashQuickAction, type DashSide } from './homeDashboard.data'
+import { type DashAttention, type DashBank, type DashInvoiceRow, type DashKpi, type DashKpiKey, type DashPeriod, type DashPeriodSeries, type DashQuickAction, type DashSide } from './homeDashboard.data'
 
 export interface HomeBank {
   id: number | null
@@ -68,8 +68,9 @@ export function homeBanks(accounts: BankAccountRow[] | undefined, legacyRows: Da
 export interface FapiHomeDashboard {
   currency: string
   kpis: DashKpi[]
-  sales: { last7: DashInvoiceRow[] }
-  purchase: { last7: DashInvoiceRow[] }
+  // periods since fapi round 15 (17 Dec 2026): the classic erpPeriodData (today = 24 hourly labels, week 7 days, month 30 days, year 12 months)
+  sales: { last7: DashInvoiceRow[]; periods?: Partial<Record<DashPeriod, DashPeriodSeries>> }
+  purchase: { last7: DashInvoiceRow[]; periods?: Partial<Record<DashPeriod, DashPeriodSeries>> }
   attention: DashAttention[]
 }
 
@@ -87,6 +88,10 @@ export function useFapiHomeDashboard(enabled = true) {
 // invoice and banking FAPI data, not from home_dashboard.php's broader aggregates.
 export function withFapiHome(base: HomeDashboard, f: FapiHomeDashboard | undefined): HomeDashboard {
   if (!f) return base
-  const fill = (side: HomeDashboard['sales'], rows: DashInvoiceRow[] | undefined) => (side.last7.length === 0 && rows?.length ? { ...side, last7: rows } : side)
-  return { ...base, sales: fill(base.sales, f.sales?.last7), purchase: fill(base.purchase, f.purchase?.last7) }
+  // the four period series come from the server as the classic page draws them (Today tab included); the rows are filled only when the invoice list gave none
+  const fill = (side: HomeDashboard['sales'], from: { last7?: DashInvoiceRow[]; periods?: Partial<Record<DashPeriod, DashPeriodSeries>> } | undefined) => {
+    const withRows = side.last7.length === 0 && from?.last7?.length ? { ...side, last7: from.last7 } : side
+    return from?.periods ? { ...withRows, periods: { ...withRows.periods, ...from.periods } } : withRows
+  }
+  return { ...base, sales: fill(base.sales, f.sales), purchase: fill(base.purchase, f.purchase) }
 }

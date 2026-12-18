@@ -459,7 +459,6 @@ function WarehouseProductsTable({ products, emptyMessage, warehouseId, leading }
             </option>
           ))}
         </select>
-        <TableExportButtons title="Products In Warehouse" getExportData={getExportData} />
         <div className="relative flex-1 min-w-[200px] max-w-80 sm:ml-auto">
           <SearchIcon size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
           <input
@@ -473,6 +472,7 @@ function WarehouseProductsTable({ products, emptyMessage, warehouseId, leading }
             className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5 outline-none focus:ring-2 focus:ring-brand/30"
           />
         </div>
+        <TableExportButtons title="Products In Warehouse" getExportData={getExportData} />
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
@@ -561,7 +561,7 @@ function WarehouseProductsTable({ products, emptyMessage, warehouseId, leading }
                   type="button"
                   onClick={() => setPage(p)}
                   className={`min-w-[2rem] px-2 py-1 rounded-md text-sm ${p === currentPage ? 'bg-brand text-white font-semibold' : 'text-text hover:bg-surface-hover'}`}
-                >
+                 >
                   {p}
                 </button>
               ),

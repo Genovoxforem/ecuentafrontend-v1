@@ -9,6 +9,8 @@ export interface VatRateRow {
   vat: string
   incl: string
   detailId: string
+  /** the row as the live Period detail shows it: rate and code text, the ZRA tax type it is totalled under, and the plain amounts */
+  live: { rate: number; rateText: string; code: string; taxType: string; excl: number; vat: number; incl: number }
 }
 
 export interface VatByRatePage {
@@ -20,6 +22,7 @@ export interface VatByRatePage {
   statusOptions: { value: string; label: string }[]
   rows: VatRateRow[]
   totals: { excl: string; vat: string; incl: string } | null
+  totalValues: { excl: number; vat: number; incl: number }
 }
 
 export interface VatRateDetailRow {
@@ -30,6 +33,7 @@ export interface VatRateDetailRow {
   date: string
   product: string
   productRef: string
+  productId: string
   excl: string
   vat: string
   incl: string

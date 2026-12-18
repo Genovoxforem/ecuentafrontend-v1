@@ -332,7 +332,8 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
     // first menu that holds it. Without this the panel jumped to another menu and two menus looked current.
     const holding = SECTIONS.filter((section) => reportsMenuHolds(section.key, location.pathname) || emptySectionHolds(section, location.pathname) || section.items.some((item) => itemContainsPath(item, location)))
     if (holding.length > 0) {
-      setActiveKey((prev) => (holding.some((s) => s.key === prev) ? prev : (pickCurrentSection(holding) ?? holding[0]).key))
+      // Home is what the sidebar starts on, so it does not count as "the menu the user is in": a click made in Home is remembered anyway.
+      setActiveKey((prev) => (prev !== 'home' && holding.some((s) => s.key === prev) ? prev : (pickCurrentSection(holding) ?? holding[0]).key))
       return
     }
     // A ledger detail page (a transaction, an account card) is not a menu item of its own, but it
@@ -344,6 +345,10 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
       (location.pathname.startsWith('/expenses/card/') ? SECTIONS.find((section) => section.key === 'expenses') : undefined) ??
       // An asset's own card (/fixed-assets/view/:id) is opened from the asset lists and belongs to Fixed Asset.
       (location.pathname.startsWith('/fixed-assets/') ? SECTIONS.find((section) => section.key === 'fixed-asset') : undefined) ??
+      (location.pathname.startsWith('/projects/') ? SECTIONS.find((section) => section.key === 'projects') : undefined) ??
+      // The Warehouse Workspace tabs that have no menu row of their own.
+      (location.pathname.startsWith('/warehouses/workspace') || location.pathname === ROUTES.replenishOrders || location.pathname === ROUTES.stockMovementReport ? SECTIONS.find((section) => section.key === 'warehouses') : undefined) ??
+      (location.pathname.startsWith('/interventions/') ? SECTIONS.find((section) => section.key === 'ticket') : undefined) ??
       (location.pathname.startsWith('/installments/') ? SECTIONS.find((section) => section.key === 'installment') : undefined) ??
       (location.pathname.startsWith('/lead-management/') ? SECTIONS.find((section) => section.key === 'leads') : undefined) ??
       // Payroll V2's own tab screens (Templates, Shifts, Settings…) have no menu entry; they belong with its Dashboard.
@@ -406,8 +411,8 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
   const expanded = open || hovering
 
   return (
-    <div className={`relative flex h-full shrink-0 bg-rail-bg transition-[width] duration-300 ease-in-out ${expanded ? 'w-[295px]' : RAIL_WIDTH_CLASS}`} onMouseEnter={() => !open && setHovering(true)} onMouseLeave={() => setHovering(false)}>
-      <aside className={`${RAIL_WIDTH_CLASS} bg-rail-bg h-full overflow-hidden flex flex-col items-center`}>
+    <div className={`app-sb relative flex h-full shrink-0 bg-rail-bg transition-[width] duration-300 ease-in-out ${expanded ? 'w-[295px]' : RAIL_WIDTH_CLASS}`} onMouseEnter={() => !open && setHovering(true)} onMouseLeave={() => setHovering(false)}>
+      <aside className={`app-sb-rail ${RAIL_WIDTH_CLASS} bg-rail-bg h-full overflow-hidden flex flex-col items-center`}>
         {/* <div className="soft-scrollbar flex w-full flex-col items-center gap-1 overflow-y-auto overflow-x-hidden py-2"> */}
         <div className="flex w-full flex-col items-center gap-1 overflow-y-auto overflow-x-hidden py-2 scrollbar-none">
           {SECTIONS.map((section) => {
@@ -452,7 +457,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
       </aside>
 
       <div
-        className={`h-full flex flex-col bg-surface overflow-y-auto scroll-smooth [scrollbar-width:none] transition-[width] duration-300 ease-in-out translate-x-0 z-[1] ${
+        className={`app-sb-panel h-full flex flex-col bg-surface overflow-y-auto scroll-smooth [scrollbar-width:none] transition-[width] duration-300 ease-in-out translate-x-0 z-[1] ${
           expanded ? 'relative w-[230px] flex-1' : `absolute ${RAIL_WIDTH_OFFSET_CLASS} top-0 w-0 !border-transparent invisible`
         }`}
         onMouseEnter={() => !open && setHovering(true)}

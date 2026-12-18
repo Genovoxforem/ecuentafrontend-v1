@@ -7,8 +7,8 @@ import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 // 11 beverage + 9 kitchen). The classic order_ajax_list.php is no longer read. Each item also carries lines[] (id, product_id, product_ref, label, qty, kot_status,
 // is_service, beverage); the list screens do not show the lines yet.
 //
-// The City and Payment Type filters of the classic Order Management page are not answered by the endpoint (payment_type / city / town are ignored: 20 of 20 come
-// back), so those two boxes filter nothing on this list.
+// The City and Payment Type filters of the classic Order Management page are answered by the endpoint since fapi round 15 (17 Dec 2026): city= and payment_type=
+// narrow the list (checked 18 Dec 2026: payment_type=zzzz -> 0, payment_type=Cash -> 10 of 11).
 
 // One line of an order (kitchen/fapi/orders.php lines[]): kot_status is the kitchen status of the line, beverage says it is in the supplements category.
 export interface KitchenOrderLine {
@@ -129,7 +129,7 @@ interface FapiKitchenOrder {
 const INVOICE_STATUS = ['Draft', 'Not paid', 'Paid', 'Abandoned']
 const pad2 = (n: number) => String(n).padStart(2, '0')
 
-async function fetchKitchenOrdersFapi(kind: 'kitchen' | 'beverage', filters: KitchenOrdersFilters, page: number, perPage: number): Promise<{ items: KitchenOrderRow[]; total: number }> {
+async function fetchKitchenOrdersPage(kind: 'kitchen' | 'beverage', filters: KitchenOrdersFilters, page: number, perPage: number): Promise<{ items: KitchenOrderRow[]; total: number }> {
   const d = await fapiGet<{ items?: FapiKitchenOrder[]; pagination?: { total?: number } }>('/kitchen/fapi/orders.php', {
     page,
     limit: perPage,
@@ -137,6 +137,8 @@ async function fetchKitchenOrdersFapi(kind: 'kitchen' | 'beverage', filters: Kit
     date: filters.date || undefined,
     token: filters.token || undefined,
     search: filters.thirdParty || undefined,
+    city: filters.city || undefined,
+    payment_type: filters.paymentType || undefined,
     order_status: filters.orderStatus || undefined,
     completed: filters.completed || undefined,
   })
@@ -172,6 +174,21 @@ async function fetchKitchenOrdersFapi(kind: 'kitchen' | 'beverage', filters: Kit
     }
   })
   return { items, total: Number(d.pagination?.total) || 0 }
+}
+
+// orders.php gives at most 200 rows a page (limit 250, 500 or 1000 answers limit 200: read on newecuenta 18 Dec 2026). The live list offers 250 / 500 / All, so a page above
+// 200 rows (perPage 250 / 500, or -1 for All) is read as several server pages and cut to the rows asked for.
+const SERVER_PAGE_MAX = 200
+async function fetchKitchenOrdersFapi(kind: 'kitchen' | 'beverage', filters: KitchenOrdersFilters, page: number, perPage: number): Promise<{ items: KitchenOrderRow[]; total: number }> {
+  if (perPage > 0 && perPage <= SERVER_PAGE_MAX) return fetchKitchenOrdersPage(kind, filters, page, perPage)
+  const first = await fetchKitchenOrdersPage(kind, filters, 1, SERVER_PAGE_MAX)
+  const total = first.total
+  const start = perPage < 0 ? 0 : (page - 1) * perPage
+  const end = perPage < 0 ? total : Math.min(total, start + perPage)
+  const lastServerPage = Math.ceil(end / SERVER_PAGE_MAX)
+  const rest = await Promise.all(Array.from({ length: Math.max(lastServerPage - 1, 0) }, (_, i) => fetchKitchenOrdersPage(kind, filters, i + 2, SERVER_PAGE_MAX)))
+  const all = [...first.items, ...rest.flatMap((r) => r.items)]
+  return { items: all.slice(start, end), total }
 }
 
 export function useKitchenOrders(kind: 'kitchen' | 'beverage', filters: KitchenOrdersFilters, page: number, perPage: number) {

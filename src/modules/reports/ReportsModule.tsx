@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Folder, LayoutGrid, Search } from 'lucide-react'
+import { FileText, Folder, LayoutGrid, Search } from 'lucide-react'
+import { REPORT_CARD_TEXT } from '../../features/reports/reportCardText'
+import { REPORT_ICONS } from '../../features/reports/reportIcons'
 import { REPORT_CATEGORIES, reportPath } from '../../features/reports/reportsStructure'
 
 // The "Reports Center" laid out as the classic page (custom/reports/reportsindex.php): the title and a search box, the categories in a list on the left, and
-// "All Reports" on the right as a grid of report cards (three to a row) under a sub-header per category. A category in the list shows only its reports (a second
+// "All Reports" on the right as a grid of report cards (five to a row on a wide screen, each with its own icon) under a sub-header per category. A category in the list shows only its reports (a second
 // click shows all again); the search keeps the report names that contain the text, and a category whose own name matches keeps all of its reports.
 export function ReportsModule() {
   const [search, setSearch] = useState('')
@@ -83,18 +85,32 @@ export function ReportsModule() {
             {groups.map(({ cat, reports }) => (
               <div key={cat.key} className="px-4 pb-4">
                 <h4 className="sticky top-0 z-10 -mx-4 border-b border-border bg-surface-alt px-4 py-2 text-sm font-bold text-text!">{cat.label}</h4>
-                <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {reports.map((r) => (
-                    <li key={r.slug}>
-                      <Link
-                        to={reportPath(cat.key, r.slug)}
-                        className="flex h-full items-center gap-3 rounded-lg border border-border bg-surface px-3 py-3 text-sm font-medium text-brand hover:border-brand/50 hover:bg-surface-hover"
-                      >
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-text" />
-                        {r.label}
-                      </Link>
-                    </li>
-                  ))}
+                <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  {reports.map((r) => {
+                    const ReportIcon = REPORT_ICONS[r.slug] ?? FileText
+                    const text = REPORT_CARD_TEXT[r.label.toLowerCase()]
+                    return (
+                      <li key={r.slug}>
+                        <Link
+                          to={reportPath(cat.key, r.slug)}
+                          title={r.label}
+                          aria-label={r.label}
+                          className="flex h-full items-center gap-3 rounded-lg border border-border bg-surface px-3 py-3 text-sm hover:border-brand/50 hover:bg-surface-hover"
+                        >
+                          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-brand/10 text-brand">
+                            <ReportIcon size={16} />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-start justify-between gap-2">
+                              <span className="truncate font-semibold text-text!">{r.label}</span>
+                              {text?.tag && <span className="shrink-0 rounded-full border border-brand/40 bg-brand/10 px-2 py-0.5 text-[11px] font-medium text-brand">{text.tag}</span>}
+                            </span>
+                            {text?.about && <span className="block truncate text-xs text-text-muted">{text.about}</span>}
+                          </span>
+                        </Link>
+                      </li>
+                    )
+                  })}
                 </ul>
               </div>
             ))}

@@ -1,9 +1,11 @@
 import { Fragment, useState } from 'react'
-import { ChevronDown, ChevronRight, FileBarChart } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { initialPeriod, TABLE_REPORTS, type ReportPeriod } from '../classicReports.data'
 import { fmt } from '../reportFormat'
-import { RangeBar, ReportError, ReportLoading, SelectField } from './ReportWidgets'
+import { ReportError, ReportLoading } from './ReportWidgets'
+import { FilterSelect, FilterText, PeriodFields, ProductCell, qtyText, Signed, StockReportPage } from './StockReportShell'
+import { ROUTES } from '../../../routes'
 import { useTerminalStockDayDetail, useTerminalStockReport, type TerminalStockDayDetail, type TerminalStockRow } from '../terminalStockReport.data'
 
 const INITIAL_PERIOD = initialPeriod(TABLE_REPORTS['terminal-stock'])!
@@ -54,35 +56,58 @@ export function TerminalStockReportView() {
   const report = query.data
   const options = report?.options
 
-  const rows = report?.items ?? []
+  const [search, setSearch] = useState('')
+  const needle = search.trim().toLowerCase()
+  const rows = (report?.items ?? []).filter((row) => !needle || `${row.product_ref} ${row.product_label}`.toLowerCase().includes(needle))
   const keyOf = (row: TerminalStockRow) => `${row.product_id}:${row.warehouse_id}:${row.terminal_names}`
 
+  const reset = (fn: () => void) => {
+    setExpandedKey('')
+    fn()
+  }
+  const t = report?.totals
+  const headers = ['Product', 'Warehouse', 'Terminal', 'Opening stock', 'Stock in', 'Stock out', 'POS sales', 'Closing balance']
+
   return (
-    <div className="space-y-4">
-      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-        <FileBarChart size={20} className="text-brand" /> Terminal Wise Stock
-      </h2>
-      <RangeBar
-        key={`${period.start}|${period.end}`}
-        start={period.start}
-        end={period.end}
-        label="Date range"
-        buttonLabel="Apply"
-        onApply={(start, end) => {
-          setExpandedKey('')
-          setPeriod({ start, end })
-        }}
-      >
-        <SelectField label="Warehouses" value={filters.warehouse} onChange={(warehouse) => { setExpandedKey(''); setFilters((current) => ({ ...current, warehouse })) }} options={options?.warehouses ?? []} blank="All Warehouses" />
-        <SelectField label="Terminals" value={filters.terminal} onChange={(terminal) => { setExpandedKey(''); setFilters((current) => ({ ...current, terminal })) }} options={options?.terminals ?? []} blank="All Terminals" />
-        <SelectField label="Product scope" value={filters.product_scope} onChange={(product_scope) => { setExpandedKey(''); setFilters((current) => ({ ...current, product_scope })) }} options={options?.product_scopes ?? []} blank="All" />
-      </RangeBar>
-
-      <div className="text-center">
-        <p className="text-base font-bold uppercase text-text!">POS stock movement</p>
-        <p className="text-sm text-text-muted">For the period of {period.start} to {period.end}</p>
-      </div>
-
+    <StockReportPage
+      active="terminal-wise-stock"
+      title="POS stock movement"
+      subtitle="Opening stock, stock in and out, point-of-sale sales and closing balance per product and warehouse. Open a row for the day-by-day view."
+      cards={
+        t
+          ? [
+              { label: 'Opening stock', value: qtyText(t.opening_stock), sub: 'at the start date' },
+              { label: 'Stock in', value: qtyText(Math.abs(t.stock_in)), sub: 'units received' },
+              { label: 'Stock out', value: qtyText(Math.abs(t.stock_out)), sub: 'units issued' },
+              { label: 'POS sales', value: qtyText(t.pos_sales), sub: 'invoices less credit notes' },
+              { label: 'Closing balance', value: qtyText(t.closing_stock), sub: 'at the end date' },
+            ]
+          : []
+      }
+      rowCount={rows.length}
+      onClear={() =>
+        reset(() => {
+          setFilters({ warehouse: '', terminal: '', product_scope: '' })
+          setSearch('')
+          setPeriod(INITIAL_PERIOD)
+        })
+      }
+      exportTitle="POS stock movement"
+      getExportData={() => ({
+        headers,
+        rows: rows.map((r) => [`${r.product_ref} ${r.product_label}`.trim(), r.warehouse_label, r.terminal_names, qtyText(r.opening_stock), qtyText(Math.abs(r.stock_in)), qtyText(Math.abs(r.stock_out)), qtyText(r.pos_sales), qtyText(r.closing_stock)]),
+      })}
+      filters={
+        <>
+          <PeriodFields value={period} onChange={(p) => p && reset(() => setPeriod(p))} />
+          <FilterSelect label="Warehouses" value={filters.warehouse} onChange={(warehouse) => reset(() => setFilters((current) => ({ ...current, warehouse })))} options={options?.warehouses ?? []} blank="All warehouses" />
+          <FilterSelect label="Terminals" value={filters.terminal} onChange={(terminal) => reset(() => setFilters((current) => ({ ...current, terminal })))} options={options?.terminals ?? []} blank="All terminals" />
+          {/* the live options (reportsapi meta); stock_movement_report.php product_scope=sold gives the products sold in the period (1 of 17 rows, 10-16 Dec 2026) */}
+          <FilterSelect label="Products" value={filters.product_scope} onChange={(product_scope) => reset(() => setFilters((current) => ({ ...current, product_scope })))} options={[{ value: 'sold', label: 'Sold in the period only' }]} blank="All products with movements" />
+          <FilterText label="Search" value={search} onChange={setSearch} placeholder="Search product…" />
+        </>
+      }
+    >
       {query.isLoading && <ReportLoading label="Loading Terminal Wise Stock…" />}
       {query.isError && <ReportError error={query.error} onRetry={() => void query.refetch()} />}
       {report && (
@@ -91,8 +116,8 @@ export function TerminalStockReportView() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border text-xs uppercase tracking-wide text-text-faint">
-                  <th className="w-8 px-2 py-2" aria-label="Details" />
-                  {['Product', 'Warehouse', 'Terminal', 'Opening Stock', 'Stock In', 'Stock Out', 'POS Sales', 'Closing / Balance'].map((column, index) => (
+                  <th className="w-8 px-2 py-2 text-left font-medium">Details</th>
+                  {['Product', 'Warehouse', 'Terminal', 'Opening stock', 'Stock in', 'Stock out', 'POS sales', 'Closing balance'].map((column, index) => (
                     <th key={column} className={`whitespace-nowrap px-2 py-2 font-medium ${index >= 3 ? 'text-right' : 'text-left'}`}>{column}</th>
                   ))}
                 </tr>
@@ -111,14 +136,14 @@ export function TerminalStockReportView() {
                             {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                           </button>
                         </td>
-                        <td className="px-2 py-2 text-text!">{`${row.product_ref} ${row.product_label}`.trim()}</td>
+                        <td className="px-2 py-2"><ProductCell href={ROUTES.productDetail.replace(':id', String(row.product_id))} code={row.product_ref} label={row.product_label} /></td>
                         <td className="px-2 py-2 text-text-muted">{row.warehouse_label}</td>
                         <td className="px-2 py-2 text-text-muted">{row.terminal_names}</td>
-                        <td className="px-2 py-2 text-right tabular-nums">{fmt(row.opening_stock)}</td>
-                        <td className="px-2 py-2 text-right tabular-nums text-success-fg">+{fmt(Math.abs(row.stock_in))}</td>
-                        <td className="px-2 py-2 text-right tabular-nums text-danger-fg">-{fmt(Math.abs(row.stock_out))}</td>
-                        <td className="px-2 py-2 text-right tabular-nums">{fmt(row.pos_sales)}</td>
-                        <td className="px-2 py-2 text-right tabular-nums font-semibold text-text!">{fmt(row.closing_stock)}</td>
+                        <td className="px-2 py-2 text-right tabular-nums"><Signed value={row.opening_stock} /></td>
+                        <td className="px-2 py-2 text-right tabular-nums">{qtyText(Math.abs(row.stock_in))}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{qtyText(Math.abs(row.stock_out))}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{qtyText(row.pos_sales)}</td>
+                        <td className="px-2 py-2 text-right tabular-nums font-semibold"><Signed value={row.closing_stock} /></td>
                       </tr>
                       {expanded && <tr className="border-b border-border bg-surface-hover"><td colSpan={9}><DayDetails row={row} period={period} /></td></tr>}
                     </Fragment>
@@ -128,12 +153,12 @@ export function TerminalStockReportView() {
               {report && (
                 <tfoot>
                   <tr className="border-t border-border bg-brand/10 font-semibold">
-                    <td colSpan={4} className="px-2 py-2 text-right text-text!">Totals</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{fmt(report.totals.opening_stock)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums text-success-fg">+{fmt(Math.abs(report.totals.stock_in))}</td>
-                    <td className="px-2 py-2 text-right tabular-nums text-danger-fg">-{fmt(Math.abs(report.totals.stock_out))}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{fmt(report.totals.pos_sales)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{fmt(report.totals.closing_stock)}</td>
+                    <td colSpan={4} className="px-2 py-2 text-right text-text!">Total</td>
+                    <td className="px-2 py-2 text-right tabular-nums"><Signed value={report.totals.opening_stock} /></td>
+                    <td className="px-2 py-2 text-right tabular-nums">{qtyText(Math.abs(report.totals.stock_in))}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{qtyText(Math.abs(report.totals.stock_out))}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{qtyText(report.totals.pos_sales)}</td>
+                    <td className="px-2 py-2 text-right tabular-nums"><Signed value={report.totals.closing_stock} /></td>
                   </tr>
                 </tfoot>
               )}
@@ -141,6 +166,6 @@ export function TerminalStockReportView() {
           </div>
         </Card>
       )}
-    </div>
+    </StockReportPage>
   )
 }

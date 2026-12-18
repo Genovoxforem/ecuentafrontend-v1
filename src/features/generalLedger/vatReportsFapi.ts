@@ -125,9 +125,16 @@ export interface FapiVatByRate {
   period: { start: string; end: string }
   invoice_type: string
   status_val: string
-  rows: Array<{ rate: number; code: string; excl: number; vat: number; incl: number }>
+  rows: Array<{ rate: number; code: string; vat_src_code?: string; localtax1_type?: string; excl: number; vat: number; incl: number }>
   totals: { excl: number; vat: number; incl: number }
 }
+
+// The live Period detail (compta/tva/quadri_detail.php + ws_rates.php, 18 Dec 2026) prints the rate as money without a trailing .00 ("16%", "1.50%")
+// and the code as the VAT code, plus ",<local tax type>" only when there is one ("A", "C3,TL", blank). report_by_rate.php's own `code` joins the
+// two always ("A,0", ",0"), so the live text is built from its vat_src_code and localtax1_type.
+const liveRate = (rate: number) => `${formatMoney(rate).replace(/\.00$/, '')}%`
+const liveCode = (r: FapiVatByRate['rows'][number]) =>
+  r.vat_src_code === undefined ? r.code : r.vat_src_code + (r.localtax1_type && r.localtax1_type !== '0' ? `,${r.localtax1_type}` : '')
 
 export function mapVatByRate(d: FapiVatByRate): VatByRatePage {
   return {
@@ -144,8 +151,12 @@ export function mapVatByRate(d: FapiVatByRate): VatByRatePage {
       { value: 'Succeed', label: 'Succeed' },
       { value: 'Failed', label: 'Failed' },
     ],
-    rows: d.rows.map((r) => ({ rate: `${r.rate}%`, code: r.code, excl: formatMoney(r.excl), vat: formatMoney(r.vat), incl: formatMoney(r.incl), detailId: r.code })),
+    rows: d.rows.map((r) => ({
+      rate: `${r.rate}%`, code: r.code, excl: formatMoney(r.excl), vat: formatMoney(r.vat), incl: formatMoney(r.incl), detailId: r.code,
+      live: { rate: r.rate, rateText: liveRate(r.rate), code: liveCode(r), taxType: r.vat_src_code ?? r.code, excl: r.excl, vat: r.vat, incl: r.incl },
+    })),
     totals: { excl: formatMoney(d.totals.excl), vat: formatMoney(d.totals.vat), incl: formatMoney(d.totals.incl) },
+    totalValues: { excl: d.totals.excl, vat: d.totals.vat, incl: d.totals.incl },
   }
 }
 
@@ -157,13 +168,13 @@ interface RateFilters {
 
 const rateParams = (f: RateFilters) => ({ period: f.period || undefined, invoice_type: f.invoiceType || undefined, status_val: f.status === 'All' ? undefined : f.status })
 
-export const loadVatByRate = async (f: RateFilters) => mapVatByRate(await fapiGet<FapiVatByRate>('/compta/tva/fapi/report_by_rate.php', rateParams(f)))
+export const loadVatByRate = async (f: RateFilters, signal?: AbortSignal) => mapVatByRate(await fapiGet<FapiVatByRate>('/compta/tva/fapi/report_by_rate.php', rateParams(f), signal))
 
 export interface FapiVatRateDetail {
   period: { start: string; end: string }
   vat_src_code: string
   localtax1_type: string
-  rows: Array<{ ref: string; receipt_no: string; customer: string; customer_id: number; date: string; product: string; product_ref: string; excl: number; vat: number; incl: number }>
+  rows: Array<{ ref: string; receipt_no: string; customer: string; customer_id: number; date: string; product: string; product_ref: string; product_id?: number; excl: number; vat: number; incl: number }>
   totals: { excl: number; vat: number; incl: number }
 }
 
@@ -172,12 +183,12 @@ export function mapVatRateDetail(d: FapiVatRateDetail): VatRateDetail {
     period: `${usDate(d.period.start)} - ${usDate(d.period.end)}`,
     rateLabel: `${d.vat_src_code},${d.localtax1_type}`,
     rows: d.rows.map((r) => ({
-      ref: r.ref, receiptNo: r.receipt_no, customer: r.customer, customerId: String(r.customer_id), date: r.date, product: r.product, productRef: r.product_ref,
+      ref: r.ref, receiptNo: r.receipt_no, customer: r.customer, customerId: String(r.customer_id), date: r.date, product: r.product, productRef: r.product_ref, productId: r.product_id ? String(r.product_id) : '',
       excl: formatMoney(r.excl), vat: formatMoney(r.vat), incl: formatMoney(r.incl),
     })),
     totals: { excl: formatMoney(d.totals.excl), vat: formatMoney(d.totals.vat), incl: formatMoney(d.totals.incl) },
   }
 }
 
-export const loadVatRateDetail = async (detailId: string, f: RateFilters) =>
-  mapVatRateDetail(await fapiGet<FapiVatRateDetail>('/compta/tva/fapi/report_by_rate.php', { detail: 1, invoiceno: detailId, ...rateParams(f) }))
+export const loadVatRateDetail = async (detailId: string, f: RateFilters, signal?: AbortSignal) =>
+  mapVatRateDetail(await fapiGet<FapiVatRateDetail>('/compta/tva/fapi/report_by_rate.php', { detail: 1, invoiceno: detailId, ...rateParams(f) }, signal))

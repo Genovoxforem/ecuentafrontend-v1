@@ -1,260 +1,233 @@
-import { useState, type ComponentType } from 'react'
-import { Link } from 'react-router-dom'
-import { AlertTriangle, CreditCard, Download, Loader2, RefreshCw, BookCheck } from 'lucide-react'
-import { ROUTES } from '../../../../routes'
+import { Fragment, useMemo, useState, type ComponentType } from 'react'
+import { ChevronDown, ChevronRight, Download, Loader2 } from 'lucide-react'
 import { Card } from '../../../../shared/components/dashboard/DashboardKit'
-import { StickyListLayout, ScrollCard, STICKY_THEAD, STICKY_TFOOT } from '../../../../shared/components/layout/StickyListLayout'
-import { LegacyLoadingCard, LegacyErrorCard } from '../../../products/components/LegacyReportStates'
+import { ListKpiCard, ListKpiRow } from '../../../../shared/components/ListKpiCard'
 import { useConfirm } from '../../../../shared/components/ConfirmDialog'
-import { useAccountingJournal, useWriteBookkeeping, downloadJournalCsv, type JournalConfig, type JournalFilters } from '../../accountingJournal.queries'
-import type { JournalWarning } from '../../accountingJournal.types'
-import { toIso, toUs } from '../../../../utils/dates'
+import { usDateFromIso } from '../../../../utils/dates'
+import { LegacyErrorCard } from '../../../products/components/LegacyReportStates'
+import { downloadJournalCsv, useJournalDocuments, useWriteBookkeeping, type JournalConfig } from '../../accountingJournal.queries'
+import { mapJournal, type FapiJournalDocument } from '../../accountingJournalFapi'
+import { journalPeriods } from '../../journalPeriods.data'
+import { WorkspaceTabs } from './WorkspaceTabs'
 
-const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
+const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const CONTROL = 'rounded-md border border-input-border bg-input-bg px-2 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
+const BTN = 'inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50'
+const TH = 'px-3 py-2 text-xs font-semibold uppercase tracking-wide text-text-faint'
+const NUM = 'px-3 py-1.5 text-right tabular-nums whitespace-nowrap'
 
-// MM/dd/yyyy (the real form's own format) <-> yyyy-MM-dd (native date input).
-// The setup page a warning points at (the bold "Accounting-Setup-<entry>" phrase), when there is a
-// native one.
-const SETUP_ROUTES: [RegExp, string][] = [
-  [/bank accounts/i, ROUTES.ledgerBankAccountsSetup],
-  [/default accounts/i, ROUTES.ledgerDefaultAccounts],
-  [/fiscal ?period|fiscal year/i, ROUTES.ledgerFiscalPeriod],
-  [/journals/i, ROUTES.ledgerAccountingJournals],
-  [/chart of accounts/i, ROUTES.ledgerChartOfAccounts],
-]
+const chip = (on: boolean) => `rounded-md px-3 py-1.5 text-sm font-medium ${on ? 'bg-brand text-white' : 'text-text-muted hover:bg-surface-hover hover:text-text'}`
+const debitOf = (d: FapiJournalDocument) => (d.lines ?? []).reduce((s, l) => s + l.debit, 0)
+const creditOf = (d: FapiJournalDocument) => (d.lines ?? []).reduce((s, l) => s + l.credit, 0)
+const isReady = (d: FapiJournalDocument) => d.status === 'ready' && Math.abs(debitOf(d) - creditOf(d)) < 0.005
 
-function WarningText({ warning }: { warning: JournalWarning }) {
-  const to = warning.link ? SETUP_ROUTES.find(([re]) => re.test(warning.link))?.[1] : undefined
-  const at = to ? warning.text.indexOf(warning.link) : -1
-  if (!to || at < 0) return <span>{warning.text}</span>
-  return (
-    <span>
-      {warning.text.slice(0, at)}
-      <Link to={to} className="font-semibold underline">
-        {warning.link}
-      </Link>
-      {warning.text.slice(at + warning.link.length)}
-    </span>
-  )
-}
-
-const amount = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
-const th = 'px-3 py-2.5 text-xs font-semibold text-text'
-
-function initials(name: string): string {
-  const cleaned = name.replace(/^\d+/, '')
-  return (cleaned.slice(0, 2) || name.slice(0, 2)).toUpperCase()
-}
-
-// Shared screen for the four real per-type journal reports (Finance, Expense,
-// Sell, Purchase — see accountingJournalParser.ts). Filters, the transaction
-// table and both actions are real: Refresh re-queries the page, Export
-// downloads the backend's CSV, and Register Transactions posts the real
-// writebookkeeping action that moves these lines into the accounting ledger.
+// The live Accounting Workspace journal page (sales, purchases, expense reports, bank) on accountancy/fapi/journals.php: pick a period and
+// whether the documents are already in the ledger, check them, and transfer them.
 export function AccountingJournalPage({ config, icon: Icon }: { config: JournalConfig; icon: ComponentType<{ size?: number; className?: string }> }) {
-  const [applied, setApplied] = useState<JournalFilters>({ dateStart: '', dateEnd: '', inBookkeeping: '' })
-  const [draft, setDraft] = useState<JournalFilters | null>(null)
-  const { data, isLoading, isFetching, isError, error, refetch } = useAccountingJournal(config, applied)
+  const periods = useMemo(() => journalPeriods(), [])
+  const [range, setRange] = useState({ start: periods[0].start, end: periods[0].end })
+  const [ledger, setLedger] = useState<'notyet' | 'already' | 'all'>('notyet')
+  const [view, setView] = useState<'all' | 'ready' | 'problems'>('all')
+  const [search, setSearch] = useState('')
+  const [open, setOpen] = useState<Set<number>>(() => new Set())
+  const [actionError, setActionError] = useState('')
+  const { data, isError, error, refetch, isFetching } = useJournalDocuments(config, range.start, range.end, ledger)
   const write = useWriteBookkeeping(config)
   const confirm = useConfirm()
-  const [exporting, setExporting] = useState(false)
-  const [actionError, setActionError] = useState<string | null>(null)
 
-  if (isLoading) return <LegacyLoadingCard label="Loading journal…" />
-  if (isError || !data) return <LegacyErrorCard title="Couldn't load the journal" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
+  const documents = useMemo(() => data?.documents ?? [], [data])
+  const ready = useMemo(() => documents.filter(isReady), [documents])
+  const q = search.trim().toLowerCase()
+  const shown = documents.filter((d) => {
+    if (view === 'ready' && !isReady(d)) return false
+    if (view === 'problems' && isReady(d)) return false
+    return !q || [d.ref, ...(d.lines ?? []).flatMap((l) => [l.account, l.account_label, l.label_operation])].some((v) => String(v).toLowerCase().includes(q))
+  })
+  const debit = shown.reduce((s, d) => s + debitOf(d), 0)
+  const credit = shown.reduce((s, d) => s + creditOf(d), 0)
+  const totals = data?.totals
 
-  const current: JournalFilters = { dateStart: data.dateStart, dateEnd: data.dateEnd, inBookkeeping: data.inBookkeeping }
-  const form = draft ?? current
-  const patch = (p: Partial<JournalFilters>) => setDraft({ ...form, ...p })
-  // Actions run against what is currently listed (applied filters, falling
-  // back to the page's own defaults before the first Refresh).
-  const listed: JournalFilters = applied.dateStart ? applied : current
-  const totals = data.rows.reduce((a, r) => ({ debit: a.debit + r.debit, credit: a.credit + r.credit }), { debit: 0, credit: 0 })
-  const colCount = data.hasPaymentType ? 8 : 7
-
-  const handleExport = async () => {
-    setActionError(null)
-    setExporting(true)
-    try {
-      await downloadJournalCsv(config, data)
-    } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Export failed.')
-    } finally {
-      setExporting(false)
-    }
+  function toggle(id: number) {
+    const next = new Set(open)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    setOpen(next)
   }
 
-  const handleRegister = async () => {
-    setActionError(null)
+  function exportCsv() {
+    if (data) void downloadJournalCsv(config, mapJournal({ ...data, documents: shown }, config.key === 'finance'))
+  }
+
+  async function transfer() {
+    setActionError('')
     const ok = await confirm({
-      title: 'Register Transactions?',
-      message: `Write all ${data.rows.length} listed transaction line(s) into the accounting ledger?`,
+      title: 'Transfer to ledger?',
+      message: `Write ${ready.length} ready document(s) of ${range.start} → ${range.end} into the general ledger?`,
       warningTitle: 'This action cannot be undone from this screen.',
-      warningMessage: 'Registered transactions move to the "Already transferred" list.',
+      warningMessage: 'Transferred documents move to "In ledger".',
       variant: 'default',
-      confirmLabel: 'Register',
+      confirmLabel: 'Transfer',
     })
     if (!ok) return
     try {
-      await write.mutateAsync({ filters: listed })
-      setDraft(null)
+      await write.mutateAsync({ filters: { dateStart: usDateFromIso(range.start), dateEnd: usDateFromIso(range.end), inBookkeeping: 'notyet' } })
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : 'Registering transactions failed.')
+      setActionError(e instanceof Error ? e.message : 'The transfer failed.')
     }
   }
 
   return (
-    <StickyListLayout
-      header={
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-baseline gap-3">
-              <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-                <Icon size={20} className="text-brand" /> {data.title}
-              </h2>
-              <span className="text-xs font-semibold uppercase tracking-wide text-brand">Journalization</span>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {actionError && <span className="mr-auto text-sm text-danger">{actionError}</span>}
-              <button
-                type="button"
-                onClick={handleExport}
-                disabled={exporting}
-                className="flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-              >
-                {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Export Draft Journal
-              </button>
-              <button
-                type="button"
-                onClick={handleRegister}
-                disabled={write.isPending || data.rows.length === 0}
-                className="flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-              >
-                {write.isPending ? <Loader2 size={14} className="animate-spin" /> : <BookCheck size={14} />} Register Transactions In Accounting
-              </button>
-            </div>
-          </div>
+    <div className="space-y-4">
+      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
+        <Icon size={20} className="text-brand" /> Accounting Workspace
+      </h2>
+      <WorkspaceTabs />
 
-          <Card className="!h-auto !p-0 overflow-hidden">
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[minmax(9rem,0.7fr)_auto_minmax(20rem,1.5fr)_minmax(14rem,1fr)_auto] gap-4 p-3">
-              <div>
-                <p className="text-xs font-medium text-text-faint mb-1">Name</p>
-                <p className="text-sm text-text">{data.name || '—'}</p>
-              </div>
-              <div>
-                <p className="text-xs font-medium text-text-faint mb-1">Report period</p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input type="date" value={toIso(form.dateStart)} onChange={(e) => patch({ dateStart: toUs(e.target.value) })} className={`${inputCls} w-40`} />
-                  <input type="date" value={toIso(form.dateEnd)} onChange={(e) => patch({ dateEnd: toUs(e.target.value) })} className={`${inputCls} w-40`} />
-                </div>
-              </div>
-              <div>
-                <p className="text-xs font-medium text-text-faint mb-1">Status of journalization</p>
-                <select value={form.inBookkeeping} onChange={(e) => patch({ inBookkeeping: e.target.value })} className={`${inputCls} w-full`}>
-                  {data.inBookkeepingOptions.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <p className="text-xs font-medium text-text-faint mb-1">Description</p>
-                <p className="line-clamp-2 whitespace-pre-line text-sm text-text-muted" title={data.description}>
-                  {data.description || '—'}
-                </p>
-              </div>
-              <div className="flex items-end">
-                <button
-                  type="button"
-                  onClick={() => setApplied(form)}
-                  disabled={isFetching}
-                  className="flex items-center gap-1.5 h-9 rounded-md bg-brand px-4 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-                >
-                  {isFetching ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Refresh
-                </button>
-              </div>
-            </div>
-          </Card>
-        </>
-      }
-    >
-      <ScrollCard>
-        {data.warnings.length > 0 && (
-          <div className="space-y-2 p-3">
-            {data.warnings.map((w) => (
-              <div key={w.text} className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-bg/50 px-3.5 py-3 text-sm text-warning-fg">
-                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
-                <WarningText warning={w} />
-              </div>
+      <Card className="!h-auto">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {periods.map((p) => (
+              <button key={p.key} type="button" className={chip(range.start === p.start && range.end === p.end)} onClick={() => setRange({ start: p.start, end: p.end })}>
+                {p.label}
+              </button>
+            ))}
+            <input type="date" aria-label="From" className={CONTROL} value={range.start} onChange={(e) => e.target.value && setRange((r) => ({ ...r, start: e.target.value }))} />
+            <span className="text-text-faint">→</span>
+            <input type="date" aria-label="To" className={CONTROL} value={range.end} onChange={(e) => e.target.value && setRange((r) => ({ ...r, end: e.target.value }))} />
+          </div>
+          <div className="flex gap-1">
+            {(
+              [
+                ['notyet', 'Not in ledger'],
+                ['already', 'In ledger'],
+                ['all', 'All'],
+              ] as const
+            ).map(([key, label]) => (
+              <button key={key} type="button" className={chip(ledger === key)} onClick={() => setLedger(key)}>
+                {label}
+              </button>
             ))}
           </div>
-        )}
-        <table className="w-full text-sm">
-          <thead className={STICKY_THEAD}>
-            <tr className="border-b border-border bg-surface">
-              <th className={`${th} text-left whitespace-nowrap`}>Date</th>
-              <th className={`${th} text-left`}>{data.docHeader}</th>
-              <th className={`${th} text-left`}>Accounting Account</th>
-              <th className={`${th} text-left`}>Subledger Account</th>
-              <th className={`${th} text-left`}>Label Operation</th>
-              {data.hasPaymentType && <th className={`${th} text-left`}>Payment Type</th>}
-              <th className={`${th} text-right`}>Debit</th>
-              <th className={`${th} text-right`}>Credit</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows.length === 0 ? (
-              <tr>
-                <td colSpan={colCount} className="px-3 py-6 text-center text-text-faint italic">
-                  No transactions for this period.
-                </td>
-              </tr>
+        </div>
+      </Card>
+
+      {isError ? (
+        <LegacyErrorCard title="Couldn't load the journal" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
+      ) : (
+        <>
+          <ListKpiRow count={4}>
+            <ListKpiCard
+              label={data ? `${data.journal.code} · ${data.journal.label}` : 'Journal'}
+              value={totals ? String(totals.documents) : '—'}
+              caption={`document(s) · ${range.start} – ${range.end}`}
+            />
+            <ListKpiCard label="Ready to transfer" value={data ? String(ready.length) : '—'} caption="balanced, all accounts set" tone="ok" />
+            <ListKpiCard label="Need attention" value={data ? String(documents.length - ready.length) : '—'} caption="unbound or unbalanced" tone={documents.length > ready.length ? 'warn' : undefined} />
+            <ListKpiCard
+              label="Debit / Credit"
+              value={totals ? money(totals.debit) : '—'}
+              caption={totals ? `${money(totals.credit)} · ${Math.abs(totals.debit - totals.credit) < 0.005 ? 'balanced' : 'not balanced'}` : ''}
+            />
+          </ListKpiRow>
+
+          <Card className="!h-auto">
+            <div className="flex flex-wrap items-center gap-2 pb-3">
+              <input type="search" aria-label="Search ref, label, account" placeholder="Search ref, label, account…" className={`${CONTROL} min-w-56`} value={search} onChange={(e) => setSearch(e.target.value)} />
+              <div className="flex gap-1">
+                {(
+                  [
+                    ['all', 'All'],
+                    ['ready', 'Ready'],
+                    ['problems', 'Problems'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button key={key} type="button" className={chip(view === key)} onClick={() => setView(key)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="ml-auto" />
+              <button type="button" className={BTN} disabled={!shown.length} onClick={() => setOpen(open.size ? new Set() : new Set(shown.map((d) => d.doc_id)))}>
+                {open.size ? 'Collapse all' : 'Expand all'}
+              </button>
+              <button type="button" className={BTN} disabled={!shown.length} onClick={exportCsv}>
+                <Download size={14} /> CSV
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
+                disabled={write.isPending || ledger !== 'notyet' || !ready.length}
+                onClick={() => void transfer()}
+              >
+                {write.isPending && <Loader2 size={14} className="animate-spin" />} Transfer {ledger === 'notyet' ? ready.length : 0} to ledger
+              </button>
+            </div>
+            {actionError && <p role="alert" className="whitespace-pre-line pb-2 text-sm text-danger">{actionError}</p>}
+
+            {!data ? (
+              <p className="flex items-center justify-center gap-2 py-8 text-sm text-text-faint">
+                <Loader2 size={16} className="animate-spin" /> Loading journal…
+              </p>
+            ) : shown.length === 0 ? (
+              <div className="py-8 text-center">
+                <p className="text-sm font-semibold text-text!">{!documents.length && ledger === 'notyet' ? 'Nothing left to transfer' : 'No documents'}</p>
+                <p className="text-sm text-text-faint">
+                  {!documents.length && ledger === 'notyet' ? 'Every document of this period is already in the ledger.' : 'Nothing matches this period and filter.'}
+                </p>
+              </div>
             ) : (
-              data.rows.map((r, i) => (
-                <tr key={i} className="border-b border-border last:border-0">
-                  <td className="px-3 py-2 whitespace-nowrap text-text">{r.date}</td>
-                  <td className="min-w-48 px-3 py-2 text-text">{r.doc}</td>
-                  <td className="px-3 py-2 whitespace-nowrap text-text">{r.account}</td>
-                  <td className="max-w-52 break-words px-3 py-2 text-text">{r.subledger}</td>
-                  <td className="min-w-56 px-3 py-2 text-text">
-                    <span>
-                      <CreditCard size={13} className="mr-1 inline text-brand align-[-2px]" /> {r.label}
-                      {r.partyName && (
-                        <>
-                          {' '}
-                          {r.partyId ? (
-                            <Link to={ROUTES.customerDetail.replace(':id', r.partyId)} className="inline-flex items-center gap-1.5 align-middle text-brand hover:underline">
-                              <span className="w-6 h-6 rounded-full bg-brand text-white text-xs font-bold grid place-items-center">{initials(r.partyName)}</span>
-                              {r.partyName}
-                            </Link>
-                          ) : (
-                            r.partyName
-                          )}
-                        </>
-                      )}
-                    </span>
-                  </td>
-                  {data.hasPaymentType && <td className="px-3 py-2 whitespace-nowrap text-text">{r.paymentType}</td>}
-                  <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums text-text!">{r.debitText}</td>
-                  <td className="px-3 py-2 whitespace-nowrap text-right tabular-nums text-text!">{r.creditText}</td>
-                </tr>
-              ))
+              <div className={`overflow-x-auto ${isFetching ? 'opacity-60' : ''}`} data-no-autopage>
+                <table data-no-sort className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border">
+                      <th className={`${TH} text-left`}>Date</th>
+                      <th className={`${TH} text-left`}>Document</th>
+                      <th className={`${TH} text-left`}>Status</th>
+                      <th className={`${TH} text-right`}>Debit</th>
+                      <th className={`${TH} text-right`}>Credit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((d) => (
+                      <Fragment key={d.doc_id}>
+                        <tr className="border-b border-border/60 text-text hover:bg-surface-hover">
+                          <td className="px-3 py-1.5 whitespace-nowrap">{d.date}</td>
+                          <td className="px-3 py-1.5">
+                            <button type="button" aria-expanded={open.has(d.doc_id)} className="inline-flex items-center gap-1 text-left" onClick={() => toggle(d.doc_id)}>
+                              {open.has(d.doc_id) ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {d.ref}
+                            </button>
+                          </td>
+                          <td className="px-3 py-1.5">
+                            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${isReady(d) ? 'bg-success-bg text-success-fg' : 'bg-danger-bg text-danger'}`}>{isReady(d) ? 'Ready' : 'Problem'}</span>
+                          </td>
+                          <td className={NUM}>{money(debitOf(d))}</td>
+                          <td className={NUM}>{money(creditOf(d))}</td>
+                        </tr>
+                        {open.has(d.doc_id) &&
+                          (d.lines ?? []).map((l, i) => (
+                            <tr key={i} className="border-b border-border/40 text-text-muted">
+                              <td />
+                              <td className="px-3 py-1 pl-9" colSpan={2}>
+                                <span className="font-mono">{l.account}</span> {l.account_label}
+                                {l.subledger_account && <span className="text-text-faint"> ({l.subledger_account})</span>}
+                                <span className="text-text-faint"> · {l.label_operation}</span>
+                              </td>
+                              <td className={NUM}>{l.debit ? money(l.debit) : ''}</td>
+                              <td className={NUM}>{l.credit ? money(l.credit) : ''}</td>
+                            </tr>
+                          ))}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </tbody>
-          {data.rows.length > 0 && (
-            <tfoot className={STICKY_TFOOT}>
-              <tr className="border-t border-border font-semibold text-text!">
-                <td colSpan={colCount - 2} className="px-3 py-2 text-right">
-                  Total ({data.rows.length} lines)
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums">{amount(totals.debit)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{amount(totals.credit)}</td>
-              </tr>
-            </tfoot>
-          )}
-        </table>
-      </ScrollCard>
-    </StickyListLayout>
+            <p className="pt-2 text-right text-sm text-text-muted">
+              {shown.length} shown · <b className="text-text!">Debit {money(debit)}</b> · <b className="text-text!">Credit {money(credit)}</b>
+            </p>
+          </Card>
+        </>
+      )}
+    </div>
   )
 }

@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react'
 import { Receipt } from 'lucide-react'
 import { LegacyReportTable } from '../../../shared/components/table/LegacyReportTable'
 import { monthEnd, monthStart } from '../reportFormat'
-import { INVOICE_STATUS_OPTIONS, INVOICE_TYPE_OPTIONS, type InvoiceStatusFilter, type InvoiceTypeFilter } from '../classicInvoices.data'
+import { INVOICE_STATUS_OPTIONS, INVOICE_TYPE_OPTIONS, useReportUsers, type InvoiceStatusFilter, type InvoiceTypeFilter } from '../classicInvoices.data'
 import { tillReportTable, useTillReport, type TillReportItem } from '../tillReport.data'
-import { inputCls, RangeBar, ReportError, ReportLoading, SelectField } from './ReportWidgets'
+import { inputCls, RangeBar, ReportError, ReportLoading } from './ReportWidgets'
 import { RadioPills } from './RadioPills'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { PaymentSummary } from './SalesInvoicesReportView'
 
 const STATUS_FILTER: Record<Exclude<InvoiceStatusFilter, ''>, string[]> = {
@@ -16,6 +17,7 @@ const STATUS_FILTER: Record<Exclude<InvoiceStatusFilter, ''>, string[]> = {
 }
 
 const EMPTY_ITEMS: TillReportItem[] = []
+const tillOf = (item: TillReportItem) => String(item.terminal ?? item.pos_source ?? '')
 
 export function TillReportView() {
   const [range, setRange] = useState({ start: monthStart(), end: monthEnd() })
@@ -25,11 +27,12 @@ export function TillReportView() {
   const [status, setStatus] = useState<InvoiceStatusFilter>('')
   const [mode, setMode] = useState('')
   const q = useTillReport(range.start, range.end)
+  // the live Employee select lists every user, not only the ones with invoices in the period
+  const users = useReportUsers()
 
   const items = q.data?.items ?? EMPTY_ITEMS
-  const tills = useMemo(() => [...new Set(items.map((item) => item.pos_source == null ? '' : String(item.pos_source)).filter(Boolean))].sort((a, b) => Number(a) - Number(b)), [items])
-  const employees = useMemo(() => [...new Set(items.map((item) => item.author).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items])
-  const paymentTypes = useMemo(() => [...new Set(items.map((item) => item.payment_type?.label ?? '').filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items])
+  const tills = useMemo(() => [...new Set(items.map(tillOf).filter(Boolean))].sort((a, b) => Number(a) - Number(b)), [items])
+  const employees = useMemo(() => [...new Set([...(users.data ?? []).map((u) => u.name), ...items.map((item) => item.author)].filter(Boolean))], [items, users.data])
   const paymentSummary = useMemo(() => {
     const totals = new Map<string, { invoiceCount: number; amount: number }>()
     for (const item of items) {
@@ -54,7 +57,7 @@ export function TillReportView() {
       items.filter((item) => {
         const statusLabel = item.status_label.trim().toLowerCase()
         return (
-          (!till || String(item.pos_source ?? '') === till) &&
+          (!till || tillOf(item) === till) &&
           (!employee || item.author === employee) &&
           (!type || String(item.type ?? '') === type) &&
           (!status || STATUS_FILTER[status].includes(statusLabel)) &&
@@ -67,12 +70,13 @@ export function TillReportView() {
 
   return (
     <div className="space-y-4">
+      <BannerNote>Till (POS) sales invoices in the period with the payment-mode summary.</BannerNote>
       <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-        <Receipt size={20} className="text-brand" /> Sales Invoices
+        <Receipt size={20} className="text-brand" /> Till Sales Report
       </h2>
-      <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
+      <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period:" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
         <label className="text-sm font-medium text-text">
-          <span className="mb-1 block">Till</span>
+          <span className="mb-1 block">Till:</span>
           <select value={till} onChange={(e) => setTill(e.target.value)} className={`${inputCls} min-w-36`} aria-label="Till">
             <option value="">All Tills</option>
             {tills.map((t) => (
@@ -83,7 +87,7 @@ export function TillReportView() {
           </select>
         </label>
         <label className="text-sm font-medium text-text">
-          <span className="mb-1 block">Employee</span>
+          <span className="mb-1 block">Employee:</span>
           <select value={employee} onChange={(e) => setEmployee(e.target.value)} className={`${inputCls} min-w-36`} aria-label="Employee">
             <option value="">All Employee</option>
             {employees.map((name) => (
@@ -93,10 +97,10 @@ export function TillReportView() {
             ))}
           </select>
         </label>
-        <SelectField label="Payment Type" value={mode} onChange={setMode} options={paymentTypes.map((label) => ({ value: label, label }))} />
         <RadioPills label="Type" value={type} options={INVOICE_TYPE_OPTIONS} onChange={setType} />
         <RadioPills label="Status" value={status} options={INVOICE_STATUS_OPTIONS} onChange={setStatus} />
       </RangeBar>
+      <p className="text-center text-base font-bold text-text!">Sales Invoices</p>
       <p className="text-center text-sm text-text-muted">
         For the period of {range.start} To {range.end}
       </p>

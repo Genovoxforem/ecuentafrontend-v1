@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useAuth } from '../../../../features/auth/AuthContext'
 
@@ -27,7 +27,7 @@ export function SwitchEntityModal({
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  const handleConfirm = async (event: FormEvent<HTMLFormElement>) => {
+  const handleConfirm = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
     setSubmitting(true)

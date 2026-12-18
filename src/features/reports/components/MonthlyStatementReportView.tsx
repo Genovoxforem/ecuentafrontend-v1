@@ -427,7 +427,7 @@ function BankBlock({ d }: { d: MonthlyStatement }) {
   return (
     <ReportBlock title="Bank Accounts" icon={Landmark} tone="teal">
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table data-no-sort className="w-full text-sm">
           <thead>
             <tr className="border-b border-border text-xs uppercase tracking-wide text-text-faint">
               <th className="px-2 py-2 text-left font-medium">Account</th>

@@ -4,12 +4,13 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useProfitPerProduct, useProfitPerService, useProfitProducts, useProfitServices } from '../profitPerProduct.data'
 import { primaryBtn, ReportError, ReportLoading, SelectField } from './ReportWidgets'
 import { TableWithTotals, Title } from './ReceivablesReportViews'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 
 // Profit Per Product / Profit per Service: the classic page's form (a select and "View Details") and its table, filled from
 // compta/resultat/fapi/profitper_product.php and profitper_service.php (profitPerProduct.data.ts).
 export function ProfitPerProductView({ kind = 'product' }: { kind?: 'product' | 'service' }) {
   const service = kind === 'service'
-  const title = service ? 'Profit per Service' : 'Profit Per Product'
+  const title = service ? 'Profit per service' : 'Profit Per Product'
   const noun = service ? 'service' : 'product'
   const products = useProfitProducts(!service)
   const services = useProfitServices(service)
@@ -23,6 +24,7 @@ export function ProfitPerProductView({ kind = 'product' }: { kind?: 'product' | 
   const shown = list.find((p) => p.value === asked)?.label
   return (
     <div className="space-y-4">
+      {service && <BannerNote>Selling price minus cost price for each invoice line of the chosen service. Pick a service, then View details.</BannerNote>}
       <Title icon={Package}>{title}</Title>
       <Card className="!h-auto">
         <div className="flex flex-wrap items-end gap-3">

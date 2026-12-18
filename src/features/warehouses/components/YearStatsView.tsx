@@ -8,7 +8,7 @@ const num = (n: number, dec = 3) => n.toLocaleString('en-US', { maximumFractionD
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <Card className="!p-0">
+    <Card className="!h-auto !p-0">
       <h3 data-banner-keep className="border-b border-border px-4 py-3 text-sm font-semibold text-text!">{title}</h3>
       <div className="p-4">{children}</div>
     </Card>
@@ -46,7 +46,7 @@ export function YearStatsView({ kind }: { kind: 'shipment' | 'reception' }) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Panel title={`Validated ${plural} per month — ${year}`}>
-            <div className="flex h-56 items-end gap-1.5" role="img" aria-label={`${Plural} per month`}>
+            <div className="flex h-40 items-end gap-1.5" role="img" aria-label={`${Plural} per month`}>
               {data.months.map((m) => (
                 <div key={m.period} className="flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${m.period}: ${m.nb}`}>
                   <span className="w-full min-h-[2px] rounded-t bg-brand" style={{ height: `${Math.round((100 * m.nb) / max)}%` }} />

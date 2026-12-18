@@ -5,8 +5,32 @@ import { choices } from '../receivablesClassic.data'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
 import { initialPeriod, STATEMENTS, useBalanceSheet, type BalanceSide, TABLE_REPORTS, useStatement, useTableReport, type ReportPeriod, type StatementDef, type StatementTable, type TableReportDef } from '../classicReports.data'
 import { isoDate, monthEnd, monthStart } from '../reportFormat'
-import { inputCls, primaryBtn, RangeBar, SelectField } from './ReportWidgets'
+import { inputCls, KpiCard, primaryBtn, RangeBar, SelectField } from './ReportWidgets'
 import { Status, TableWithTotals, Title } from './ReceivablesReportViews'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
+import { TaxRateTurnoverSummary } from './TaxRateTurnoverSummary'
+import { ReportTabs } from './CommissionViews'
+import { StockReportTabs } from './StockReportShell'
+
+// the live "Reports" tab bar on the expense pages (16 Dec 2026)
+const REPORT_TAB: Record<string, string> = { 'expense-reports': 'Expense reports', 'expenses-by-category': 'Expense by category' }
+
+// the subtitles the redesigned live pages print under their title (16 Dec 2026)
+const SUBTITLES: Record<string, string> = {
+  'turnover-users': 'Turnover of the period per user who created the invoices.',
+  'turnover-products': 'Quantity and turnover (excl. and incl. tax) of every product and service sold in the period, with its share of the total.',
+  'turnover-tax-rate': 'Sales and purchases per VAT rate and tax code, month by month.',
+  'expense-reports': 'Expense reports with their amounts and status. Filter by expense date, category, person or status; open a row to see its lines.',
+  'expenses-by-category': 'Expense reports that hold lines of a category, with the amount claimed in it. Open a row to see the lines.',
+  'expenses-by-employee': 'Expense reports in the period, by employee and category, with who approved them.',
+  popularity: 'Products and services ranked by how often they appear in proposals, orders or invoices.',
+  'best-services': 'Services sold on validated customer invoices, ranked by number of invoices.',
+  'recurring-invoices': 'Recurring invoice',
+  'chart-of-accounts': 'Chart of accounts: account number, label, parent, category and type.',
+  'profit-loss': 'Trading account and profit & loss account (DR / CR) for the period, from the ledger.',
+  'income-statement': 'Revenue, cost of goods sold, operating expenses and other income for the period, with net income.',
+  'income-expenditure': 'Expenditure (Dr.) and income (Cr.) by account for the period, with the surplus or deficit.',
+}
 
 // Reports Center pages laid out as the classic page is (title, period and filters, heading, table) and filled from the classic page itself
 // (classicReports.data.ts). Nothing here is computed: the rows, totals and statement lines are the classic page's.
@@ -61,7 +85,10 @@ export function ClassicTableReportView({ reportKey }: { reportKey: string }) {
   ))
   return (
     <div className="space-y-4">
+      {SUBTITLES[reportKey] && <BannerNote>{SUBTITLES[reportKey]}</BannerNote>}
       <Title icon={FileBarChart}>{def.title}</Title>
+      {REPORT_TAB[reportKey] && <ReportTabs active={REPORT_TAB[reportKey]} />}
+      {reportKey === 'stock-at-date' && <StockReportTabs active="stock-at-date" />}
       {def.period === 'single' ? (
         <DateBar value={fallback.start} onApply={(v) => setPeriod({ start: v, end: v })}>
           {filterFields}
@@ -75,11 +102,22 @@ export function ClassicTableReportView({ reportKey }: { reportKey: string }) {
         <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface-alt p-3">{filterFields}</div>
       ) : null}
       <Heading text={def.heading} period={def.period === 'none' || def.period === 'single' ? null : period} />
+      {/* the live hint under the Stock at date filters (16 Dec 2026) */}
+      {reportKey === 'stock-at-date' && filters.mode !== 'future' && <p className="text-sm text-text-muted">current stock minus every movement dated on or after the end of the chosen day</p>}
       <Status q={q} label={`Loading ${def.title.toLowerCase()}…`} />
+      {q.data?.cards && q.data.cards.length > 0 && (
+        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${q.data.cards.length === 5 ? "xl:grid-cols-5" : q.data.cards.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"}`}>
+          {q.data.cards.map((c, i) => (
+            <KpiCard key={c.label} label={c.label} value={c.value} sub={c.sub} tone={CARD_TONES[i % CARD_TONES.length]} />
+          ))}
+        </div>
+      )}
       {q.data && <TableWithTotals title={def.title} table={q.data.table} />}
     </div>
   )
 }
+
+const CARD_TONES = ['blue', 'green', 'amber', 'rose'] as const
 
 // ---- Balance sheets ------------------------------------------------------------------------------------------------------------------------------
 
@@ -126,6 +164,7 @@ export function BalanceSheetView({ vertical, title }: { vertical: boolean; title
   }
   return (
     <div className="space-y-4">
+      <BannerNote>{`Liabilities and capital against assets at the end of the financial year, from the bookkeeping (${vertical ? 'one' : 'two'}-column layout).`}</BannerNote>
       <Title icon={FileBarChart}>{title}</Title>
       <Card className="!h-auto">
         <form
@@ -223,6 +262,7 @@ export function ClassicStatementView({ reportKey }: { reportKey: string }) {
   const q = useStatement(def, period, year)
   return (
     <div className="space-y-4">
+      {SUBTITLES[reportKey] && <BannerNote>{SUBTITLES[reportKey]}</BannerNote>}
       <Title icon={FileBarChart}>{def.title}</Title>
       {(def.period === 'profitLoss' || def.period === 'post') && (
         <RangeBar key={`${period?.start}|${period?.end}`} start={period?.start ?? isoDate(new Date(now.getFullYear(), 0, 1))} end={period?.end ?? isoDate(new Date(now.getFullYear(), 11, 31))} label="Date Range" buttonLabel="View Report" onApply={(start, end) => setPeriod({ start, end })}>
@@ -255,8 +295,9 @@ export function ClassicStatementView({ reportKey }: { reportKey: string }) {
       )}
       <Heading text={def.heading} period={def.period === 'profitLoss' || def.period === 'post' ? period : null} />
       <Status q={q} label={`Loading ${def.title.toLowerCase()}…`} />
+      {reportKey === 'turnover-tax-rate' && <TaxRateTurnoverSummary />}
       {q.data && (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className={`grid grid-cols-1 gap-4 ${reportKey === 'turnover-tax-rate' ? '' : 'xl:grid-cols-2'}`}>
           {q.data.map((t, i) => (
             <StatementBlock key={i} table={t} />
           ))}

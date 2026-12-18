@@ -80,22 +80,33 @@ async function fetchPurchaseCounts(queryClient: QueryClient) {
 }
 
 // Top purchased products of one year: fourn/facture/fapi/stats.php?year= answers them in dashboard.top_products (the classic
-// card reads index.php?action=get_top_products). The list is empty on newecuenta (no supplier invoices), so the row fields
-// below are NOT verified on real rows: ref / label / qty are read as the sales list names them, with count as a fallback.
-type FapiTopPurchased = { product_id?: number | string; id?: number | string; ref?: string; label?: string; qty?: number | string; count?: number | string }
+// card reads index.php?action=get_top_products). The row is { product: { id, ref, label }, qty, amount_ht, invoices } (seen on a real row, 18 Dec 2026).
+type FapiTopPurchased = { product?: { id?: number | string; ref?: string; label?: string }; qty?: number | string; invoices?: number | string }
 export function usePurchaseTopProducts(year: number) {
   return useQuery({
     queryKey: ['purchases', 'top-products', year],
     queryFn: async (): Promise<Array<TopProductRow & { id?: number }>> => {
       const d = await fapiGet<{ dashboard?: { top_products?: FapiTopPurchased[] } }>('/fourn/facture/fapi/stats.php', { year })
       return (d.dashboard?.top_products ?? []).map((p) => ({
-        product: p.ref && p.label ? `${p.ref} - ${p.label}` : p.label || p.ref || '',
-        count: Number(p.qty ?? p.count ?? 0),
-        id: Number(p.product_id ?? p.id) || undefined,
+        product: p.product?.ref && p.product.label ? `${p.product.ref} - ${p.product.label}` : p.product?.label || p.product?.ref || '',
+        count: Number(p.qty ?? 0),
+        id: Number(p.product?.id) || undefined,
       }))
     },
     staleTime: 1000 * 60,
     placeholderData: (prev) => prev,
+  })
+}
+
+// "Today's credit notes" / "Net expense today": fourn/facture/fapi/stats.php dashboard.today_credit_count / today_credit_amount (fapi round 15, 17 Dec 2026).
+export function usePurchaseTodayCredits() {
+  return useQuery({
+    queryKey: ['purchases', 'today-credits'],
+    queryFn: async () => {
+      const d = await fapiGet<{ dashboard?: { today_credit_count?: number | string; today_credit_amount?: number | string } }>('/fourn/facture/fapi/stats.php', {})
+      return { count: Number(d.dashboard?.today_credit_count) || 0, amount: Number(d.dashboard?.today_credit_amount) || 0 }
+    },
+    staleTime: 1000 * 60,
   })
 }
 

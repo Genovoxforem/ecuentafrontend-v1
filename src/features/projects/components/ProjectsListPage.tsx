@@ -1,11 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Network, Plus, SlidersHorizontal } from 'lucide-react'
+import { Plus, SlidersHorizontal } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
 import { ColumnPicker, useColumnChoice, type PickableColumn } from '../../../shared/components/table/ColumnPicker'
 import { StatusTabs, matchesStatus, type StatusTab } from '../../../shared/components/StatusTabs'
 import { Tooltip } from '../../../shared/components/Tooltip'
+import { ProjectTabs } from './ProjectTabs'
 import { useProjectsList, type ProjectListFilter, type ProjectRow } from '../projects.queries'
 import { ROUTES } from '../../../routes'
 
@@ -185,16 +186,8 @@ export function ProjectsListPage({ filter, title }: { filter: ProjectListFilter;
   return (
     // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx.
     <div className="-m-6 flex-1 flex flex-col min-h-0">
-      <div className="sticky -top-6 z-10 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-6 py-3 dark:bg-gray-950">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <Network size={20} className="text-brand" /> {title}
-        </h2>
-        <Link to={ROUTES.projectCreate} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-          <Plus size={14} /> New Project
-        </Link>
-      </div>
-
       <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
+        <ProjectTabs view={filter === 'openLeads' ? 'leads' : 'list'} title={filter === 'openProjects' ? title : undefined} />
         {isError && <Card className="!h-auto !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{error instanceof Error ? error.message : 'Failed to load projects.'}</Card>}
 
         {panelOpen && (
@@ -268,6 +261,11 @@ export function ProjectsListPage({ filter, title }: { filter: ProjectListFilter;
               </Tooltip>
               <ColumnPicker all={ALL_COLUMNS} shown={shown} onChange={setShown} />
             </>
+          }
+          actions={
+            <Link to={ROUTES.projectCreate} className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium !text-white hover:bg-brand-hover">
+              <Plus size={14} /> New project
+            </Link>
           }
           exportTitle={title}
           exportData={(list) => ({

@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Loader2, PackageSearch, Ruler, Search } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
+import { ListPagination } from '../../../shared/components/ListPagination'
 import { useBoxBreakProducts } from '../boxBreak.queries'
 
 // The per-product editor is the same UOM Settings tab the product card shows —
@@ -20,10 +21,13 @@ function Title() {
   )
 }
 
+const PICKER_PAGE = 12
+
 // uom_manager.php's opening screen: "Select a product from the list".
 function ProductPicker({ onPick }: { onPick: (id: number) => void }) {
   const [search, setSearch] = useState('')
   const deferred = useDeferredValue(search.trim())
+  const [page, setPage] = useState(1)
   const { data, isLoading, isError, error, refetch } = useBoxBreakProducts(deferred)
 
   return (
@@ -34,7 +38,7 @@ function ProductPicker({ onPick }: { onPick: (id: number) => void }) {
       </div>
       <div className="relative max-w-md">
         <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-        <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by reference or label…" className={inputCls} />
+        <input autoFocus value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder="Search by reference or label…" className={inputCls} />
       </div>
       {isLoading ? (
         <p className="flex items-center gap-2 text-sm text-text-faint">
@@ -47,8 +51,8 @@ function ProductPicker({ onPick }: { onPick: (id: number) => void }) {
           <PackageSearch size={15} /> No products match.
         </p>
       ) : (
-        <ul className="max-h-[28rem] divide-y divide-border overflow-y-auto rounded-md border border-border">
-          {data.map((p) => (
+        <ul className="divide-y divide-border rounded-md border border-border">
+          {data.slice((page - 1) * PICKER_PAGE, page * PICKER_PAGE).map((p) => (
             <li key={p.id}>
               <button type="button" onClick={() => onPick(p.id)} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-surface-hover">
                 <span className="min-w-0">
@@ -63,6 +67,7 @@ function ProductPicker({ onPick }: { onPick: (id: number) => void }) {
           ))}
         </ul>
       )}
+      {data && data.length > PICKER_PAGE && <ListPagination page={page} perPage={PICKER_PAGE} total={data.length} onPageChange={setPage} />}
     </Card>
   )
 }

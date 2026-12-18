@@ -39,7 +39,7 @@ export interface TableReportDef {
   period: PeriodMode
   // the period the classic page opens on; 'page' = the page's own default, nothing is sent until the user picks one (Stock Movement and Invoiced By Internal User
   // open unfiltered although their date box shows the month: 45 movements, not the 3 of November)
-  initial: 'today' | 'month' | 'week' | 'page'
+  initial: 'today' | 'yesterday' | 'month' | 'week' | 'page'
   filters?: SelectFilterDef[]
   // one count, shown under the heading
   caption?: string
@@ -48,9 +48,9 @@ export interface TableReportDef {
 }
 
 export const TABLE_REPORTS: Record<string, TableReportDef> = {
-  'stock-movement': { key: 'stock-movement', path: '/product/inventorysummary.php', table: '#inventoryMovementTable', title: 'Stock Movement', heading: 'List of stock movements', period: 'newdatepicker', initial: 'page', source: 'json' },
+  'stock-movement': { key: 'stock-movement', path: '/product/inventorysummary.php', table: '#inventoryMovementTable', title: 'Stock movements', heading: 'List of stock movements', period: 'newdatepicker', initial: 'page', source: 'json', filters: [{ name: 'warehouse', label: 'Warehouse', blank: 'All warehouses', skip: [''] }, { name: 'product', label: 'Product', blank: 'All', skip: [''] }, { name: 'type', label: 'Movement type', blank: 'All movement types', skip: [''] }, { name: 'direction', label: 'Direction', blank: 'In and out', skip: [''] }] },
   // Best Selling Products reads compta/resultat/fapi/best_product.php (jsonReports.data.ts); the classic page best_product.php is no longer read
-  'best-products': { key: 'best-products', path: '/compta/resultat/fapi/best_product.php', table: '', title: 'Best Selling Products', heading: 'Best product', period: 'none', initial: 'page', source: 'json', filters: [{ name: 'top', label: 'Top N', blank: 'All products', skip: [''] }, { name: 'sort', label: 'Sort by', blank: 'No of Invoice', skip: [''] }] },
+  'best-products': { key: 'best-products', path: '/compta/resultat/fapi/best_product.php', table: '', title: 'Best Selling Products', heading: 'Best product', period: 'none', initial: 'page', source: 'json', filters: [{ name: 'sort', label: 'Rank by', blank: 'Quantity', skip: [''] }, { name: 'top', label: 'Top N', blank: 'All products', skip: [''] }] },
   // Best selling services reads compta/resultat/fapi/best_service.php (jsonReports.data.ts); the classic page best_service.php is no longer read
   'best-services': { key: 'best-services', path: '/compta/resultat/fapi/best_service.php', table: '', title: 'Best selling services', heading: 'Best services', period: 'none', initial: 'page', source: 'json' },
   // Invoiced By Third Parties reads compta/stats/fapi/turnovertprepo.php (jsonReports.data.ts); the classic page turnovertprepo.php is no longer read
@@ -62,13 +62,13 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
     key: 'turnover-users',
     path: '/compta/stats/fapi/cabyuser.php',
     table: '',
-    title: 'Invoiced By Internal User',
+    title: 'Turnover invoiced by user',
     heading: 'Turnover invoiced, by invoice author',
     period: 'newdatepicker',
     initial: 'page',
     source: 'json',
   },
-  'turnover-products': { key: 'turnover-products', path: '/compta/stats/fapi/cabyprodserv.php', source: 'json', table: '', title: 'By product and service', heading: 'Turnover invoiced, by product and service', period: 'none', initial: 'page' },
+  'turnover-products': { key: 'turnover-products', path: '/compta/stats/fapi/cabyprodserv.php', source: 'json', table: '', title: 'Turnover by product / service', heading: 'Turnover invoiced, by product and service', period: 'none', initial: 'page' },
   'terminal-stock': {
     key: 'terminal-stock',
     path: '/takeposnew/fapi/stock_movement_report.php',
@@ -98,11 +98,13 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
     title: 'Stock at date',
     heading: 'Stocks at date',
     period: 'single',
+    // the live report page (product/stock/stockatdate.php?noworkspace=1, read 18 Dec 2026) opens on today (the Warehouse Workspace tab opens on yesterday)
     initial: 'today',
     source: 'json',
     filters: [
-      { name: 'productid', label: 'Product', blank: 'All', skip: ['', '0'] },
-      { name: 'search_fk_warehouse', label: 'Warehouse', blank: 'All', skip: ['', '-1'] },
+      { name: 'mode', label: '', blank: 'Stock at a past date', skip: [''] },
+      { name: 'productid', label: 'Product', blank: '— select —', skip: ['', '0'] },
+      { name: 'search_fk_warehouse', label: 'Warehouse(s)', blank: 'Empty = all', skip: ['', '-1'] },
     ],
   },
   // List of expense reports reads expensereport/fapi/list.php (jsonReports.data.ts); the classic page expensereport.php is no longer read
@@ -115,7 +117,7 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
     heading: 'List of expense reports',
     period: 'spaced',
     initial: 'page',
-    filters: [{ name: 'search_status', label: 'Status', blank: 'All', skip: ['', '-1'] }],
+    filters: [{ name: 'search_status', label: 'Status', blank: 'All statuses', skip: ['', '-1'] }],
   },
   popularity: {
     key: 'popularity',
@@ -159,8 +161,8 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
       { name: 'year', label: 'Year', blank: 'Current year', skip: [''] },
     ],
   },
-  'expenses-by-category': { key: 'expenses-by-category', path: '/compta/resultat/fapi/expensecategory.php', table: '', title: 'Expenses by Category', heading: 'Expense category', period: 'newdatepicker', initial: 'today', source: 'json', filters: [{ name: 'category_id', label: 'Select category', blank: 'All', skip: [''] }] },
-  'expenses-by-employee': { key: 'expenses-by-employee', path: '/compta/resultat/fapi/expense_employee.php', table: '', title: 'Expenses by Employee', heading: 'Expenses by Employee', period: 'newdatepicker', initial: 'today', source: 'json', filters: [{ name: 'category_id', label: 'Select category', blank: 'All', skip: [''] }] },
+  'expenses-by-category': { key: 'expenses-by-category', path: '/compta/resultat/fapi/expensecategory.php', table: '', title: 'Expense by category', heading: 'Expense category', period: 'newdatepicker', initial: 'today', source: 'json', filters: [{ name: 'category_id', label: 'Expense category', blank: 'All categories', skip: [''] }, { name: 'status', label: 'Status', blank: 'Any status except draft', skip: [''] }, { name: 'userid', label: 'User', blank: 'All users', skip: [''] }] },
+  'expenses-by-employee': { key: 'expenses-by-employee', path: '/compta/resultat/fapi/expense_employee.php', table: '', title: 'Expenses by employee', heading: 'Expenses by employee', period: 'newdatepicker', initial: 'today', source: 'json', filters: [{ name: 'category_id', label: 'Category Name', blank: 'Select Category', skip: [''] }] },
   // the live filters (14 Dec 2026): status tabs All / Draft / Active / Suspended (status= of the fapi), Recurring Yes / No and Frequency unit (applied to the rows)
   'recurring-invoices': {
     key: 'recurring-invoices',
@@ -182,6 +184,14 @@ export const TABLE_REPORTS: Record<string, TableReportDef> = {
 export interface TableReportPage {
   table: ClassicTable
   options: Record<string, ClassicOption[]>
+  // the summary cards the live page shows above the table (redesigned report pages, 16 Dec 2026), from the same answer
+  cards?: ReportCard[]
+}
+
+export interface ReportCard {
+  label: string
+  value: string
+  sub?: string
 }
 
 export interface ReportPeriod {
@@ -194,6 +204,10 @@ export function initialPeriod(def: TableReportDef, now = new Date()): ReportPeri
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   if (def.initial === 'page') return null
   if (def.initial === 'today') return { start: iso(now), end: iso(now) }
+  if (def.initial === 'yesterday') {
+    const y = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
+    return { start: y, end: y }
+  }
   if (def.initial === 'week') return { start: iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6)), end: iso(now) }
   return { start: iso(new Date(now.getFullYear(), now.getMonth(), 1)), end: iso(new Date(now.getFullYear(), now.getMonth() + 1, 0)) }
 }
@@ -241,7 +255,7 @@ export const STATEMENTS: Record<string, StatementDef> = {
   'trading-account': { key: 'trading-account', path: '/compta/resultat/fapi/trading_profitloss.php', table: '', title: 'Trading Account', heading: 'Trading Account', period: 'post', source: 'json' },
   'cash-flow': { key: 'cash-flow', path: '/compta/resultat/fapi/cashflow_report.php', table: '', title: 'Cash Flow Statement', heading: 'Cash Flow Statements', period: 'post', source: 'json' },
   // reads compta/stats/fapi/byratecountry.php (jsonReports.data.ts); the classic page byratecountry.php is no longer read
-  'turnover-tax-rate': { key: 'turnover-tax-rate', path: '/compta/stats/fapi/byratecountry.php', table: '', title: 'Turnover invoiced by sale tax rate', heading: 'Turnover invoiced, by sale tax rate', period: 'none', source: 'json' },
+  'turnover-tax-rate': { key: 'turnover-tax-rate', path: '/compta/stats/fapi/byratecountry.php', table: '', title: 'Turnover invoiced, By sale tax rate', heading: 'Turnover invoiced, by sale tax rate', period: 'none', source: 'json' },
 }
 
 const FAPI_STATEMENTS: Record<string, (period: ReportPeriod | null, year: string) => Promise<StatementTable[]>> = {

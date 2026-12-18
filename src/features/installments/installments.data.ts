@@ -7,6 +7,7 @@ import type {
   OpenInvoice,
   PaymentList,
   PaymentOptions,
+  Pagination,
   PlanDetail,
   PlanList,
   PreviewResult,
@@ -20,6 +21,15 @@ import type {
 // Every Installment Sales query lives under this key, so one call refreshes them all after a write (a payment changes the plan, the lists,
 // the dashboard and every report at once).
 export const INSTALLMENT_KEY = ['installments'] as const
+
+// Whether ZRA is switched on for this company (the live pages show the Invoice No / ZRA columns only then): wizard.php?action=bootstrap -> zra_enabled.
+export function useLaybyZraEnabled() {
+  return useQuery({
+    queryKey: [...INSTALLMENT_KEY, 'zraEnabled'],
+    queryFn: async () => Boolean(Number((await installmentGet<{ zra_enabled?: number | boolean }>('wizard.php', { action: 'bootstrap' })).zra_enabled)),
+    staleTime: 10 * 60_000,
+  })
+}
 
 export function invalidateInstallments(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: INSTALLMENT_KEY })
@@ -91,10 +101,10 @@ export function usePlanDetail(id: number) {
   })
 }
 
-export function useOpenInvoices(q: string) {
+export function useOpenInvoices(q: string, page = 1) {
   return useQuery({
-    queryKey: [...INSTALLMENT_KEY, 'open-invoices', q],
-    queryFn: ({ signal }) => installmentGet<{ items: OpenInvoice[] }>('plans.php', { action: 'invoices', q }, signal),
+    queryKey: [...INSTALLMENT_KEY, 'open-invoices', q, page],
+    queryFn: ({ signal }) => installmentGet<{ items: OpenInvoice[]; pagination?: Pagination }>('plans.php', { action: 'invoices', q, page, limit: 25 }, signal),
     placeholderData: keepPreviousData,
   })
 }
@@ -184,6 +194,15 @@ export function useReversePayment() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (v: { payment_id: number; reason: string }) => post<unknown>('payments.php', { action: 'reverse', ...v }),
+    onSuccess: () => invalidateInstallments(qc),
+  })
+}
+
+// Goods handed over (live details.js `deliver`): with stock reserved, one {reservation_id, qty} per line (a lower qty is a partial delivery); with none reserved, items [] only records the hand-over.
+export function useDeliverPlan(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { items: Array<{ reservation_id: number; qty: number }>; note: string }) => post<unknown>('plans.php', { action: 'deliver', id, ...v }),
     onSuccess: () => invalidateInstallments(qc),
   })
 }

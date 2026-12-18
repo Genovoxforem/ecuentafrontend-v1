@@ -1,14 +1,13 @@
 import { useState } from 'react'
-import { FileMinus, Undo2 } from 'lucide-react'
+import { Undo2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { LegacyReportTable } from '../../../shared/components/table/LegacyReportTable'
 import type { ReportTable } from '../../../shared/legacyReportTableParser'
-import { useCreditNoteList, useRefundHistory } from '../refunds.data'
-import { monthEnd, monthStart } from '../reportFormat'
+import { useRefundHistory } from '../refunds.data'
 import { RangeBar } from './ReportWidgets'
 import { Status, Title } from './ReceivablesReportViews'
 
-// "Credit Note List" and "Refund History" of Payments Received, from the JSON (refunds.data.ts).
+// "Refund History" of Payments Received, from the JSON (refunds.data.ts).
 // The classic pages have no period box (they print one period of their own); the period can be chosen here, as on the Payables pages.
 // Refund History opens on the period its endpoint answers (the current fiscal year).
 
@@ -36,10 +35,4 @@ export function RefundHistoryView() {
   const q = useRefundHistory(chosen)
   const range = chosen ?? q.data?.period ?? { start: '', end: '' }
   return <Layout icon={Undo2} title="Refund History" heading="Refund History" loading="Loading the refunds…" range={range} onRange={setChosen} q={q} table={q.data?.table} />
-}
-
-export function CreditNoteListView() {
-  const [range, setRange] = useState({ start: monthStart(), end: monthEnd() })
-  const q = useCreditNoteList(range.start, range.end)
-  return <Layout icon={FileMinus} title="Credit Note List" heading="Customer Credit Note Details" loading="Loading the credit notes…" range={range} onRange={setRange} q={q} table={q.data} />
 }

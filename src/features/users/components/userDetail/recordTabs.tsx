@@ -24,6 +24,10 @@ export function NotesTab({ userId }: { userId: string | undefined }) {
 
   return (
     <div className="space-y-3">
+      <div>
+        <h2 className="text-base font-semibold text-text!">Notes</h2>
+        <p className="text-sm text-text-muted">Private notes about this employee. Remember to save.</p>
+      </div>
       <textarea
         value={value}
         disabled={!data.can_edit}

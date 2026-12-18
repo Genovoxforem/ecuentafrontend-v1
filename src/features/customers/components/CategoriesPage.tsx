@@ -10,7 +10,7 @@ import { TagFormModal, type TagFormValues } from './TagFormModal'
 const iconBtn = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-input-border bg-input-bg text-text hover:bg-surface-hover'
 
 // What the tagged records are called in the cards and the empty states.
-const ITEM_NOUN: Record<CategoryType, string> = { 0: 'Products', 1: 'Vendors', 2: 'Customers', 3: 'Members', 4: 'Contacts', 7: 'Users' }
+const ITEM_NOUN: Record<CategoryType, string> = { 0: 'Products', 1: 'Vendors', 2: 'Customers', 3: 'Members', 4: 'Contacts', 6: 'Projects', 7: 'Users', 10: 'Actioncomms', 13: 'Knowledgemanagements' }
 
 // The classic tags/categories page (see categories.queries.ts): four summary cards, the tag tree on the left and the
 // picked tag on the right (see CategoryDetail). Shared between Product/Service (type=0), Vendor (1), Customer (2) and

@@ -33,7 +33,7 @@ export function ExpenseRepaymentsPage() {
   const [collecting, setCollecting] = useState<RepaymentRow | null>(null)
   const [printing, setPrinting] = useState<string | null>(null)
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.SubmitEvent) {
     e.preventDefault()
     if (!reportId || !(Number(advance) >= 0) || advance === '') return setProblem('Choose the expense report and enter the advance amount.')
     setProblem(null)

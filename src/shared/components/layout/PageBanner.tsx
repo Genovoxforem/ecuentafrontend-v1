@@ -40,16 +40,23 @@ const CREATE_PATH_OVERRIDES: Record<string, string> = {
 // Lists whose classic page has more than one "New …" button: the banner shows
 // them all, in the classic order, instead of one generic "New X".
 const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
+  // the workspace list has its own "+ New warehouse" in the toolbar
+  warehouseList: [],
   // compta/facture/list.php's title bar: "New Quick Invoice", "New Detailed Invoice" and, since the server update of 30 Nov 2026, "New Commercial Invoice" (the ZRA
   // commercial invoice wizard, card-wizard.php?type=9).
   // The live Tasks page has one "+ New task" button.
   projectTaskList: [{ label: 'New Task', path: ROUTES.projectTaskCreate }],
-  // Live projet/app.php #list / #leads / #list/open and fourn/commande/list.php, ticket/app.php #list (14 Dec 2026): the classic button wording.
+  // Live projet/app.php #list / #leads / #list/open and fourn/commande/list.php (14 Dec 2026): the classic button wording.
   projectList: [{ label: 'New project', path: ROUTES.projectCreate }],
   projectOpenLeadsList: [{ label: 'New project', path: ROUTES.projectCreate }],
   projectOpenProjectsList: [{ label: 'New project', path: ROUTES.projectCreate }],
+  // the tags page carries its own "+ New tag/category"
+  projectCategoryList: [],
   purchaseOrderList: [{ label: 'New order', path: ROUTES.purchaseOrderCreate }],
-  ticketList: [{ label: 'New ticket', path: ROUTES.ticketNew }],
+  // live prints the raw key "NewSupplierProposal" (classic translation bug, BUG-226); the readable text here
+  supplierProposalList: [{ label: 'New Supplier Proposal', path: ROUTES.supplierProposalCreate }],
+  // the ticket list's own tab row and toolbar carry "+ New ticket" (live ticket/app.php)
+  ticketList: [],
   // custom/zra/rebate_list.php's title bar: "Sync selected to ZRA" (drawn by the page) and "New Rebate" (checked live 11 Dec 2026)
   rebateInvoiceList: [{ label: 'New Rebate', path: ROUTES.rebateInvoiceCreate }],
   invoiceList: [
@@ -97,9 +104,31 @@ const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
 // page's name (the classic page's own title) — this wins over that crumb
 // for the routes listed here.
 const TITLE_OVERRIDES: Record<string, string> = {
+  // the live Warehouse Workspace has one heading for all its tabs
+  warehouseDashboard: 'Warehouse Workspace',
+  warehouseList: 'Warehouse Workspace',
+  warehouseCreate: 'Warehouse Workspace',
+  stockMovementsList: 'Warehouse Workspace',
+  stockCorrection: 'Warehouse Workspace',
+  stockTransfer: 'Warehouse Workspace',
+  massStockTransfer: 'Warehouse Workspace',
+  replenishment: 'Warehouse Workspace',
+  replenishOrders: 'Warehouse Workspace',
+  warehouseStockList: 'Warehouse Workspace',
+  stockMovementReport: 'Warehouse Workspace',
+  warehouseStockByLot: 'Warehouse Workspace',
+  warehouseLots: 'Warehouse Workspace',
+  boxBreak: 'Warehouse Workspace',
+  minMaxStock: 'Warehouse Workspace',
+  fefoDashboard: 'Warehouse Workspace',
+  warehouseWorkspaceTab: 'Warehouse Workspace',
   invoiceList: 'Sales Invoices',
   invoiceAbandoned: 'Sales Invoices',
   invoiceDetail: 'Sales Invoice Details',
+  // the live Projects pages' headings (newecuenta, 17 Dec 2026)
+  projectTimeSpent: 'Timesheet',
+  projectCategoryList: 'Projects tags/categories area',
+  supplierProposalStats: 'Vendor proposals statistics',
   // the classic ZRA pages' own headings (newecuenta, 11 Dec 2026); the menu labels differ
   zraImport: 'ZRA ASYCUDA Import Items',
   asycudaPurchase: 'Create Asycuda purchase invoice',
@@ -122,8 +151,6 @@ const TITLE_OVERRIDES: Record<string, string> = {
   productStats: 'Statistics',
   serviceStats: 'Statistics',
   // the classic Warehouses pages' own headings (newecuenta, 11 Dec 2026)
-  warehouseList: 'Warehouse Details',
-  warehouseCreate: 'New warehouse / Stock Location',
   inventoryList: 'Inventories',
   inventoryCreate: 'Inventories',
   landedCostCreate: 'Create Landed Cost',
@@ -142,9 +169,6 @@ const TITLE_OVERRIDES: Record<string, string> = {
   receptionValidated: 'List of receptions',
   receptionProcessed: 'List of receptions',
   creditNoteOrderList: 'ReturnOrders',
-  stockMovementsList: 'List of Stock Movements',
-  minMaxStock: 'Min/Max Stock Level Management',
-  fefoDashboard: 'FEFO Expiry Dashboard',
   racksArea: 'Racks',
   shelvesList: 'Racks',
   racksList: 'Racks',
@@ -155,6 +179,9 @@ const TITLE_OVERRIDES: Record<string, string> = {
   vendorList: 'Vendor List',
   orderList: 'Orders',
   quotationList: 'List of Quotations',
+  // fourn/commande/list.php (Dec 2026 AcwsList page)
+  purchaseOrderList: 'List of purchase orders',
+  supplierProposalList: 'Vendor Quotation',
   contractList: 'List of contracts',
   // contact/index.php (both contact list menu entries open it)
   contactList: 'Contacts/Addresses',
@@ -237,6 +264,14 @@ const TITLE_OVERRIDES: Record<string, string> = {
   // the lead and deal records with a tab in the path (/lead-management/leads/24/history)
   leadDetailPattern: 'Lead Details',
   dealDetailPattern: 'Deal Details',
+  // the live ticket app (ticket/app.php) heads every tab "Tickets"
+  ticketDesk: 'Tickets',
+  ticketList: 'Tickets',
+  ticketMyAssigned: 'Tickets',
+  ticketAll: 'Tickets',
+  ticketNew: 'Tickets',
+  ticketStatistics: 'Tickets',
+  ticketSettings: 'Tickets',
 }
 
 function routeMatches(pattern: string, pathname: string) {

@@ -6,7 +6,7 @@ import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 // (tests/fixtures/box-break-*.json); the writes use the field names the endpoint's own 422 messages ask for and were not run. The lists
 // come back as `items`; adaptRead() puts each into the shape the screens already use.
 const FAPI = '/product/stock/fapi/box_break.php'
-// The label sheet and the history export are downloads the endpoint does not offer, so they still point at the old file.
+// The label sheet is a download the endpoint does not offer, so it still points at the old file.
 const BASE = '/product/stock/uom/box_break_api.php'
 
 export function adaptRead(route: string, d: Record<string, unknown>): unknown {
@@ -16,7 +16,7 @@ export function adaptRead(route: string, d: Record<string, unknown>): unknown {
       return items.map((u) => ({ ...(u as object), is_base: (u as { is_base: boolean }).is_base ? 1 : 0 }))
     case 'history': {
       const pg = d.pagination as { page: number; limit: number; total: number; pages: number }
-      return { rows: items, total: pg.total, page: pg.page, limit: pg.limit, pages: pg.pages, kpi: d.kpi }
+      return { rows: items, total: pg.total, page: pg.page, limit: pg.limit, pages: pg.pages, kpi: d.kpi, approval_threshold: d.approval_threshold }
     }
     case 'trend':
       return { days: d.days, rows: items }
@@ -33,6 +33,19 @@ async function boxBreakGet<T>(route: string, params?: Record<string, string | nu
   const query: Record<string, string | number | undefined> = { action: route }
   for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== '') query[k] = v
   return adaptRead(route, await fapiGet<Record<string, unknown>>(FAPI, query)) as T
+}
+
+/** Every page of the history, for the export. */
+export async function fetchBoxBreakHistoryRows(filters: BoxBreakHistoryFilters) {
+  const rows: BoxBreakHistoryRow[] = []
+  for (let page = 1, pages = 1; page <= Math.min(pages, 50); page += 1) {
+    const d = await boxBreakGet<BoxBreakHistory>('history', {
+      fk_product: filters.fkProduct, fk_entrepot: filters.fkEntrepot, date_from: filters.dateFrom, date_to: filters.dateTo, approval_status: filters.approvalStatus, page, limit: 200,
+    })
+    rows.push(...d.rows)
+    pages = d.pages
+  }
+  return rows
 }
 
 async function boxBreakPost<T>(route: string, body: object): Promise<T> {
@@ -136,6 +149,7 @@ export interface BoxBreakHistoryRow {
   note: string | null
   author: string | null
   reversed: boolean
+  approval_status?: string
   reversed_at: string | null
   reversed_by: string | null
 }
@@ -146,12 +160,14 @@ export interface BoxBreakHistory {
   limit: number
   pages: number
   kpi: { total_breaks: number; total_boxes: number; total_units: number }
+  approval_threshold?: number
 }
 export interface BoxBreakHistoryFilters {
   fkProduct?: number
   fkEntrepot?: number
   dateFrom?: string
   dateTo?: string
+  approvalStatus?: string
   page?: number
 }
 const HISTORY_KEY = 'boxBreak-history'
@@ -165,6 +181,7 @@ export function useBoxBreakHistory(filters: BoxBreakHistoryFilters) {
         fk_entrepot: filters.fkEntrepot,
         date_from: filters.dateFrom,
         date_to: filters.dateTo,
+        approval_status: filters.approvalStatus,
         page: filters.page ?? 1,
         limit: 50,
       }),
@@ -359,12 +376,4 @@ export function useDeleteBoxBreakTemplate() {
 
 export function boxBreakLabelsUrl(bbId: number) {
   return `${BASE}?route=labels&bb_id=${bbId}`
-}
-export function boxBreakExportUrl(filters: BoxBreakHistoryFilters) {
-  const qs = new URLSearchParams({ route: 'export' })
-  if (filters.fkProduct) qs.set('fk_product', String(filters.fkProduct))
-  if (filters.fkEntrepot) qs.set('fk_entrepot', String(filters.fkEntrepot))
-  if (filters.dateFrom) qs.set('date_from', filters.dateFrom)
-  if (filters.dateTo) qs.set('date_to', filters.dateTo)
-  return `${BASE}?${qs.toString()}`
 }

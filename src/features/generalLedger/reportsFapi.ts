@@ -76,6 +76,20 @@ export function mapTurnover(d: FapiTurnover): TurnoverReport {
     months: d.months.map((m) => ({ month: m.month_label, cells: d.years.flatMap((y) => cells(m.values.find((v) => v.year === y))) })),
     totalLabel: 'Total',
     totals: d.years.flatMap((y) => cells(d.totals.find((t) => t.year === y))),
+    raw: {
+      hasHt: d.has_amount_ht,
+      months: d.years.flatMap((y) =>
+        d.months.flatMap((m) => {
+          const v = m.values.find((x) => x.year === y)
+          return v && Number(v.amount_ttc) ? [{ label: `${m.month_label} ${y}`, ht: v.amount_ht, ttc: Number(v.amount_ttc) }] : []
+        }),
+      ),
+      total: {
+        ht: d.has_amount_ht ? d.totals.reduce((n, t) => n + Number(t.amount_ht ?? 0), 0) : null,
+        ttc: d.totals.reduce((n, t) => n + Number(t.amount_ttc ?? 0), 0),
+      },
+      monthCount: d.months.length * Math.max(1, d.years.length),
+    },
   }
 }
 

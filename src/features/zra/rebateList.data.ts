@@ -160,11 +160,12 @@ export function useRebateList(page: number, limit: number, tab = '', search = ''
 
 // The classic PDF / CSV buttons: custom/zra/fapi/rebate_list.php?format=csv|pdf (fapi round 14; checked 12 Dec 2026: text/csv with the classic header row
 // "Ref,Date,Customer,Against Invoice(s),Rebate %,Amount TTC,Status,ZRA Status,ZRA Message" and a %PDF file, named by Content-Disposition) with the search
-// and sort. The classic export also sends the status tab (search_status); the fapi ignores it (BUG-192), so the page offers the export on "All" only.
-export async function downloadRebates(format: 'pdf' | 'csv', search: string, sort: RebateSort, dir: 'asc' | 'desc'): Promise<void> {
+// and sort. The status tab goes as search_status since fapi round 15 (17 Dec 2026; the server says it takes synced, failed, pending, a status number or -1; checked
+// 18 Dec 2026 on the list and on format=csv: 0 -> 0 rows, 1 -> 1 row, failed -> 1 row, pending / synced -> 0). The PDF with a tab was not read.
+export async function downloadRebates(format: 'pdf' | 'csv', search: string, sort: RebateSort, dir: 'asc' | 'desc', tab = ''): Promise<void> {
   let res
   try {
-    res = await fapi.get<Blob>('/custom/zra/fapi/rebate_list.php', { params: { ...listQuery(search, sort, dir), format }, responseType: 'blob', timeout: 120000 })
+    res = await fapi.get<Blob>('/custom/zra/fapi/rebate_list.php', { params: { ...listQuery(search, sort, dir), ...(tab ? { search_status: tab } : {}), format }, responseType: 'blob', timeout: 120000 })
   } catch (e) {
     throw new Error(`Export failed (HTTP ${(e as { response?: { status?: number } }).response?.status ?? '?'})`)
   }

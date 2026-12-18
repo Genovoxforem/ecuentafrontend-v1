@@ -9,12 +9,13 @@ import { STATUS_LABEL, STATUS_TONE } from '../installmentHelpers'
 // Building blocks shared by the Installment Sales pages: the in-page tab strip of the classic pages, status badges, the progress meter and
 // the loading / error cards. KPI tiles, banners, the segmented filter and the form dialog are the Fixed Asset ones (same classic look).
 
-export type InstallmentNavKey = 'dashboard' | 'list' | 'new' | 'payments' | 'receipts' | 'reports' | 'settings'
+export type InstallmentNavKey = 'dashboard' | 'list' | 'new' | 'existing' | 'payments' | 'receipts' | 'reports' | 'settings'
 
 const TABS: Array<[InstallmentNavKey, string, string]> = [
   ['dashboard', 'Dashboard', ROUTES.installmentDashboard],
   ['list', 'Laybys', ROUTES.installmentList],
   ['new', '+ Create', ROUTES.installmentNew],
+  ['existing', 'Existing invoice', ROUTES.installmentExisting],
   ['payments', 'Payments', ROUTES.installmentPayments],
   ['reports', 'Reports', ROUTES.installmentReports],
   ['settings', 'Settings', ROUTES.installmentSettings],
@@ -61,6 +62,18 @@ export function Meter({ pct }: { pct: number }) {
       <div className="mt-0.5 text-[11px] text-text-muted">{p}%</div>
     </div>
   )
+}
+
+// ZRA answer of an invoice, as the live ip-ui.js zraBadge draws it: Succeeded (ok) / Error (error) with ZRA's message as the tooltip and a QR link; nothing otherwise.
+export function ZraBadge({ state, label, qr }: { state?: string; label?: string; qr?: string }) {
+  const qrLink = qr ? (
+    <a href={qr} target="_blank" rel="noopener noreferrer" title="ZRA QR code" className="ml-1 text-brand hover:underline">
+      QR
+    </a>
+  ) : null
+  if (state === 'ok') return <><Badge tone="ok" title={label}>Succeeded</Badge>{qrLink}</>
+  if (state === 'error') return <><Badge tone="warn" title={label}>Error</Badge>{qrLink}</>
+  return <span className="text-text-muted">—</span>
 }
 
 export const FILTER_INPUT = `${inputClasses} !w-auto`

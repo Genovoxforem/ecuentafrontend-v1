@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, FileText, Search } from 'lucide-react'
 import { ROUTES } from '../../../routes'
@@ -23,7 +23,7 @@ export function MonthlyStatementPage() {
   const { data, isLoading, isError, error, refetch } = useMonthlyStatement(applied.month, applied.year, { employee: applied.employee, type: applied.type })
   const years = Array.from({ length: 16 }, (_, i) => now.getFullYear() + 5 - i)
 
-  function search(e: FormEvent) {
+  function search(e: SubmitEvent) {
     e.preventDefault()
     setApplied({ month, year, employee, type })
   }

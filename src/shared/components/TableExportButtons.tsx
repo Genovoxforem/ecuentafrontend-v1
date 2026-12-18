@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import { createContext, useContext, type ReactElement } from 'react'
 import { Tooltip } from './Tooltip'
 import { CsvGlyph, ExcelGlyph, PdfGlyph, PrintGlyph } from './ExportIcons'
 
@@ -31,18 +31,24 @@ const labelCls = 'text-xs font-medium text-text-muted'
 // Inline CSV/Excel/Print/PDF row (reference DataTables-style button group)
 // used after the search box on every list table — one click per format
 // instead of the old single dropdown menu.
-type ExportFormat = 'csv' | 'excel' | 'print' | 'pdf'
+export type ExportFormat = 'csv' | 'excel' | 'print' | 'pdf'
+
+// A page can set which export buttons (and in which order) every table inside it shows, as its live page does (the Reports Center sets it per report).
+// A table's own formats prop still wins.
+export const ExportFormatsContext = createContext<ExportFormat[] | null>(null)
 
 export function TableExportButtons({
   title,
   getExportData,
-  formats = ['print', 'csv', 'excel', 'pdf'],
+  formats: ownFormats,
 }: {
   title: string
   getExportData: () => ExportTableData | Promise<ExportTableData>
   /** which buttons, in this order (a page that copies a server list shows only the server's ones) */
   formats?: ExportFormat[]
 }) {
+  const pageFormats = useContext(ExportFormatsContext)
+  const formats = ownFormats ?? pageFormats ?? ['print', 'csv', 'excel', 'pdf']
   const filenameBase = title.replace(/\s+/g, '-').toLowerCase()
 
   // The rows may be read from the server first (a list read page by page); a plain array is used at once.

@@ -1,5 +1,5 @@
-import { VendorToDispatchList } from '../../features/generalLedger/components/binding/VendorToDispatchList'
+import { BindingWorkspacePage } from '../../features/generalLedger/components/binding/BindingWorkspacePage'
 
 export function VendorToDispatchModule() {
-  return <VendorToDispatchList />
+  return <BindingWorkspacePage key="vendor-toBind" kind="vendor" initialTab="toBind" />
 }

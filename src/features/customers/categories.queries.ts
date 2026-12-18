@@ -5,8 +5,8 @@ import { ROUTES } from '../../routes'
 
 // 0=product/service (Categorie::TYPE_PRODUCT), 1=vendor/supplier
 // (Categorie::TYPE_SUPPLIER), 2=customer, 4=contact, 7=user (Users tags/categories: categories/fapi/list.php?type=user
-// answers, checked on newecuenta 12 Dec 2026 with 0 tags, as the live page).
-export type CategoryType = 0 | 1 | 2 | 3 | 4 | 7
+// answers, checked on newecuenta 12 Dec 2026 with 0 tags, as the live page), 13=knowledge base articles (the live categories/index.php?type=13), 10=agenda events (categories/fapi/list.php?type=actioncomm answers since fapi round 15, 17 Dec 2026; checked 18 Dec with 0 tags).
+export type CategoryType = 0 | 1 | 2 | 3 | 4 | 6 | 7 | 10 | 13
 
 export interface CategoryRow {
   id: number
@@ -26,7 +26,7 @@ export interface CategoryRow {
 // contact|supplier) loads its tree from categories/api/index.php (session-cookie
 // auth, read-only: actions tree / search / products). The names below are that
 // page's own `type` values.
-const TYPE_NAME: Record<CategoryType, 'product' | 'supplier' | 'customer' | 'member' | 'contact' | 'user'> = { 0: 'product', 1: 'supplier', 2: 'customer', 3: 'member', 4: 'contact', 7: 'user' }
+const TYPE_NAME: Record<CategoryType, 'product' | 'supplier' | 'customer' | 'member' | 'contact' | 'project' | 'user' | 'actioncomm' | 'knowledgemanagement'> = { 0: 'product', 1: 'supplier', 2: 'customer', 3: 'member', 4: 'contact', 6: 'project', 7: 'user', 10: 'actioncomm', 13: 'knowledgemanagement' }
 
 // The four cards above the tree: how many tags, how many top-level ones, how
 // many records are tagged and how many tags were created this month.

@@ -135,11 +135,11 @@ export interface ContractListParams2 extends ContractListParams {
   status?: number | string
 }
 
-export async function fetchContracts(params: ContractListParams2 = {}): Promise<{
+export async function fetchContracts(params: ContractListParams2 = {}, signal?: AbortSignal): Promise<{
   items: ContractListItem[]
   pagination: Pagination
 }> {
-  const res = await fapi.get<FapiListResponse<ContractListItem>>('/contrat/fapi/list.php', { params })
+  const res = await fapi.get<FapiListResponse<ContractListItem>>('/contrat/fapi/list.php', { params, signal })
   return res.data.data
 }
 
@@ -148,8 +148,8 @@ export async function fetchContract(id: number): Promise<ContractDetail> {
   return res.data.data
 }
 
-export async function fetchContractStats(params: { year?: number; socid?: number; userid?: number } = {}): Promise<ContractStatsData> {
-  const res = await fapi.get<FapiSuccess<ContractStatsData>>('/contrat/fapi/stats.php', { params })
+export async function fetchContractStats(params: { year?: number; socid?: number; userid?: number } = {}, signal?: AbortSignal): Promise<ContractStatsData> {
+  const res = await fapi.get<FapiSuccess<ContractStatsData>>('/contrat/fapi/stats.php', { params, signal })
   return res.data.data
 }
 

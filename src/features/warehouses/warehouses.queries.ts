@@ -7,7 +7,7 @@ import { useStockMovementsList } from './stockMovementsList.queries'
 // staleTime 0 fetchQuery never answers from the cache: callers that ask while a request is in flight share it, and any
 // later call fetches again.
 export function fetchWarehouseDashboard(queryClient: QueryClient) {
-  return queryClient.fetchQuery({ queryKey: ['warehouses', 'dashboardRaw'], queryFn: () => fapiGet<any>('/product/stock/fapi/dashboard.php'), staleTime: 0 })
+  return queryClient.query({ queryKey: ['warehouses', 'dashboardRaw'], queryFn: () => fapiGet<any>('/product/stock/fapi/dashboard.php'), staleTime: 0 })
 }
 
 export interface WarehouseSummary {
@@ -43,6 +43,8 @@ export interface WarehouseSummary {
     sales: number
     monthSales: number
   } | null
+  // Stock reservations (dashboard.php returns them since December 2026). Null when absent.
+  reservations?: { active: number; reserved: number; released: number; consumed: number } | null
   // Set when the dashboard call failed, so the tiles show zeros with the reason.
   loadError?: string
 }
@@ -66,8 +68,7 @@ const EMPTY: WarehouseSummary = {
 
 // product/stock/fapi/dashboard.php: every tile of the warehouse home in one call (stock counts and values,
 // warehouses, today's movements, inventories, shipments, receptions). `value_at_sale` is what the classic page calls
-// "stock value" (quantity x selling price); the cost-based figure is value_at_cost. The dashboard call has no stock
-// reservation figures (the classic page reads them from a session-only call), so the page says so.
+// "stock value" (quantity x selling price); the cost-based figure is value_at_cost.
 export function useWarehouseSummary() {
   const queryClient = useQueryClient()
   const { data, isLoading, isError, error } = useQuery({
@@ -97,6 +98,14 @@ export function useWarehouseSummary() {
           validated: Number(d.receptions?.validated) || 0,
           closed: Number(d.receptions?.closed) || 0,
         },
+        reservations: d.reservations
+          ? {
+              active: Number(d.reservations.active_count) || 0,
+              reserved: Number(d.reservations.total_reserved) || 0,
+              released: Number(d.reservations.released_count) || 0,
+              consumed: Number(d.reservations.consumed_count) || 0,
+            }
+          : null,
         cards: d.summary_cards
           ? {
               warehouses: Number(d.summary_cards.total_warehouses) || 0,

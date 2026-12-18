@@ -159,6 +159,25 @@ export async function loadSubscriptionStats(): Promise<MemberTable[]> {
   ]
 }
 
+// The two classic charts of Statistics on subscriptions ("Number of subscriptions", "Amount of subscriptions", Jan to Dec, one series per year):
+// adherents/fapi/stats.php subscriptions_by_month [{ year, month, label, count, amount }] since fapi round 15 (17 Dec 2026); all 0 on newecuenta (no subscription).
+export interface SubscriptionMonthPoint {
+  month: string
+  [year: string]: number | string
+}
+export async function loadSubscriptionsByMonth(): Promise<{ years: number[]; count: SubscriptionMonthPoint[]; amount: SubscriptionMonthPoint[] }> {
+  const d = await fapiGet<{ subscriptions_by_month?: Array<{ year: number; month: number; label: string; count: number; amount: number }> }>('/adherents/fapi/stats.php')
+  const rows = d.subscriptions_by_month ?? []
+  const years = [...new Set(rows.map((r) => r.year))].sort()
+  const build = (key: 'count' | 'amount'): SubscriptionMonthPoint[] =>
+    Array.from({ length: 12 }, (_, i) => {
+      const point: SubscriptionMonthPoint = { month: rows.find((r) => r.month === i + 1)?.label ?? String(i + 1) }
+      for (const y of years) point[String(y)] = Number(rows.find((r) => r.year === y && r.month === i + 1)?.[key]) || 0
+      return point
+    })
+  return { years, count: build('count'), amount: build('amount') }
+}
+
 export type StatsBreakdown = 'country' | 'region' | 'state' | 'town' | 'nature'
 
 interface FapiColumns {

@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode } from 'react'
+import { type SubmitEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, X as XIcon, Loader2, Plus, ChevronLeft, ChevronRight, Rows3, ListTree, Layers } from 'lucide-react'
 import { ROUTES } from '../../../routes'
@@ -76,7 +76,7 @@ export function LedgerFilterBar({
   const dateCls = singleLine ? `${fieldCls} min-w-[8.5rem]` : fieldCls
   return (
     <form
-      onSubmit={(e: FormEvent<HTMLFormElement>) => {
+      onSubmit={(e: SubmitEvent<HTMLFormElement>) => {
         e.preventDefault()
         onSubmit()
       }}

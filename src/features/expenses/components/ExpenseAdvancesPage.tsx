@@ -33,7 +33,7 @@ export function ExpenseAdvancesPage() {
   const [repaying, setRepaying] = useState<AdvanceRow | null>(null)
   const [printing, setPrinting] = useState<string | null>(null)
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.SubmitEvent) {
     e.preventDefault()
     // The backend's own checks: an employee and an amount, a method, and a bank account unless it is deducted from salary.
     if (!userId || !(Number(amountText) > 0)) return setProblem('Employee and a positive amount are required.')

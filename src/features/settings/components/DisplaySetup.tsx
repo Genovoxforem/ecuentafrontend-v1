@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Monitor, Pipette } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useLanguageOptions } from '../../users/users.queries'
+import { LanguageSelect } from '../../../shared/components/forms/LanguageSelect'
 import { RealToggle } from './RealToggle'
 import { useSettingConstants } from '../settingConstants.data'
 import { SetupShell } from './SetupShell'
@@ -143,14 +144,15 @@ export function DisplaySetup() {
         <SectionPill>Language</SectionPill>
         <Row label="Default Language">
           <div className="flex items-center gap-2 max-w-md">
-            <select value={v('MAIN_LANG_DEFAULT')} onChange={(e) => set('MAIN_LANG_DEFAULT', e.target.value)} className={selectCls + ' flex-1'} disabled={languagesLoading || !filled}>
-              <option value="auto">Autodetect (browser language)</option>
-              {(languages ?? []).map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.label} ({l.code})
-                </option>
-              ))}
-            </select>
+            <LanguageSelect
+              className="flex-1"
+              ariaLabel="Default Language"
+              value={v('MAIN_LANG_DEFAULT')}
+              onChange={(code) => set('MAIN_LANG_DEFAULT', code)}
+              disabled={languagesLoading || !filled}
+              first={{ value: 'auto', label: 'Autodetect (browser language)' }}
+              languages={(languages ?? []).map((l) => ({ value: l.code, label: l.label }))}
+            />
             <button
               type="button"
               onClick={() => {

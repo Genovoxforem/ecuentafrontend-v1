@@ -136,7 +136,7 @@ export function useCreateCategory() {
     mutationFn: async (input: CreateCategoryInput): Promise<{ categoryId: string; label: string }> => {
       const created = await createProductCategory({ label: input.label, parent: input.parentId ? Number(input.parentId) : 0 })
       // The form's own tag list must show it too.
-      await queryClient.fetchQuery({ queryKey: FORM_OPTIONS_KEY, queryFn: fetchProductFormOptions, staleTime: 0 })
+      await queryClient.query({ queryKey: FORM_OPTIONS_KEY, queryFn: fetchProductFormOptions, staleTime: 0 })
       return { categoryId: String(created.id), label: created.label }
     },
   })
@@ -211,7 +211,7 @@ export function useCreateProduct() {
   return useMutation({
     mutationFn: async (input: CreateProductFullInput): Promise<{ status: number }> => {
       // Whatever the caller leaves out takes the value the real form pre-selects.
-      const d = (await queryClient.ensureQueryData({ queryKey: FORM_OPTIONS_KEY, queryFn: fetchProductFormOptions, staleTime: 1000 * 60 * 10 })).defaults
+      const d = (await queryClient.query({ queryKey: FORM_OPTIONS_KEY, queryFn: fetchProductFormOptions, staleTime: 'static' })).defaults
       const pick = (v: string | undefined, key: string, fallback = '') => (v !== undefined && v !== '' ? v : (d[key] ?? fallback))
 
       const body = new URLSearchParams()

@@ -343,7 +343,7 @@ export function CategoryMultiSelect({ value, onChange, options }: { value: strin
 function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
   return (
     <div className={`flex items-center gap-2 h-9 ${disabled ? 'opacity-60' : ''}`}>
-      <button type="button" disabled={disabled} onClick={() => onChange(!checked)} className={`w-9 h-5 rounded-full transition-colors shrink-0 ${disabled ? 'cursor-not-allowed' : ''} ${checked ? 'bg-brand' : 'bg-surface-alt border border-border'}`}>
+      <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)} className={`w-9 h-5 rounded-full transition-colors shrink-0 ${disabled ? 'cursor-not-allowed' : ''} ${checked ? 'bg-brand' : 'bg-surface-alt border border-border'}`}>
         <span className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
       </button>
       <span className="text-sm text-text">

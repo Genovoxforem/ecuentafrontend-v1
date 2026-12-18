@@ -85,8 +85,8 @@ export const mapBankAccountRow = (a: FapiBankAccount): BankAccountListRow => ({
 // list.php?detail=1 answers each row's to_reconcile_summary {count, late} (late = lines older than the alert delay, the classic badge) and balance_text, so nothing is counted here.
 // The detailed list answers the balance of every account as well (checked on newecuenta, 7 Dec 2026: the same balances as list.php?with_balance=1), so the open accounts
 // are read once in their raw form and the Home dashboard (balances + the unreconciled total), the bank list and the entries screens all take their view of it.
-export async function loadOpenAccountsRaw(): Promise<FapiBankAccount[]> {
-  return (await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status: 'opened', limit: 1000 })).accounts
+export async function loadOpenAccountsRaw(signal?: AbortSignal): Promise<FapiBankAccount[]> {
+  return (await fapiGet<{ accounts: FapiBankAccount[] }>('/compta/bank/fapi/list.php', { detail: 1, status: 'opened', limit: 1000 }, signal)).accounts
 }
 
 export async function loadBankAccountsDetailed(status: BankAccountStatusFilter): Promise<BankAccountListRow[]> {

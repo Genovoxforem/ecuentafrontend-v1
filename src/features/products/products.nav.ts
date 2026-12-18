@@ -36,6 +36,7 @@ export const nav: NavSection = {
         { label: 'Import Products', path: ROUTES.productImport },
         { label: 'Product/Service-Categories', path: ROUTES.productTags },
         { label: 'Global VAT Update', path: ROUTES.productVatUpdate },
+        { label: 'Import To Entity', path: ROUTES.productImportToEntity },
         { label: 'Bulk Price Update', path: ROUTES.productPriceList },
       ],
     },

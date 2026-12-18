@@ -15,9 +15,10 @@ import {
   type TranslationSearchParams,
 } from '../translation.queries'
 import type { TranslationOption, TranslationOverride, TranslationSearchRow } from '../translationParser'
+import { useLanguageOptions } from '../../users/users.queries'
+import { LanguageSelect } from '../../../shared/components/forms/LanguageSelect'
 
 const inputCls = 'w-full h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
-const selectCls = inputCls + ' appearance-none'
 
 function Switch({ checked, busy, onChange }: { checked: boolean; busy: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -35,17 +36,10 @@ function Switch({ checked, busy, onChange }: { checked: boolean; busy: boolean; 
   )
 }
 
-function LanguageSelect({ value, options, onChange, placeholder }: { value: string; options: TranslationOption[]; onChange: (v: string) => void; placeholder?: string }) {
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Language" className={selectCls}>
-      {placeholder && <option value="">{placeholder}</option>}
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.value}
-        </option>
-      ))}
-    </select>
-  )
+function TranslationLanguage({ value, options, onChange }: { value: string; options: TranslationOption[]; onChange: (v: string) => void }) {
+  const { data } = useLanguageOptions()
+  const names = new Map((data ?? []).map((l) => [l.code, l.label]))
+  return <LanguageSelect value={value} onChange={onChange} languages={options.map((o) => ({ value: o.value, label: names.get(o.value) ?? o.value }))} />
 }
 
 // One search result. An overwritten string can be edited or deleted; a string that can be
@@ -139,7 +133,7 @@ function SearchTab({ fallbackLanguages, currentLanguage }: { fallbackLanguages: 
   const languages = data?.languageOptions.length ? data.languageOptions : fallbackLanguages
   const shownLanguage = form.language || currentLanguage
 
-  function search(e?: React.FormEvent) {
+  function search(e?: React.SubmitEvent) {
     e?.preventDefault()
     setApplied({ language: form.language, key: form.key.trim(), value: form.value.trim(), page: 0 })
   }
@@ -167,7 +161,7 @@ function SearchTab({ fallbackLanguages, currentLanguage }: { fallbackLanguages: 
       <form onSubmit={search} className="flex flex-wrap items-end gap-3 mb-4">
         <div className="w-40">
           <label className="block text-xs text-text-faint mb-1">Language</label>
-          <LanguageSelect value={shownLanguage} options={languages} onChange={(v) => setForm((f) => ({ ...f, language: v }))} />
+          <TranslationLanguage value={shownLanguage} options={languages} onChange={(v) => setForm((f) => ({ ...f, language: v }))} />
         </div>
         <div className="flex-1 min-w-40">
           <label className="block text-xs text-text-faint mb-1">Key</label>
@@ -346,7 +340,7 @@ function OverwriteTab({ languages, enabled, rows }: { languages: TranslationOpti
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <div className="w-40">
           <label className="block text-xs text-text-faint mb-1">Language</label>
-          <LanguageSelect value={form.language} options={languages} onChange={(v) => setForm((f) => ({ ...f, language: v }))} placeholder="Select a language" />
+          <TranslationLanguage value={form.language} options={languages} onChange={(v) => setForm((f) => ({ ...f, language: v }))} />
         </div>
         <div className="flex-1 min-w-40">
           <label className="block text-xs text-text-faint mb-1">Key</label>

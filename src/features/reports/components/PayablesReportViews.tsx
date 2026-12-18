@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { FileMinus, Scale, ShoppingCart, Truck, Undo2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { monthEnd, monthStart, today, usDate } from '../reportFormat'
+import { monthEnd, monthStart, today, usDate, yearEnd, yearStart } from '../reportFormat'
 import { choices } from '../receivablesClassic.data'
 import { usePayablesList, usePurchaseOrderList, type PayablesListKind } from '../payablesClassic.data'
 import { ALL_VENDORS, useVendorBalance, useVendorBalanceVendors } from '../vendorBalance.data'
@@ -10,6 +10,8 @@ import { useCategories } from '../../customers/categories.queries'
 import { useReportUsers } from '../classicInvoices.data'
 import { NO_SALES_REP, useVendorPartyReport, WITHOUT_TAG } from '../partyReports.data'
 import { RangeBar, ReportError, ReportLoading, SelectField } from './ReportWidgets'
+import { RadioPills } from './RadioPills'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { Status, TableWithTotals, Title } from './ReceivablesReportViews'
 
 // The Payables reports of the Reports Center, laid out as the classic pages are (period, filters, heading, table) and filled from the classic page
@@ -17,20 +19,27 @@ import { Status, TableWithTotals, Title } from './ReceivablesReportViews'
 
 // ---- Purchase Order List (fourn/commande/listreport.php) ----------------------------------------------------------------------------------------------
 
+// Live page (16 Dec 2026): Vendor / Author selects, Status pills (All, Validated, Approved, Ordered, Partially received) and Billed pills (All, Billed,
+// Not Billed); the pill words are the fapi options.
+const PO_STATUS_FALLBACK = [{ value: '', label: 'All' }]
 export function PurchaseOrderListView() {
-  const [range, setRange] = useState({ start: today(), end: today() })
-  const [salesRep, setSalesRep] = useState('')
-  const [user, setUser] = useState('')
-  const [productCategory, setProductCategory] = useState('')
-  const q = usePurchaseOrderList({ ...range, salesRep, user, productCategory })
+  // live fourn/commande/listreport.php opens on the whole year
+  const [range, setRange] = useState({ start: yearStart(), end: yearEnd() })
+  const [vendor, setVendor] = useState('')
+  const [author, setAuthor] = useState('')
+  const [status, setStatus] = useState('')
+  const [billed, setBilled] = useState('')
+  const q = usePurchaseOrderList({ ...range, vendor, author, status, billed })
   const o = q.data?.options
   return (
     <div className="space-y-4">
+      <BannerNote>Supplier purchase orders in the period with their amounts, delivery and billing status.</BannerNote>
       <Title icon={ShoppingCart}>Purchase Order List</Title>
-      <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
-        <SelectField label="Sales representative" value={salesRep} onChange={setSalesRep} options={choices(o?.salesReps, ['', '0'])} blank="" />
-        <SelectField label="User" value={user} onChange={setUser} options={choices(o?.users, ['', '-1'])} blank="Select a users" />
-        <SelectField label="Product category" value={productCategory} onChange={setProductCategory} options={choices(o?.productCategories, ['', '-1', '0'])} blank="" />
+      <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period:" presets buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
+        <SelectField label="Vendor" value={vendor} onChange={setVendor} options={choices(o?.vendors, ['', '0'])} blank="All" />
+        <SelectField label="Author" value={author} onChange={setAuthor} options={choices(o?.authors, ['', '0'])} blank="All" />
+        <RadioPills label="Status" value={status} options={o?.statuses.length ? o.statuses : PO_STATUS_FALLBACK} onChange={setStatus} />
+        <RadioPills label="Billed" value={billed} options={o?.billed.length ? o.billed : PO_STATUS_FALLBACK} onChange={setBilled} />
       </RangeBar>
       <div className="text-center">
         <p className="text-base font-bold uppercase text-text!">Purchase Order List</p>
@@ -56,7 +65,8 @@ export function VendorReportClassicView() {
   const users = useReportUsers().data ?? []
   return (
     <div className="space-y-4">
-      <Title icon={Truck}>Vendor Report</Title>
+      <BannerNote>Every supplier with its contact details and purchase figures for the period.</BannerNote>
+      <Title icon={Truck}>Vendors report</Title>
       <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
         <SelectField label="Vendors tags/categories" value={tag} onChange={setTag} options={[WITHOUT_TAG, ...tags.map((c) => ({ value: String(c.id), label: c.fullLabel }))]} blank="Select Tag/Category" />
         <SelectField label="Sales representatives" value={salesRep} onChange={setSalesRep} options={[...users.map((u) => ({ value: u.id, label: u.name })), NO_SALES_REP]} blank="" />

@@ -61,7 +61,8 @@ export function mapVendorInvoiceGet(d: any, id: number): VendorInvoiceDetail {
     ref: p.ref ?? String(p.id ?? ''),
     url: '',
     date: date(p.date ?? p.datep),
-    type: p.type ?? p.payment_mode ?? '',
+    // get.php payments carry mode_label (16 Dec 2026); payment_mode may be an object { id, code, label }
+    type: p.type ?? p.mode_label ?? (typeof p.payment_mode === 'object' && p.payment_mode ? p.payment_mode.label : p.payment_mode) ?? '',
     bankAccount: p.bank_account ?? p.account ?? '',
     amount: money(p.amount),
   }))

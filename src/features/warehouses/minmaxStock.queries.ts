@@ -26,6 +26,7 @@ export interface MinMaxStockRow {
   leadTimeDays: number
   sellingPrice: number
   stockValue: number
+  toOrder: number
 }
 
 export interface MinMaxStockStats {
@@ -44,7 +45,9 @@ export interface MinMaxStockPageData {
 
 export interface MinMaxStockFilters {
   search?: string
-  filterStatus?: 'no_min' | 'has_min' | ''
+  /** the live "Show" choices */
+  filterStatus?: 'below_min' | 'has_min' | 'no_min' | 'no_levels' | ''
+  warehouse?: string
 }
 
 
@@ -57,7 +60,7 @@ async function fetchFromFapi(filters: MinMaxStockFilters): Promise<MinMaxStockPa
   const items: any[] = []
   let summary: any = {}
   for (let page = 1; page <= 25; page += 1) {
-    const d = await fapiGet<any>(FAPI, { page, limit, search: filters.search || undefined, no_min: filters.filterStatus === 'no_min' ? 1 : undefined, has_min: filters.filterStatus === 'has_min' ? 1 : undefined })
+    const d = await fapiGet<any>(FAPI, { page, limit, search: filters.search || undefined, warehouse: filters.warehouse || undefined, ...(filters.filterStatus ? { [filters.filterStatus]: 1 } : {}) })
     summary = d.summary ?? summary
     items.push(...(d.items ?? []))
     if ((d.items ?? []).length < limit) break
@@ -90,6 +93,7 @@ async function fetchFromFapi(filters: MinMaxStockFilters): Promise<MinMaxStockPa
         leadTimeDays: Number(r.lead_time_days) || 7,
         sellingPrice: Number(r.selling_price) || 0,
         stockValue: Number(r.stock_value) || 0,
+        toOrder: Number(r.to_order) || 0,
       }
     }),
   }

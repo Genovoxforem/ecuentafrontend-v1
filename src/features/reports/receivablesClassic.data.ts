@@ -111,16 +111,6 @@ export function useCreditNoteAging(start: string, end: string) {
   )
 }
 
-// ---- Combined Commission Report (and detailed): read from compta/resultat/fapi/commissionreport.php and commission_det_report.php, see commissionReports.data.ts ----------------
-
-export type CommissionBlock =
-  | { kind: 'title'; text: string }
-  | { kind: 'section'; text: string }
-  | { kind: 'header'; cells: string[] }
-  | { kind: 'row'; cells: string[] }
-  | { kind: 'total'; cells: string[] }
-  | { kind: 'grand'; cells: string[] }
-
 // ---- Due Customers: read from compta/facture/fapi/customerduelist.php, see dueCustomers.data.ts ------------------------------------------------------------------
 
 // ---- Customer Report: read from compta/resultat/fapi/customer_report.php, see partyReports.data.ts ------------------------------------------------------------------
@@ -136,6 +126,11 @@ export interface ListingFilters {
   user: string
   productCategory: string
   customerCategory: string
+  // Sales Order List (commande/fapi/listreport.php, checked 16 Dec 2026): customer, author, status (1 / 2 / -3) and billed (1 / 0)
+  customer?: string
+  author?: string
+  status?: string
+  billed?: string
 }
 
 export interface ListingPage extends TablePage {
@@ -152,6 +147,10 @@ export function listingFapiParams(f: ListingFilters): Record<string, string | un
     user: pick(f.user, ['', '-1']),
     product_category: pick(f.productCategory, ['', '0', '-1']),
     customer_category: pick(f.customerCategory, ['', '0']),
+    customer: f.customer || undefined,
+    author: f.author || undefined,
+    status: f.status || undefined,
+    billed: f.billed || undefined,
   }
 }
 
@@ -159,7 +158,7 @@ function listingPage(d: FapiReportTable, route: string): ListingPage {
   const o = d.options ?? {}
   return {
     table: fapiTable(d, docLinker(route)),
-    options: { salesReps: fapiOptions(o.sales_reps), users: fapiOptions(o.users), productCategories: fapiOptions(o.product_categories), customerCategories: fapiOptions(o.customer_categories) },
+    options: { salesReps: fapiOptions(o.sales_reps), users: fapiOptions(o.users), productCategories: fapiOptions(o.product_categories), customerCategories: fapiOptions(o.customer_categories), customers: fapiOptions(o.customers), authors: fapiOptions(o.authors) },
   }
 }
 

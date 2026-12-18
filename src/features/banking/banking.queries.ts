@@ -110,7 +110,7 @@ export function useBankAccountsList() {
 }
 
 // The open accounts in their raw form (list.php?detail=1): one read for the Home dashboard's balances and its unreconciled total, and for the bank list.
-const OPEN_ACCOUNTS = { queryKey: ['banking', 'accounts', 'detailed-raw', 'opened'] as const, queryFn: loadOpenAccountsRaw, staleTime: 1000 * 30 }
+const OPEN_ACCOUNTS = { queryKey: ['banking', 'accounts', 'detailed-raw', 'opened'] as const, queryFn: ({ signal }: { signal: AbortSignal }) => loadOpenAccountsRaw(signal), staleTime: 1000 * 30 }
 
 // The accounts for the Home dashboard.
 export function useBankAccountsFirstPage() {

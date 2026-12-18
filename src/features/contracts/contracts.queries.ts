@@ -81,10 +81,10 @@ const LIST_PAGE_SIZE = 100
 // counters use the same expressions contrat/list_ajax.php did.
 const contractsListQuery = queryOptions({
   queryKey: ['contracts', 'list'],
-  queryFn: async (): Promise<ContractRow[]> => {
+  queryFn: async ({ signal }): Promise<ContractRow[]> => {
     const params = { limit: LIST_PAGE_SIZE, sort: 'date_contrat', direction: 'desc' } as const
-    const first = await fetchContracts({ page: 1, ...params })
-    const rest = await Promise.all(Array.from({ length: Math.max(0, first.pagination.pages - 1) }, (_, i) => fetchContracts({ page: i + 2, ...params })))
+    const first = await fetchContracts({ page: 1, ...params }, signal)
+    const rest = await Promise.all(Array.from({ length: Math.max(0, first.pagination.pages - 1) }, (_, i) => fetchContracts({ page: i + 2, ...params }, signal)))
     return [first, ...rest].flatMap((page) => page.items).map(toContractRow)
   },
   staleTime: 1000 * 30,
@@ -99,14 +99,14 @@ export function useContractsSummary() {
   const list = useQuery(contractsListQuery)
   const stats = useQuery({
     queryKey: ['contracts', 'stats'],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       // Older contrat/fapi/stats.php builds die with "Call to undefined
       // function dol_get_first_day()" whenever `year` is sent (fixed on
       // newecuenta 2026-10-15: every fapi bootstrap now loads date.lib.php).
       // Without it the endpoint answers (year 0 = all time), so fall back to
       // that rather than leave the Contracts page and the Sales dashboard
       // stuck on "Loading…".
-      const result = await fetchContractStats({ year: new Date().getFullYear() }).catch(() => fetchContractStats())
+      const result = await fetchContractStats({ year: new Date().getFullYear() }, signal).catch((e) => (signal.aborted ? Promise.reject(e) : fetchContractStats({}, signal)))
       const now = new Date()
       const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
       return {

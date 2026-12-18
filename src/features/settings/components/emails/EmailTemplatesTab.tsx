@@ -5,6 +5,7 @@ import { useConfirm } from '../../../../shared/components/ConfirmDialog'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../../products/components/LegacyReportStates'
 import { useAddEmailTemplate, useDeleteEmailTemplate, useEmailTemplateForEdit, useEmailTemplates, useToggleEmailTemplate, useUpdateEmailTemplate, type EmailTemplateInput } from '../../emails/emails.queries'
 import type { EmailTemplateRow, EmailTemplatesPage } from '../../emails/emailTemplatesParser'
+import { LanguageSelect } from '../../../../shared/components/forms/LanguageSelect'
 
 const inputCls = 'h-7 px-2.5 rounded-md border border-input-border bg-input-bg text-text text-xs outline-none focus:ring-2 focus:ring-brand/30'
 const selectCls = inputCls + ' appearance-none'
@@ -94,13 +95,13 @@ function TemplateForm({ page, editId, onDone }: { page: EmailTemplatesPage; edit
         {page.languageOptions && (
           <div>
             <label className="block text-xs text-text-faint mb-1">Language</label>
-            <select value={form.language} onChange={(e) => set('language', e.target.value)} className={selectCls + ' w-full'}>
-              {page.languageOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+            <LanguageSelect
+              value={form.language}
+              onChange={(v) => set('language', v)}
+              first={page.languageOptions.find((o) => !o.label)}
+              placeholder=""
+              languages={page.languageOptions.filter((o) => o.label)}
+            />
           </div>
         )}
         <div>
@@ -288,17 +289,13 @@ export function EmailTemplatesTab() {
               </th>
               {columns.language && (
                 <th className="p-1.5">
-                  <select
-                    aria-label="Filter by language"
-                    value={draftFilters.language}
-                    onChange={(e) => setDraftFilters((current) => ({ ...current, language: e.target.value }))}
-                    className={selectCls + ' w-full'}
-                  >
-                    <option value="">Select A Language</option>
-                    {page.languageOptions?.map((option) => (
-                      <option key={option.value} value={option.label}>{option.label}</option>
-                    ))}
-                  </select>
+                  <LanguageSelect
+                    ariaLabel="Filter by language"
+                    value={page.languageOptions?.find((o) => o.label === draftFilters.language)?.value ?? ''}
+                    onChange={(v) => setDraftFilters((current) => ({ ...current, language: page.languageOptions?.find((o) => o.value === v)?.label ?? '' }))}
+                    first={{ value: '', label: 'Select A Language' }}
+                    languages={(page.languageOptions ?? []).filter((o) => o.label)}
+                  />
                 </th>
               )}
               <th className="p-1.5">

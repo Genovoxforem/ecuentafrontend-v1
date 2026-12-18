@@ -74,6 +74,17 @@ function usDate(value: unknown): string {
   return m ? `${m[1]}-${m[2]}-${m[3]}` : typeof value === 'string' ? value : ''
 }
 
+// zra_status is {code, ok, message} on an invoice ZRA has answered (message added by the backend, checked 18 Dec 2026): the classic badge prints ZRA's message, so the app does too.
+// An answer without a message (older server) falls back to the words of the live "Succeeded / Not succeeded" filter.
+function zraText(value: unknown): string | null {
+  if (value === null || value === undefined) return null
+  if (typeof value !== 'object') return String(value)
+  const { code, ok, message } = value as { code?: unknown; ok?: unknown; message?: unknown }
+  if (typeof message === 'string' && message.trim()) return message.trim()
+  const text = ok ? 'Succeeded' : 'Not succeeded'
+  return code ? `${text} (${String(code)})` : text
+}
+
 // Also used by ZRA > Pending Purchase Invoices (zraLists.queries.ts): the same list, filtered to status=zra_pending.
 export function rowFromFapi(o: any): VendorInvoiceRow {
   const paid = Boolean(Number(o.paid ?? o.paye))
@@ -98,7 +109,7 @@ export function rowFromFapi(o: any): VendorInvoiceRow {
     statusBadge: null,
     currency: o.currency ?? '',
     paye: paid || code === 2,
-    zraStatus: o.zra_status ?? null,
+    zraStatus: zraText(o.zra_status),
   }
 }
 
@@ -203,6 +214,8 @@ export interface NewVendorInvoiceInput {
   // yyyy-mm-dd; blank = the server's own default (today / terms-based due date).
   date?: string
   dueDate?: string
+  // The invoice's Label (live Detailed Purchase form).
+  label?: string
   paymentTermId?: string
   incotermId?: string
   incotermLocation?: string
@@ -229,6 +242,7 @@ export function useCreateVendorInvoice() {
         type: 0,
         date: input.date || undefined,
         date_due: input.dueDate || undefined,
+        label: input.label || undefined,
         payment_term_id: num(input.paymentTermId ?? ''),
         incoterm_id: num(input.incotermId ?? ''),
         location_incoterms: input.incotermLocation || undefined,

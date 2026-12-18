@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { LoaderCircle, X } from 'lucide-react'
 import { verifyModulesPassword } from '../modulesPassword.data'
@@ -13,7 +13,7 @@ export function ModulesPasswordGate({ onUnlock, onBack }: { onUnlock: () => void
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  async function submit(e: FormEvent) {
+  async function submit(e: SubmitEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')

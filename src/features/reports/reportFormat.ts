@@ -41,6 +41,10 @@ export function monthStart(d = new Date()): string {
   return isoDate(new Date(d.getFullYear(), d.getMonth(), 1))
 }
 
+// The live purchase / payment reports open on the whole current year (read from the live pages 18 Dec 2026: For the period of 2026-01-01 To 2026-12-31).
+export const yearStart = (d = new Date()) => `${d.getFullYear()}-01-01`
+export const yearEnd = (d = new Date()) => `${d.getFullYear()}-12-31`
+
 export function monthEnd(d = new Date()): string {
   return isoDate(new Date(d.getFullYear(), d.getMonth() + 1, 0))
 }

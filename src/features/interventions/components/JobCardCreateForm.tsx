@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Wrench, Check, X, Plus, Trash2, LoaderCircle, CheckCircle2 } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
@@ -9,6 +9,8 @@ import { SearchableSelect } from '../../../shared/components/forms/SearchableSel
 import { Avatar } from '../../../shared/components/Avatar'
 import { useCustomerOptions } from '../../customers/customerOptions'
 import { useCustomerDetail } from '../../customers/customerDetail.queries'
+import { JobCardFromQuotation } from './JobCardFromQuotation'
+import { JobCardTabs } from './JobCardTabs'
 import { useCreateJobCard, useCreateAccessory, useJobCardAccessories, useJobCardFormOptions, type JobCardLineInput } from '../jobCard.queries'
 
 interface DraftLine {
@@ -34,7 +36,9 @@ function decomposeDateTime(value: string): { day: number; month: number; year: n
 // `fixedCustomerId` powers JobCardCreateFromCustomerForm.tsx (reached from a
 // specific customer's own Customer tab, "Create Job Card" button).
 export function JobCardCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?: string; backTo?: string } = {}) {
-  const listLink = backTo ?? ROUTES.customerList
+  const listLink = backTo ?? (fixedCustomerId ? ROUTES.customerList : ROUTES.ticketIntervention)
+  const [params, setParams] = useSearchParams()
+  const fromQuotation = !fixedCustomerId && params.get('from') === 'propal'
   const { data: customers, isLoading: customersLoading } = useCustomerOptions()
   const { data: fixedCustomer } = useCustomerDetail(fixedCustomerId)
   const { data: formOptions, isLoading: usersLoading } = useJobCardFormOptions()
@@ -140,14 +144,48 @@ export function JobCardCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId
     )
   }
 
+  const sourceTabs = !fixedCustomerId && (
+    <div role="tablist" aria-label="Create from" className="flex w-fit gap-0.5 rounded-lg border border-border bg-surface p-0.5">
+      {[
+        { propal: false, label: 'Job card' },
+        { propal: true, label: 'From a quotation' },
+      ].map((t) => (
+        <button
+          key={t.label}
+          type="button"
+          role="tab"
+          aria-selected={fromQuotation === t.propal}
+          onClick={() => setParams(t.propal ? { from: 'propal' } : {})}
+          className={`rounded-md px-3 py-1.5 text-sm font-medium ${fromQuotation === t.propal ? 'bg-brand !text-white' : 'text-text-muted hover:bg-surface-hover'}`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  )
+
+  if (fromQuotation) {
+    return (
+      <div className="space-y-4">
+        <JobCardTabs view="create" />
+        {sourceTabs}
+        <JobCardFromQuotation />
+      </div>
+    )
+  }
+
   return (
     <StickyFormShell
       scrollsInternally={false}
       wizard={[{title:'Job Card Details',subtitle:'Customer & description'},{title:'Items',subtitle:'Add products/services'}]}
       header={
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <Wrench size={20} className="text-brand" /> Create Job Card
-        </h2>
+        fixedCustomerId ? (
+          <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
+            <Wrench size={20} className="text-brand" /> Create Job Card
+          </h2>
+        ) : (
+          <JobCardTabs view="create" />
+        )
       }
       footerLeft={
         <div className="flex items-center gap-4">
@@ -179,6 +217,7 @@ export function JobCardCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId
       }
     >
       <div className="flex flex-col gap-4 flex-1 shrink-0">
+        {sourceTabs}
         <WizardStep n={0}>
         <Card className="!h-auto shrink-0 space-y-4">
 

@@ -119,3 +119,71 @@ export async function loadBalanceSheet(vertical: boolean, year: string): Promise
     notes: ((d.parent_postings ?? []) as any[]).map((p) => `Account ${p.code} ${p.label} (${p.side === 'asset' ? 'assets' : 'liabilities & capital'}) holds ${fmt(p.amount)} posted to it directly; no total of this balance sheet includes it.`),
   }
 }
+
+// ---- Profit and Loss as the redesigned live page (16 Dec 2026) -------------------------------------------------------------------------------------
+// "For The Years Ending <from> To <to>", the company, "Journals included: ...", the trading account (DR | CR), the GROSS PROFIT | GROSS LOSS band, the
+// profit and loss account (DR | CR) and the NET PROFIT OR NET INCOME | NET LOSS band. Every figure is the endpoint's (gross_profit, gross_loss,
+// net_profit, net_loss); the live page printed the same 56.03 / 487.07 for December 2026.
+export interface ProfitLossReport {
+  heading: string[]
+  trading: StatementTable[]
+  pnl: StatementTable[]
+  grossProfit: number
+  grossLoss: number
+  netProfit: number
+  netLoss: number
+}
+
+export async function loadProfitLossReport(p: ReportPeriod | null, year: string): Promise<ProfitLossReport> {
+  const d = await fapiGet<any>('/compta/resultat/fapi/profitloss.php', p ? period(p) : { year })
+  const head = (d.columns as Array<{ label: string }>).map((c) => cell(c.label, true))
+  const table = (s: any, titled: boolean): StatementTable => [...(titled ? [[cell(s.label, true, 4)]] : []), head, ...(s.lines as Line[]).map(lineRow)]
+  const sections = d.sections as any[]
+  return {
+    heading: [`For The Years Ending ${d.period?.from ?? ''} To ${d.period?.to ?? ''}`, d.company ?? '', `Journals included: ${((d.journals ?? []) as string[]).join(', ')}`].filter((l) => l.trim()),
+    trading: sections.filter((s) => s.account === 'trading').map((s) => table(s, true)),
+    pnl: sections.filter((s) => s.account !== 'trading').map((s) => table(s, false)),
+    grossProfit: Number(d.gross_profit) || 0,
+    grossLoss: Number(d.gross_loss) || 0,
+    netProfit: Number(d.net_profit) || 0,
+    netLoss: Number(d.net_loss) || 0,
+  }
+}
+
+// ---- Cash flow statement as the redesigned live page (16 Dec 2026) ----------------------------------------------------------------------------------
+// cashflow_report.php takes year= (the live Year select). Sent without it the endpoint reports 2023 (its own default), which is why the old page showed
+// zeros; the live page opens on the current year. Rows: an activity heading, its cash-in lines, "Total Cash In", its cash-out lines, "Total Cash Out" and
+// the net line, worded as the live page prints them. 2026 on newecuenta: Financing 100,000.00 in / 200,000.00 out / -100,000.00 net = live.
+export type CashFlowActivity = 'operating' | 'investing' | 'financing'
+export interface CashFlowLine {
+  activity: CashFlowActivity
+  flow: 'in' | 'out'
+  code: string
+  label: string
+  amount: number
+}
+export interface CashFlowSection {
+  activity: CashFlowActivity
+  lines: CashFlowLine[]
+  inTotal: number
+  outTotal: number
+  net: number
+}
+export interface CashFlowReport {
+  year: number
+  currency: string
+  sections: CashFlowSection[]
+  netChange: number
+}
+
+export async function loadCashFlowReport(year: string): Promise<CashFlowReport> {
+  const d = await fapiGet<any>('/compta/resultat/fapi/cashflow_report.php', { year })
+  const sections: CashFlowSection[] = (d.sections as any[]).map((s) => ({
+    activity: s.key as CashFlowActivity,
+    lines: (s.lines as any[]).map((l) => ({ activity: s.key as CashFlowActivity, flow: l.flow === 'out' ? 'out' : 'in', code: String(l.code ?? ''), label: String(l.label ?? ''), amount: Number(l.amount) || 0 })),
+    inTotal: Number(s.inflow_total) || 0,
+    outTotal: Number(s.outflow_total) || 0,
+    net: Number(s.total) || 0,
+  }))
+  return { year: Number(d.report_year) || Number(year), currency: d.currency ?? '', sections, netChange: Number(d.net_change) || sections.reduce((n, s) => n + s.net, 0) }
+}

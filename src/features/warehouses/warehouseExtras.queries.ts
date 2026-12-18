@@ -38,15 +38,20 @@ function useWarehouseListQuery() {
     queryKey: WAREHOUSE_LIST_KEY,
     queryFn: async (): Promise<WarehouseListRow[]> => {
       const [list, dash] = await Promise.all([fapiGet<any>('/product/stock/fapi/warehouses.php', { limit: 500 }), fetchWarehouseDashboard(queryClient)])
-      const values = new Map<number, { cost: number; sale: number }>(((dash.by_warehouse ?? []) as any[]).map((w) => [Number(w.id), { cost: Number(w.value_at_cost) || 0, sale: Number(w.value_at_sale) || 0 }]))
+      const figures = new Map<number, any>(((dash.by_warehouse ?? []) as any[]).map((w) => [Number(w.id), w]))
+      const refs = new Map<number, string>(((list.items ?? []) as any[]).map((w) => [Number(w.id), String(w.ref ?? '')]))
       return ((list.items ?? []) as any[]).map(
         (w): WarehouseListRow => ({
           id: Number(w.id),
+          parentRef: w.parent_id ? (refs.get(Number(w.parent_id)) ?? '') : '',
+          town: w.town ?? '',
+          products: Number(figures.get(Number(w.id))?.products) || 0,
+          qty: Number(figures.get(Number(w.id))?.qty) || 0,
           ref: w.ref ?? '',
           shortName: w.location ?? '',
           environment: '',
-          inputStockValue: values.get(Number(w.id))?.cost ?? 0,
-          valueForSell: values.get(Number(w.id))?.sale ?? 0,
+          inputStockValue: Number(figures.get(Number(w.id))?.value_at_cost) || 0,
+          valueForSell: Number(figures.get(Number(w.id))?.value_at_sale) || 0,
           statusLabel: Number(w.status) === 1 ? 'Open' : 'Closed',
         }),
       )
@@ -183,7 +188,7 @@ export function useWarehouseEditForm(id: string | undefined) {
   return useQuery({
     queryKey: ['warehouses', 'editForm', id],
     queryFn: async (): Promise<WarehouseEditFormData> => {
-      const [d, list, lookups] = await Promise.all([fapiGet<any>(WH_FAPI, { id }), fapiGet<any>('/product/stock/fapi/warehouses.php', { limit: 500 }), queryClient.ensureQueryData(customerLookupsQuery)])
+      const [d, list, lookups] = await Promise.all([fapiGet<any>(WH_FAPI, { id }), fapiGet<any>('/product/stock/fapi/warehouses.php', { limit: 500 }), queryClient.query({ ...customerLookupsQuery, staleTime: 'static' })])
       const w = d.warehouse ?? {}
       return {
         token: '',

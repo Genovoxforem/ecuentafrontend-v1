@@ -29,6 +29,9 @@ export interface FinancialClosureMonth {
   // Ticked: a month already part of this year's closing.
   checked: boolean
   pending: FinancialClosurePendingGroup[]
+  // How many documents / lines the pending groups still hold, and the month's first day.
+  pendingTotal?: number
+  from?: string
 }
 
 // A year-end closing already recorded for the year (the page then offers Update / Approve).
@@ -57,6 +60,10 @@ export interface FinancialClosureForm {
   actions: { action: FinancialClosureAction; label: string }[]
   // why Approve is refused (e.g. "Some of the Month are Pending For Binding In 2026"), '' when it is allowed
   approveBlockedReason: string
+  // The year's ledger per journal, and who started the closing.
+  journals?: { code: string; documents: number; debit: number; credit: number }[]
+  startedBy?: string
+  startedOn?: string
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -78,7 +85,8 @@ export function mapFinancialClosure(d: any, year: string): FinancialClosureForm 
       if (!g) groups.push((g = { title: p.group_label, items: [] }))
       g.items.push({ label: p.label, count: Number(p.count) || 0 })
     }
-    return { value: String(m.month), label: m.label, movements: String(m.movements ?? 0), unvalidated: String(m.unvalidated ?? 0), checked: !!m.closed, pending: groups }
+    const pendingTotal = groups.reduce((sum, g) => sum + g.items.reduce((s, i) => s + i.count, 0), 0)
+    return { value: String(m.month), label: m.label, movements: String(m.movements ?? 0), unvalidated: String(m.unvalidated ?? 0), checked: !!m.closed, pending: groups, pendingTotal, from: m.period?.from ?? '' }
   })
   const fye = d.fiscal_year_ending
   const status = d.form?.status ?? {}
@@ -98,6 +106,9 @@ export function mapFinancialClosure(d: any, year: string): FinancialClosureForm 
     existing: fye ? { id: String(fye.id), approval: status.approval_label ?? '', workStatus: status.work_status_label ?? '' } : null,
     actions: buttons.map((b) => ({ action: (b.action === 'create' ? 'validate' : b.action) as FinancialClosureAction, label: b.label })),
     approveBlockedReason: d.actions?.approve ? '' : (d.actions?.approve_blocked_reason ?? ''),
+    journals: ((d.journals ?? []) as any[]).map((j) => ({ code: String(j.code_journal), documents: Number(j.documents) || 0, debit: Number(j.debit) || 0, credit: Number(j.credit) || 0 })),
+    startedBy: d.closing_details?.exists ? String(d.closing_details.created_by ?? '') : '',
+    startedOn: d.closing_details?.exists ? String(d.closing_details.date ?? '') : '',
   }
 }
 

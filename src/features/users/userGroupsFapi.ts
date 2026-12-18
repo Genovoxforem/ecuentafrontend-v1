@@ -16,6 +16,9 @@ export interface FapiGroupItem {
   id: number
   name: string
   note: string | null
+  // entity_label and author since fapi round 15 (17 Dec 2026); author was null on the one group checked, so its shape ({ id, login, name }) is NOT verified
+  entity_label?: string | null
+  author?: { id?: number; login?: string; name?: string } | null
   member_count: number
   datec: string
   deletable: boolean
@@ -24,10 +27,20 @@ export interface UserGroupRow {
   id: number
   name: string
   note: string
+  environment: string
+  author: string
   createdAt: string
   memberCount: number
 }
-export const mapGroupRow = (g: FapiGroupItem): UserGroupRow => ({ id: g.id, name: g.name, note: g.note ?? '', createdAt: g.datec, memberCount: g.member_count })
+export const mapGroupRow = (g: FapiGroupItem): UserGroupRow => ({
+  id: g.id,
+  name: g.name,
+  note: g.note ?? '',
+  environment: g.entity_label ?? '',
+  author: g.author?.name || g.author?.login || '',
+  createdAt: g.datec,
+  memberCount: g.member_count,
+})
 // the endpoint pages its answer (default 15): everything is asked in one call
 export const loadUserGroups = async (): Promise<UserGroupRow[]> =>
   (await fapiGet<{ items: FapiGroupItem[] }>('/user/group/fapi/list.php', { limit: 500, sort: 'name' })).items.map(mapGroupRow).sort((a, b) => a.name.localeCompare(b.name))

@@ -27,7 +27,9 @@ export function matchScore(path: string | undefined, location: Location): number
 // The Reports menu has no tree of its own (the backend's Reports menu is empty, the Reports Center is its one landing page), so every report page
 // (/reports and /reports/<category>/<report>) belongs to it by address.
 export function reportsMenuHolds(sectionKey: string, pathname: string): boolean {
-  return sectionKey === 'reports' && (pathname === '/reports' || pathname.startsWith('/reports/'))
+  // the ticket tabs (Dashboard, All tickets, Settings) have no menu row of their own either
+  const root = sectionKey === 'reports' ? '/reports' : sectionKey === 'ticket' ? '/tickets' : null
+  return !!root && (pathname === root || pathname.startsWith(`${root}/`))
 }
 
 // The entry the user last clicked. Two entries can open the same page ("Product area" and "Services area"),
@@ -45,9 +47,10 @@ export function rememberNavClick(item: NavItem, sectionKey?: string | null): voi
 // Provided by each sidebar around a menu's own entries, so a click can say which menu it was made in.
 export const NavSectionKey = createContext<string | null>(null)
 
-// The ONE menu that is "current" out of the menus that hold the page: the one the user clicked in when it is among them, otherwise the first.
+// The ONE menu that is "current" out of the menus that hold the page: the one the user clicked in when it is among them. A page opened by its address
+// goes to its own module rather than Home, which only links to the module dashboards.
 export function pickCurrentSection<S extends { key: string }>(holding: S[]): S | undefined {
-  return holding.find((s) => s.key === lastClickedSection) ?? holding[0]
+  return holding.find((s) => s.key === lastClickedSection) ?? holding.find((s) => s.key !== 'home') ?? holding[0]
 }
 
 export function pickCurrentItem(items: NavItem[], location: Location): NavItem | null {

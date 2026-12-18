@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ExternalLink, Eye, Search } from 'lucide-react'
 import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
+import { sortPageRows } from '../../../shared/autoSort'
 import { ROUTES } from '../../../routes'
 import { useReturnCreditNotes, type ReturnCreditRow } from '../returnOrders.data'
 import { shortDay } from '../inventoryList.data'
@@ -25,16 +26,18 @@ export function CreditNoteOrderListPage() {
       {
         key: 'ref',
         header: 'Reference',
+        sort: true,
         cell: (r) => (
           <Link to={ROUTES.invoiceDetail.replace(':id', String(r.id))} className="font-semibold text-brand hover:underline">
             {r.ref}
           </Link>
         ),
       },
-      { key: 'sourceRef', header: 'Source invoice', cell: (r) => r.sourceRef },
+      { key: 'sourceRef', header: 'Source invoice', sort: true, cell: (r) => r.sourceRef },
       {
         key: 'company',
         header: 'Customer',
+        sort: true,
         cell: (r) =>
           r.socid ? (
             <Link to={ROUTES.customerDetail.replace(':id', String(r.socid))} className="text-brand hover:underline">
@@ -44,8 +47,8 @@ export function CreditNoteOrderListPage() {
             r.company
           ),
       },
-      { key: 'date', header: 'Date', cell: (r) => shortDay(r.date) },
-      { key: 'totalTtc', header: 'Amount (inc. tax)', num: true, cell: (r) => money(r.totalTtc) },
+      { key: 'date', header: 'Date', sort: true, cell: (r) => shortDay(r.date) },
+      { key: 'totalTtc', header: 'Amount (inc. tax)', sort: true, num: true, cell: (r) => money(r.totalTtc) },
       { key: 'status', header: 'Status', fit: true, cell: () => <span className="rounded bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-600">Refund</span> },
       {
         key: 'actions',
@@ -100,7 +103,7 @@ export function CreditNoteOrderListPage() {
       <DataTable
         mode="server"
         columns={columns}
-        rows={isLoading ? undefined : data?.rows}
+        rows={isLoading ? undefined : sortPageRows(data?.rows, query.sort, query.dir)}
         loading={isLoading}
         fetching={isFetching}
         error={error}

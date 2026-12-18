@@ -113,7 +113,7 @@ export function InventoryCreateForm() {
   const [valueDate, setValueDate] = useState('')
   const [error, setError] = useState('')
 
-  function handleCreate(e: React.FormEvent) {
+  function handleCreate(e: React.SubmitEvent) {
     e.preventDefault()
     if (!ref.trim()) return setError('The reference is required')
     setError('')

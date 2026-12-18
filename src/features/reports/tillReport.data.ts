@@ -11,6 +11,8 @@ export interface TillReportItem {
   date: string
   type?: number | string | null
   pos_source?: number | string | null
+  // the till (POS terminal) number; till_report.php sends it as terminal (checked 16 Dec 2026), not pos_source
+  terminal?: number | string | null
   third_party: string
   payment_type: { code: number | string; label: string } | null
   total_ht: number | string
@@ -32,7 +34,7 @@ const amount = (value: number | string): number => {
 
 export function tillReportTable(items: TillReportItem[]): ReportTable {
   return {
-    headers: ['Ref.', 'Ref. customer', 'Invoice date', 'Third-party', 'Payment Type', 'Amount (excl. tax)', 'Vat', 'Amount (inc. tax)', 'Remaining', 'Received', 'Author', 'Status'],
+    headers: ['Ref.', 'Ref. customer', 'Invoice date', 'Third-party', 'Payment Type', 'Amount (excl. tax)', 'Vat', 'Amount (inc. tax)', 'Pending', 'Received', 'Author', 'Status'],
     rows: items.map((item) => {
       const total = amount(item.total_ttc)
       const remaining = amount(item.remaining)

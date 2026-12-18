@@ -1,13 +1,10 @@
 import { useState } from 'react'
-import { Package, Plus, Trash2, Eye, LoaderCircle, AlertTriangle } from 'lucide-react'
+import { Trash2, Eye, LoaderCircle, AlertTriangle } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { Th, TheadRow } from '../../../shared/components/table/SortableTh'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
-import { usePackingList, useUpdatePackingDeliveryStatus, useDeletePacking, useCreatePacking, DELIVERY_STATUS_LABEL, type PackingRow } from '../packingList.queries'
-import { useShipments } from '../warehouseExtras.queries'
+import { usePackingList, useUpdatePackingDeliveryStatus, useDeletePacking, DELIVERY_STATUS_LABEL, type PackingRow } from '../packingList.queries'
 import { PackingDetailModal } from './PackingDetailModal'
-
-const COLUMNS = ['Sl.No', 'Ref.Id', 'Order Status', 'Packing Date', 'Update Delivery Status', 'Action']
 
 function StatusSelect({ row }: { row: PackingRow }) {
   const update = useUpdatePackingDeliveryStatus()
@@ -30,25 +27,16 @@ function StatusSelect({ row }: { row: PackingRow }) {
   )
 }
 
-// delivery/card.php?action=pack_list ("Packing Details"). See
-// packingList.queries.ts's header comment for the exact real SELECT/UPDATE/
-// DELETE this reproduces. The "View" (eye) action isn't wired to anything —
-// the reference page's own target (delivery/card.php?action=packing_view)
-// has no React equivalent yet (no Delivery/Packing detail page exists in
-// this app), so it's left disabled with a tooltip rather than linking to a
-// raw PHP page.
+// Live delivery/card.php?action=pack_list ("Packing Details"): the search box, the rows per page (15 / 50 / 100 / All), the six columns below and
+// "Nothing here yet" when empty. A packing record is made from a shipment, not from this list, so the list has no create control. See
+// packingList.queries.ts for the exact SELECT / UPDATE / DELETE this reproduces. The packing_view page has no React page, so "View" opens the
+// packers and printable list in a dialog.
 export function PackingListPage() {
-  const { data: rows, isLoading, isError, error } = usePackingList()
+  const { data: rows, isLoading, isFetching, isError, error, refetch } = usePackingList()
   const deletePacking = useDeletePacking()
   const confirm = useConfirm()
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [openPackId, setOpenPackId] = useState<number | null>(null)
-  const [newShipment, setNewShipment] = useState('')
-  const createPacking = useCreatePacking()
-  const shipments = useShipments()
-  // A shipment that already has a packing record cannot be given a second one.
-  const packedShipmentIds = new Set((rows ?? []).map((r) => String(r.shipmentId)))
-  const freeShipments = (shipments.data ?? []).filter((s) => !packedShipmentIds.has(String(s.id)))
   const openRow = rows?.find((r) => r.packId === openPackId) ?? null
 
   async function handleDelete(packId: number) {
@@ -57,110 +45,56 @@ export function PackingListPage() {
     deletePacking.mutate(packId, { onSettled: () => setDeletingId(null) })
   }
 
+  const columns: DataColumn<PackingRow>[] = [
+    { key: 'no', header: 'Sl.No', fit: true, cell: (_r, i) => i + 1 },
+    { key: 'ref', header: 'Ref.Id', sort: true },
+    { key: 'orderStatus', header: 'Order Status', sort: true, cell: (r) => <span className="inline-flex items-center rounded-full bg-success-bg px-2 py-0.5 text-xs font-medium text-success-fg">{r.orderStatus}</span> },
+    { key: 'packingDate', header: 'Packing Date', sort: true },
+    { key: 'deliveryStatus', header: 'Update Delivery Status', cell: (r) => <StatusSelect row={r} /> },
+    {
+      key: 'action',
+      header: 'Action',
+      fit: true,
+      cell: (r) => (
+        <div className="flex items-center gap-1">
+          <button type="button" disabled={deletingId === r.packId} onClick={() => handleDelete(r.packId)} title="Delete" className="p-1.5 rounded-md text-text-faint hover:bg-danger-bg hover:text-danger-fg disabled:opacity-50">
+            {deletingId === r.packId ? <LoaderCircle size={14} className="animate-spin" /> : <Trash2 size={14} />}
+          </button>
+          <button type="button" onClick={() => setOpenPackId(r.packId)} title="Packers and printable packing list" className="p-1.5 rounded-md text-text-faint hover:bg-surface-hover hover:text-brand">
+            <Eye size={14} />
+          </button>
+        </div>
+      ),
+    },
+  ]
+
   return (
-    <div className="space-y-4">
-      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-        <Package size={20} className="text-brand" /> Packing Details
-      </h2>
-
-      {isError && (
-        <Card className="!bg-danger-bg border-danger/40 flex items-start gap-3">
-          <AlertTriangle size={18} className="text-danger-fg shrink-0 mt-0.5" />
-          <p className="text-sm text-danger-fg">{error instanceof Error ? error.message : 'Failed to load packing details.'}</p>
-        </Card>
-      )}
-
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       {deletePacking.isError && (
         <Card className="!bg-danger-bg border-danger/40 flex items-start gap-3">
           <AlertTriangle size={18} className="text-danger-fg shrink-0 mt-0.5" />
           <p className="text-sm text-danger-fg">{deletePacking.error instanceof Error ? deletePacking.error.message : 'Could not delete this packing record.'}</p>
         </Card>
       )}
-
-      <Card className="!h-auto">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs text-text-faint">
-            Open a packing record for a shipment
-            <select value={newShipment} onChange={(e) => setNewShipment(e.target.value)} className="mt-1 block h-9 w-64 rounded-md border border-input-border bg-input-bg px-3 text-sm text-text">
-              <option value="">{shipments.isLoading ? 'Loading shipments…' : 'Choose a shipment…'}</option>
-              {freeShipments.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.ref}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={!newShipment || createPacking.isPending}
-            onClick={() => createPacking.mutate(Number(newShipment), { onSuccess: () => setNewShipment('') })}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3 text-sm font-medium text-white hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {createPacking.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Plus size={14} />} Create
-          </button>
-        </div>
-        {createPacking.isError && <p role="alert" className="mt-2 text-sm text-danger">{createPacking.error instanceof Error ? createPacking.error.message : 'Could not create the packing record.'}</p>}
-      </Card>
-
-      <Card className="!p-0 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="sticky top-0 z-10">
-            <TheadRow>
-              {COLUMNS.map((c) => (
-                <Th key={c}>{c}</Th>
-              ))}
-            </TheadRow>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr>
-                <td colSpan={COLUMNS.length} className="px-4 py-6 text-center text-text-faint">
-                  <LoaderCircle size={16} className="inline animate-spin mr-2" /> Loading packing details…
-                </td>
-              </tr>
-            ) : !rows || rows.length === 0 ? (
-              <tr>
-                <td colSpan={COLUMNS.length} className="px-4 py-4 text-text-faint italic">
-                  No Data Available In Table
-                </td>
-              </tr>
-            ) : (
-              rows.map((r, i) => (
-                <tr key={r.packId} className="border-b border-border last:border-0">
-                  <td className="px-4 py-3 text-text-muted">{i + 1}</td>
-                  {/* No in-app Shipment Detail page exists yet (only list
-                      views do), so this stays plain text rather than a
-                      fabricated link. */}
-                  <td className="px-4 py-3 text-text!">{r.ref}</td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-success-bg text-success-fg">{r.orderStatus}</span>
-                  </td>
-                  <td className="px-4 py-3 text-text-muted whitespace-nowrap">{r.packingDate}</td>
-                  <td className="px-4 py-3">
-                    <StatusSelect row={r} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={deletingId === r.packId}
-                        onClick={() => handleDelete(r.packId)}
-                        title="Delete"
-                        className="p-1.5 rounded-md text-text-faint hover:bg-danger-bg hover:text-danger-fg disabled:opacity-50"
-                      >
-                        {deletingId === r.packId ? <LoaderCircle size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                      </button>
-                      <button type="button" onClick={() => setOpenPackId(r.packId)} title="Packers and printable packing list" className="p-1.5 rounded-md text-text-faint hover:bg-surface-hover hover:text-brand">
-                        <Eye size={14} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </Card>
+      <DataTable
+        mode="client"
+        columns={columns}
+        rows={rows}
+        loading={isLoading}
+        fetching={isFetching}
+        error={isError ? error : undefined}
+        onRetry={() => void refetch()}
+        loadingText="Loading packing details…"
+        getRowId={(r) => String(r.packId)}
+        perPageOptions={[15, 50, 100, -1]}
+        searchPlaceholder="Search…"
+        searchMatch={(r, q) => {
+          const t = q.trim().toLowerCase()
+          return !t || r.ref.toLowerCase().includes(t) || r.orderStatus.toLowerCase().includes(t) || r.packingDate.toLowerCase().includes(t)
+        }}
+        exportTitle="Packing Details"
+        exportData={(list) => ({ headers: ['Sl.No', 'Ref.Id', 'Order Status', 'Packing Date'], rows: list.map((r, i) => [String(i + 1), r.ref, r.orderStatus, r.packingDate]) })}
+      />
       {openRow && <PackingDetailModal row={openRow} onClose={() => setOpenPackId(null)} />}
     </div>
   )

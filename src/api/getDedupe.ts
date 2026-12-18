@@ -1,4 +1,5 @@
 import axios, { type AxiosAdapter, type AxiosResponse } from 'axios'
+import { createRequestLimit } from './requestLimit'
 
 // One request per identical GET at a time.
 //
@@ -6,7 +7,7 @@ import axios, { type AxiosAdapter, type AxiosResponse } from 'axios'
 // twice in development, a query and a prefetch) used to send the request twice. Here the second caller joins the request that is already on its way and
 // both receive its answer. Only requests in flight are shared: once an answer has arrived the next call goes to the server again, so nothing can be stale.
 //
-// A caller's AbortSignal only cancels that caller's wait: the shared request is not aborted, because another page may still be waiting for it. (This is also
+// A caller's AbortSignal cancels that caller's wait; the shared request itself is stopped only when every caller has given up (see createDedupeAdapter). (This is also
 // why the red `net::ERR_ABORTED` row of the first StrictMode mount is gone: nothing is cancelled on the network.)
 
 type Adapter = AxiosAdapter
@@ -43,22 +44,45 @@ function waitFor(shared: Promise<AxiosResponse>, config: Parameters<Adapter>[0])
 }
 
 export function createDedupeAdapter(base: Adapter): Adapter {
-  const pending = new Map<string, Promise<AxiosResponse>>()
+  // per URL: the shared request, how many callers still wait on it, and whether one of them cannot be cancelled (no signal)
+  const pending = new Map<string, { shared: Promise<AxiosResponse>; waiting: number; keep: boolean; stop: AbortController }>()
   return (config) => {
     const key = keyOf(config)
     if (!key) return base(config)
-    let shared = pending.get(key)
-    if (!shared) {
-      // The shared request carries no signal of its own (see the note at the top).
-      shared = base({ ...config, signal: undefined })
+    let entry = pending.get(key)
+    if (!entry) {
+      // The shared request is stopped only when every caller has given up (page left), so a request still in the queue of requestLimit.ts
+      // or on the network does not hold a slot for a page nobody looks at any more.
+      const stop = new AbortController()
+      const shared = base({ ...config, signal: stop.signal })
+      const created = { shared, waiting: 0, keep: false, stop }
       const done = () => {
-        if (pending.get(key) === shared) pending.delete(key)
+        if (pending.get(key) === created) pending.delete(key)
       }
       shared.then(done, done)
-      pending.set(key, shared)
+      pending.set(key, created)
+      entry = created
     }
-    return waitFor(shared, config)
+    const signal = config.signal as AbortSignal | undefined
+    const current = entry
+    if (!signal) current.keep = true
+    else if (!signal.aborted) {
+      current.waiting++
+      signal.addEventListener(
+        'abort',
+        () => {
+          current.waiting--
+          if (current.waiting === 0 && !current.keep) {
+            if (pending.get(key) === current) pending.delete(key)
+            current.stop.abort()
+          }
+        },
+        { once: true },
+      )
+    }
+    return waitFor(current.shared, config)
   }
 }
 
-export const dedupeGetAdapter: Adapter = createDedupeAdapter((config) => axios.getAdapter(axios.defaults.adapter)(config))
+// identical GETs shared first, then at most MAX_API_REQUESTS on the network (requestLimit.ts)
+export const dedupeGetAdapter: Adapter = createDedupeAdapter(createRequestLimit((config) => axios.getAdapter(axios.defaults.adapter)(config)))

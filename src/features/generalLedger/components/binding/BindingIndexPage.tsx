@@ -103,7 +103,7 @@ export function BindingIndexPage({ title, sourcePath }: { title: string; sourceP
             </div>
           )}
 
-          {data.sections.map((section, si) => (
+          {data.sections.map((section, si) => (    
             <section key={`${section.title}-${si}`} className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="text-base font-medium text-text!">{section.title}</h3>
@@ -132,6 +132,7 @@ export function BindingIndexPage({ title, sourcePath }: { title: string; sourceP
                             <td colSpan={t.headers.length} className="px-3 py-4 text-center italic text-text-faint">
                               Nothing for {year}.
                             </td>
+                            
                           </tr>
                         )}
                         {t.rows.map((row, ri) => (

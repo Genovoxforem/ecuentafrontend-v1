@@ -1,12 +1,20 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
+  columnFilteringFeature,
+  createFilteredRowModel,
+  createPaginatedRowModel,
+  createSortedRowModel,
+  filterFn_includesString,
   flexRender,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
+  globalFilteringFeature,
+  metaHelper,
+  rowPaginationFeature,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  tableFeatures,
+  useTable,
   type ColumnDef,
+  type RowData,
   type SortingState,
   type TableOptions,
 } from '@tanstack/react-table'
@@ -15,15 +23,27 @@ import { ListPagination } from '../ListPagination'
 import { TableExportButtons, type ExportTableData } from '../TableExportButtons'
 
 // Per-column display hints read from `columnDef.meta`: `num` right-aligns a number column, `mono` prints a code in a monospaced font.
-declare module '@tanstack/react-table' {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  interface ColumnMeta<TData, TValue> {
-    num?: boolean
-    mono?: boolean
-    fit?: boolean
-    className?: string
-  }
+interface DataColumnMeta {
+  num?: boolean
+  mono?: boolean
+  fit?: boolean
+  className?: string
 }
+
+// TanStack Table v9: the features this table uses (sorting, the search box = global filter, browser paging) and their row models, registered once.
+// Server mode sets the manual* options, so these row models pass the server's page through unchanged.
+const features = tableFeatures({
+  rowSortingFeature,
+  columnFilteringFeature,
+  globalFilteringFeature,
+  rowPaginationFeature,
+  sortedRowModel: createSortedRowModel(),
+  filteredRowModel: createFilteredRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  filterFns: { includesString: filterFn_includesString },
+  sortFns: { alphanumeric: sortFn_alphanumeric },
+  columnMeta: metaHelper<DataColumnMeta>(),
+})
 
 /** One column of a DataTable. */
 export interface DataColumn<T> {
@@ -89,7 +109,7 @@ interface CommonProps<T> {
   rowClassName?: (row: T) => string
   /** the standard export icons (Print, CSV, Excel, PDF) are drawn at a fixed place in the toolbar when both are given: the title, and the rows to export (every row that matches, in the shown order) */
   exportTitle?: string
-  exportData?: (rows: T[]) => ExportTableData
+  exportData?: (rows: T[]) => ExportTableData | Promise<ExportTableData>
   /** which export icons, in this order; a page that copies a server list shows only the server's ones */
   exportFormats?: ComponentProps<typeof TableExportButtons>['formats']
   /** a filter outside the table is set (a tab, a card): Clear stays enabled for it, and `onClear` resets it */
@@ -130,7 +150,7 @@ const sortParam = <T,>(c: DataColumn<T>) => (typeof c.sort === 'string' ? c.sort
 // The one list table of the app (TanStack Table): rows per page and actions, a live search with Clear and the page's filters, sortable headers, the rows,
 // and a pager in a footer bar. Server mode never sorts or slices rows itself (the query goes to the server); browser mode does it all locally.
 // Sorting is single-column and toggles ascending <-> descending. Render it inside a flex column so the footer pager sits at the bottom of the page.
-export function DataTable<T>(props: DataTableProps<T>) {
+export function DataTable<T extends RowData>(props: DataTableProps<T>) {
   const { columns, rows, loading, fetching, error, onRetry, renderError, searchPlaceholder, filters, actions, getRowId, onRowClick, leading, emptyView, rowClassName, exportTitle, exportData, exportFormats, canClear, onClear, isExpanded, renderExpanded, footerRow } = props
   const perOptions = props.perPageOptions ?? DATA_TABLE_PER_PAGE
   const server = props.mode === 'server'
@@ -183,7 +203,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   }
   const searchMatch = props.mode === 'client' ? props.searchMatch : undefined
 
-  const defs = useMemo<ColumnDef<T>[]>(
+  const defs = useMemo<ColumnDef<typeof features, T, unknown>[]>(
     () =>
       columns.map((c) => ({
         id: c.key,
@@ -191,7 +211,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
         header: typeof c.header === 'string' ? c.header : () => c.header,
         cell: c.cell ? (ctx) => c.cell!(ctx.row.original, ctx.table.getRowModel().rows.indexOf(ctx.row)) : (ctx) => String(ctx.getValue() ?? ''),
         enableSorting: Boolean(c.sort),
-        sortingFn: c.num ? (a, b, id) => Number(a.getValue(id)) - Number(b.getValue(id)) : 'alphanumeric',
+        sortFn: c.num ? (a, b, id) => Number(a.getValue(id)) - Number(b.getValue(id)) : 'alphanumeric',
         meta: { num: c.num, mono: c.mono, fit: c.fit, className: c.className },
       })),
     [columns],
@@ -202,7 +222,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
   }, [columns, query.sort, query.dir])
 
   const data = useMemo(() => rows ?? [], [rows])
-  const options: TableOptions<T> = {
+  const options: TableOptions<typeof features, T> = {
+    features,
     data,
     columns: defs,
     state: server ? { sorting } : { sorting, globalFilter: query.q, pagination: { pageIndex: query.page - 1, pageSize: query.per } },
@@ -211,7 +232,6 @@ export function DataTable<T>(props: DataTableProps<T>) {
       const col = columns.find((c) => c.key === next[0]?.id)
       if (col?.sort) change({ sort: sortParam(col), dir: next[0].desc ? 'desc' : 'asc' })
     },
-    getCoreRowModel: getCoreRowModel(),
     getRowId,
     manualSorting: server,
     manualFiltering: server,
@@ -221,12 +241,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     sortDescFirst: false,
     globalFilterFn: searchMatch ? (row, _id, value) => searchMatch(row.original, String(value ?? '')) : 'includesString',
   }
-  if (!server) {
-    options.getSortedRowModel = getSortedRowModel()
-    options.getFilteredRowModel = getFilteredRowModel()
-    options.getPaginationRowModel = getPaginationRowModel()
-  }
-  const table = useReactTable(options)
+  const table = useTable(options)
 
   // page, page count and matching rows, from the server answer or from the browser's own filtering
   const filtered = props.mode === 'server' ? (props.pageInfo?.filtered ?? data.length) : table.getFilteredRowModel().rows.length
@@ -234,7 +249,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const page = Math.min(props.mode === 'server' ? (props.pageInfo?.page ?? query.page) : query.page, pages)
   const shown = table.getRowModel().rows
   // every row that matches the search, sorted, across all pages (the server mode only knows the page on screen)
-  const allMatching = (server ? shown : table.getPrePaginationRowModel().rows).map((r) => r.original)
+  const allMatching = (server ? shown : table.getPrePaginatedRowModel().rows).map((r) => r.original)
   // the page's own error view; null/undefined falls back to the default message + Retry
   const customError = error && renderError ? renderError(error) : null
   const showPager = Boolean(rows) && !(emptyView && shown.length === 0)
@@ -249,19 +264,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
   return (
     <>
       <section className="flex min-h-0 flex-1 flex-col rounded-xl border border-border bg-surface-alt">
-        {/* ONE toolbar row for every table, always in this order: tabs / page filters on the left, then rows per page, the search box (fixed size) with Clear,
-            and at the right edge the page's own buttons and the four export icons. It wraps on a narrow screen instead of using a second bar. */}
+        {/* ONE toolbar row for every table: tabs / page filters at the left; at the right edge the search box (fixed size) with Clear and the page's own buttons, then the rows-per-page select
+            with the four export icons right beside it as the last item (the two never part). It wraps on a narrow screen instead of using a second bar. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-2">
           {leading}
           {filters}
           <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2">
-            <select aria-label="Rows per page" value={query.per} onChange={(e) => change({ per: Number(e.target.value) })} className={`${CONTROL} w-32`}>
-              {perOptions.map((n) => (
-                <option key={n} value={n}>
-                  {n < 0 ? 'All' : `${n} / page`}
-                </option>
-              ))}
-            </select>
             {searchPlaceholder !== undefined && (
               <>
                 <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={searchPlaceholder} aria-label="Search" className={`${CONTROL} w-64`} />
@@ -271,7 +279,16 @@ export function DataTable<T>(props: DataTableProps<T>) {
               </>
             )}
             {typeof actions === 'function' ? actions({ rows: allMatching }) : actions}
-            {exportTitle && exportData && <TableExportButtons title={exportTitle} getExportData={() => exportData(allMatching)} formats={exportFormats} />}
+            <div className="flex shrink-0 items-center gap-3">
+              <select aria-label="Rows per page" value={query.per} onChange={(e) => change({ per: Number(e.target.value) })} className={`${CONTROL} w-32`}>
+                {perOptions.map((n) => (
+                  <option key={n} value={n}>
+                    {n < 0 ? 'All' : `${n} / page`}
+                  </option>
+                ))}
+              </select>
+              {exportTitle && exportData && <TableExportButtons title={exportTitle} getExportData={() => exportData(allMatching)} formats={exportFormats} />}
+            </div>
           </div>
         </div>
 
@@ -290,7 +307,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
         {rows && shown.length === 0 && !error && emptyView}
         {(loading && !rows) || (rows && (shown.length > 0 || (!error && !emptyView))) ? (
           <div className={`min-h-0 flex-1 overflow-auto transition-opacity ${fetching ? 'opacity-60' : ''}`}>
-            <table className="w-full min-w-full text-sm">
+            {/* data-no-sort: the columns carry their own sorting. */}
+            <table data-no-sort className="w-full min-w-full text-sm">
               {/* stays in view while the rows scroll under it */}
               <thead className="sticky top-0 z-10">
                 {table.getHeaderGroups().map((group) => (
@@ -343,7 +361,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                     className={`border-b border-border last:border-b-0 ${onRowClick ? 'cursor-pointer hover:bg-surface-hover' : ''} ${rowClassName?.(row.original) ?? ''}`}
                   >
-                    {row.getVisibleCells().map((cell) => {
+                    {row.getAllCells().map((cell) => {
                       const meta = cell.column.columnDef.meta
                       return (
                         <td key={cell.id} className={`px-4 py-3 text-text ${meta?.num ? 'text-right tabular-nums' : ''} ${meta?.mono ? 'font-mono text-xs' : ''} ${meta?.fit ? 'w-px whitespace-nowrap' : ''} ${meta?.className ?? ''}`}>

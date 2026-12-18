@@ -1,4 +1,5 @@
 import { useParams } from 'react-router-dom'
+import { ProjectDashboardPage, ProjectUnavailablePage } from '../../features/projects/components/ProjectDashboardPage'
 import { ProjectCreateForm } from '../../features/projects/components/ProjectCreateForm'
 import { ProjectDetail } from '../../features/projects/components/ProjectDetail'
 import { ProjectsListPage } from '../../features/projects/components/ProjectsListPage'
@@ -8,7 +9,7 @@ import { TaskCreateForm } from '../../features/projects/components/TaskCreateFor
 import { TasksListPage } from '../../features/projects/components/TasksListPage'
 import { TimeSpentPage } from '../../features/projects/components/TimeSpentPage'
 import { ProjectCategoryCreateForm } from '../../features/projects/components/ProjectCategoryCreateForm'
-import { ProjectCategoriesListPage } from '../../features/projects/components/ProjectCategoriesListPage'
+import { CategoriesPage } from '../../features/customers/components/CategoriesPage'
 import { VendorProposalStatisticsPage } from '../../features/projects/components/VendorProposalStatisticsPage'
 
 export function ProjectCreateModule() {
@@ -46,7 +47,7 @@ export function ProjectCategoryCreateModule() {
   return <ProjectCategoryCreateForm />
 }
 export function ProjectCategoryListModule() {
-  return <ProjectCategoriesListPage />
+  return <CategoriesPage type={6} title="Projects tags/categories area" />
 }
 export function SupplierProposalStatsModule() {
   return <VendorProposalStatisticsPage />
@@ -54,4 +55,16 @@ export function SupplierProposalStatsModule() {
 
 export function ProjectTaskStatsModule() {
   return <TaskStatisticsPage />
+}
+
+export function ProjectDashboardModule() {
+  return <ProjectDashboardPage />
+}
+
+export function ProjectGanttModule() {
+  return <ProjectUnavailablePage view="gantt" />
+}
+
+export function ProjectSettingsModule() {
+  return <ProjectUnavailablePage view="settings" />
 }

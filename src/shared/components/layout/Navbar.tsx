@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Search, Sun, Moon, BarChart3, CreditCard, ChefHat, Settings, Bell, CalendarDays, Headset, LogIn, LogOut, ChevronDown, PanelLeft, LayoutList } from 'lucide-react'
+import { Search, Sun, Moon, BarChart3, CreditCard, ChefHat, Settings, Bell, CalendarDays, Headset, LogIn, LogOut, ChevronDown, PanelLeft, LayoutList, Menu, X, MoreVertical } from 'lucide-react'
 import { useTheme } from '../../../context/ThemeContext'
 import { useSidebarStyle } from '../../../context/SidebarStyleContext'
 import { useAuth, type AuthUser } from '../../../features/auth/AuthContext'
@@ -11,6 +11,7 @@ import { NotificationsPanel } from './navbar/NotificationsPanel'
 import { DailySummaryPanel } from './navbar/DailySummaryPanel'
 import { ClockInPanel } from './navbar/ClockInPanel'
 import { AllAppsDrawer } from './navbar/AllAppsDrawer'
+import { MoreMenu } from './navbar/MoreMenu'
 import { useAttendanceStatus } from '../../../features/attendance/attendance.queries'
 import { useNotificationCount } from '../../../features/notifications/notifications.queries'
 import { useCompanyAccountDetails, useEntities, useGeneralSettings } from '../../../features/settings/settings.queries'
@@ -18,7 +19,7 @@ import { useTodayNewLeadsCount } from '../../../features/projects/projects.queri
 import { Avatar } from '../Avatar'
 import { MODERN_GLASS_BG, MODERN_GLASS_SHEEN, MODERN_CONTENT_SHADOW, MODERN_ICON_REST_COLOR } from './modernGlass'
 import logoFull from '../../../assets/Ecuenta_logo.png'
-type PanelName = 'account' | 'settings' | 'notifications' | 'daily-summary' | 'clock' | 'apps' | 'pos' | null
+type PanelName = 'account' | 'settings' | 'notifications' | 'daily-summary' | 'clock' | 'apps' | 'pos' | 'more' | null
 
 // Custom styled tooltip (replaces the native `title` attribute), shown below
 // the icon on hover via CSS-only group-hover, plus an optional glow ring for
@@ -148,7 +149,7 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
 
   return (
     <nav
-      className={`relative h-[67px] pr-6 ${darkModern ? 'dark' : 'flex items-center justify-between gap-4 bg-rail-bg'}`}
+      className={`app-topbar relative h-[67px] pr-6 max-sm:pr-2 ${darkModern ? 'dark' : 'flex items-center justify-between gap-4 bg-rail-bg'}`}
     >
       {darkModern && (
         <>
@@ -173,47 +174,66 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           account / notification / settings panels open downward out of this bar, and at z-10
           the page's own header (later in the DOM) painted over them. */}
       <div
-        className="relative z-30 flex items-center justify-between gap-4 h-full w-full"
+        className="relative z-30 flex items-center justify-between gap-4 max-sm:gap-2 h-full w-full"
         style={darkModern ? { filter: MODERN_CONTENT_SHADOW } : undefined}
       >
-      <div className={`relative z-10 flex h-full shrink-0 items-center transition-[width] duration-300 ${sidebarOpen ? (isModern ? 'w-[230px]' : 'w-[259px]') : 'w-[58px]'}`}>
+      <div className={`relative z-10 flex h-full shrink-0 items-center transition-[width] duration-300 max-sm:!w-auto ${sidebarOpen ? (isModern ? 'w-[230px]' : 'w-[259px]') : 'w-[58px]'}`}>
         <a
           href="/dashboard"
           aria-label="ECUENTA dashboard"
-          className={`ml-1 mr-2 translate-y-1 flex h-[2.72rem] shrink-0 items-center justify-start overflow-hidden ${
-            sidebarOpen ? 'w-[min(13.2rem,calc(100%-3rem))] pl-2 pr-1' : 'w-[2.37rem]'
+          className={`ml-1 max-sm:ml-2 mr-2 max-sm:mr-0 translate-y-1 max-sm:translate-y-0 flex h-[2.72rem] shrink-0 items-center justify-start overflow-hidden ${
+            sidebarOpen ? 'w-[min(13.2rem,calc(100%-3rem))] pl-2 pr-1 max-sm:w-[2.42rem] max-sm:pl-0 max-sm:pr-0' : 'w-[2.42rem]'
           }`}
         >
-          {sidebarOpen ? (
+          {sidebarOpen && (
             <img
               src={logoFull}
               alt="ECUENTA"
-              className={`h-[2.27rem] w-auto max-w-full object-contain ${logoFilter}`}
+              className={`h-[2.27rem] w-auto max-w-full object-contain max-sm:hidden ${logoFilter}`}
             />
-          ) : (
-            <span className="relative h-[2.37rem] w-[2.37rem] shrink-0 overflow-hidden">
+          )}
+          {/* the mark alone: collapsed sidebar, and always on a phone. 2.42rem: the mark reaches 98 of the image's 96px-high square, so a square crop clips it. */}
+          <span className={`relative h-[2.37rem] w-[2.42rem] shrink-0 overflow-hidden ${sidebarOpen ? 'sm:hidden' : ''}`}>
               <img
                 src={logoFull}
                 alt="ECUENTA"
                 className={`absolute left-0 top-1/2 h-[2.37rem] w-auto max-w-none -translate-y-1/2 ${logoFilter}`}
               />
             </span>
-          )}
         </a>
+        {/* Phone: the sidebar is hidden, so it needs an opener of its own (the small chevron beside the logo is for wider screens). It sits after the logo mark. */}
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-label={sidebarOpen ? 'Close menu' : 'Open menu'}
+          aria-expanded={sidebarOpen}
+          className={`ml-1 grid h-10 w-10 shrink-0 place-items-center rounded-lg sm:hidden ${lightSurface ? 'text-slate-700 hover:bg-slate-200/70' : 'text-white hover:bg-white/10'}`}
+        >
+          {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+        </button>
         <button
           type="button"
           onClick={onToggleSidebar}
           aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
           title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-          className={`absolute ${sidebarOpen ? '-right-[5px]' : 'right-[-11px]'} h-7 w-7 flex translate-x-1/2 items-center justify-center rounded-full transition-colors ${lightSurface ? 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-800' : 'border border-white/20 bg-[#0b1f33] text-white/80 hover:border-[#66caff] hover:bg-[#12304a] hover:text-white'}`}
+          className={`absolute max-sm:hidden ${sidebarOpen ? '-right-[5px]' : 'right-[-11px]'} h-7 w-7 flex translate-x-1/2 items-center justify-center rounded-full transition-colors ${lightSurface ? 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-800' : 'border border-white/20 bg-[#0b1f33] text-white/80 hover:border-[#66caff] hover:bg-[#12304a] hover:text-white'}`}
         >
           <SidebarToggleIcon expanded={sidebarOpen} />
         </button>
       </div>
 
-      <div className="relative z-10 flex-1 flex items-center gap-3 max-w-xl min-w-0">
+      <div className="relative z-10 flex-1 flex items-center gap-3 max-w-xl min-w-0 max-sm:justify-end">
+        {/* Phone: no room for the search box; the button opens the same panel, which has its own search field. */}
+        <button
+          type="button"
+          aria-label="Search"
+          onClick={() => setOpenPanel('apps')}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-400/70 bg-surface-alt text-text-faint sm:hidden"
+        >
+          <Search size={16} />
+        </button>
         <div
-          className="flex-1 min-w-[110px] flex items-center gap-2 h-9 px-3 rounded-full border border-slate-400/70 dark:border-slate-500/80 bg-surface-alt text-text-faint cursor-text"
+          className="max-sm:hidden flex-1 min-w-[110px] flex items-center gap-2 h-9 px-3 rounded-full border border-slate-400/70 dark:border-slate-500/80 bg-surface-alt text-text-faint cursor-text"
           onClick={() => {
             setOpenPanel('apps')
             searchInputRef.current?.focus()
@@ -231,13 +251,14 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           />
         </div>
         {openPanel === 'apps' && <AllAppsDrawer query={appsQuery} onQueryChange={setAppsQuery} onClose={closePanel} />}
-        <div className="hidden lg:flex items-center gap-2 h-9 pl-3 pr-1.5 rounded-full border border-border text-sm text-text-muted whitespace-nowrap">
+        <div className="hidden min-[1180px]:flex items-center gap-2 h-9 pl-3 pr-1.5 rounded-full border border-border text-sm text-text-muted whitespace-nowrap">
           Today New Leads
           <span className="min-w-6 h-6 px-1 flex items-center justify-center rounded-full bg-info-bg text-info-fg text-xs font-semibold">{todayNewLeads ?? '–'}</span>
         </div>
       </div>
 
-      <div className="relative z-10 flex items-center gap-2 shrink-0">
+      {/* Below 2xl this group and the wide panels' wrappers are not positioned, so those panels hang from the bar's right edge instead of running off the left of a small screen. */}
+      <div className="relative max-2xl:static z-10 flex items-center gap-2 shrink-0">
         <div className="hidden md:flex items-center rounded-full bg-surface-alt p-1 mr-1" title="Sidebar style">
           <button
             type="button"
@@ -263,7 +284,7 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           </button>
         </div>
 
-        <div className="flex items-center rounded-full bg-surface-alt p-1 mr-1" aria-label="Color theme">
+        <div className="flex max-[359px]:hidden items-center rounded-full bg-surface-alt p-1 mr-1 max-sm:mr-0" aria-label="Color theme">
           <button
             type="button"
             onClick={() => setTheme('light')}
@@ -294,7 +315,8 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           </button>
         </div>
 
-        <div className="relative hidden lg:block" ref={openPanel === 'daily-summary' ? panelRef : undefined}>
+        <div className="relative max-xl:static max-lg:contents" ref={openPanel === 'daily-summary' ? panelRef : undefined}>
+          <div className="max-lg:hidden">
           <IconButton
             title="Daily Summary"
             glow
@@ -304,6 +326,7 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           >
             <BarChart3 size={19} />
           </IconButton>
+          </div>
           {openPanel === 'daily-summary' && <DailySummaryPanel onClose={closePanel} />}
         </div>
 
@@ -350,7 +373,7 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           </IconButton>
         </div>
 
-        <div className="relative" ref={openPanel === 'settings' ? panelRef : undefined}>
+        <div className="relative max-2xl:static" ref={openPanel === 'settings' ? panelRef : undefined}>
           <IconButton
             title="Settings"
             glow
@@ -363,7 +386,7 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           {openPanel === 'settings' && <SettingsMegaMenu onClose={closePanel} />}
         </div>
 
-        <div className="relative" ref={openPanel === 'notifications' ? panelRef : undefined}>
+        <div className="relative max-lg:static" ref={openPanel === 'notifications' ? panelRef : undefined}>
           <IconButton
             title="Notifications"
             glow
@@ -388,7 +411,8 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           </IconButton>
         </div>
 
-        <div className="relative max-sm:hidden" ref={openPanel === 'clock' ? panelRef : undefined}>
+        <div className="relative max-sm:contents" ref={openPanel === 'clock' ? panelRef : undefined}>
+          <div className="max-sm:hidden">
           <IconButton
             title={attendance?.isClockedIn ? 'Clock Out' : 'Clock In'}
             active={openPanel === 'clock'}
@@ -397,14 +421,22 @@ export function Navbar({ sidebarOpen, onToggleSidebar, onLogout }: { sidebarOpen
           >
             {attendance?.isClockedIn ? <LogOut size={19} /> : <LogIn size={19} />}
           </IconButton>
+          </div>
           {openPanel === 'clock' && <ClockInPanel onClose={closePanel} />}
         </div>
 
-        <div className="relative ml-2" ref={openPanel === 'account' ? panelRef : undefined}>
+        <div className="relative lg:hidden" ref={openPanel === 'more' ? panelRef : undefined}>
+          <IconButton title="More" active={openPanel === 'more'} onClick={() => togglePanel('more')} className={darkModern ? MODERN_ICON_REST_COLOR : ''}>
+            <MoreVertical size={19} />
+          </IconButton>
+          {openPanel === 'more' && <MoreMenu clockedIn={!!attendance?.isClockedIn} onOpenPanel={setOpenPanel} onClose={closePanel} />}
+        </div>
+
+        <div className="relative ml-2 max-sm:ml-0" ref={openPanel === 'account' ? panelRef : undefined}>
           <button
             type="button"
             onClick={() => togglePanel('account')}
-            className="flex items-center gap-2.5 pl-2.5 pr-2 py-1.5 rounded-full hover:bg-surface-alt transition-colors"
+            className="flex items-center gap-2.5 pl-2.5 pr-2 max-sm:px-0 py-1.5 rounded-full hover:bg-surface-alt transition-colors"
           >
             <span className="text-right leading-tight hidden sm:block">
               <span className="flex items-center gap-1 text-sm font-semibold text-text">

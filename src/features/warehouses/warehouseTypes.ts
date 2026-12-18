@@ -2,6 +2,10 @@
 // They are filled from product/stock/fapi in warehouseExtras.queries.ts; nothing here parses HTML any more.
 
 export interface WarehouseListRow {
+  parentRef?: string
+  town?: string
+  products?: number
+  qty?: number
   id: number
   ref: string
   shortName: string

@@ -97,7 +97,19 @@ const prefetchMap: Record<string, () => Promise<unknown>> = {
 // the map lookup too).
 const prefetched = new Set<string>()
 
+// Pages whose data is slow to arrive (about 1 s per call on the server): their first calls start on hover too, not only the chunk.
+// The data module is imported on demand, so none of it lands in the main bundle. prefetchQuery skips data that is still fresh.
+const dataPrefetchMap: Record<string, () => Promise<unknown>> = {
+  '/products': () =>
+    Promise.all([import('../features/products/productAreaDashboard.data'), import('../api/queryClient')]).then(([m, q]) => m.prefetchProductArea(q.queryClient, 0)),
+  '/services/area': () =>
+    Promise.all([import('../features/products/productAreaDashboard.data'), import('../api/queryClient')]).then(([m, q]) => m.prefetchProductArea(q.queryClient, 1)),
+}
+
 export function prefetchRoute(path: string): void {
+  dataPrefetchMap[path]?.().catch(() => {
+    // only an optimisation: the page asks again when it opens
+  })
   if (prefetched.has(path)) return
   const importer = prefetchMap[path]
   if (!importer) return

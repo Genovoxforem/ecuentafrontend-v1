@@ -307,7 +307,7 @@ export function useUserMobiles(ids: number[]) {
   const cards = useQueries({ queries: ids.map((id) => ({ ...profileQuery(id), staleTime: 1000 * 60 * 5 })) })
   const mobileOf = (card: RawUserProfileResponse | undefined) => card?.user.user_mobile ?? ''
   const mobiles = new Map(ids.map((id, i) => [id, mobileOf(cards[i]?.data)]))
-  const loadMobiles = async (all: number[]) => new Map(await Promise.all(all.map(async (id) => [id, mobileOf(await queryClient.fetchQuery({ ...profileQuery(id), staleTime: 1000 * 60 * 5 }))] as const)))
+  const loadMobiles = async (all: number[]) => new Map(await Promise.all(all.map(async (id) => [id, mobileOf(await queryClient.query({ ...profileQuery(id), staleTime: 1000 * 60 * 5 }))] as const)))
   return { mobiles, loadMobiles }
 }
 

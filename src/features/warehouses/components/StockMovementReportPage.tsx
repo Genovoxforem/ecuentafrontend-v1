@@ -1,20 +1,21 @@
 import { useState } from 'react'
-import { ListChecks, Loader2, AlertTriangle, Search } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Loader2, AlertTriangle, Search } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { Th, TheadRow } from '../../../shared/components/table/SortableTh'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
+import { TableExportButtons } from '../../../shared/components/TableExportButtons'
 import { useProductOptions } from '../../products/products.queries'
 import { useBoxBreakWarehouses } from '../boxBreak.queries'
 import { useStockMovementReport } from '../stockMovementReport.queries'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 
+// The live card opens on the current month (en-CA formats as YYYY-MM-DD).
 function defaultDateRange() {
-  const end = new Date()
-  const start = new Date()
-  start.setDate(start.getDate() - 90)
-  const iso = (d: Date) => d.toISOString().slice(0, 10)
-  return { dateStart: iso(start), dateEnd: iso(end) }
+  const now = new Date()
+  const day = (d: Date) => d.toLocaleDateString('en-CA')
+  return { dateStart: day(new Date(now.getFullYear(), now.getMonth(), 1)), dateEnd: day(new Date(now.getFullYear(), now.getMonth() + 1, 0)) }
 }
 
 const COLUMNS = ['Date', 'Particulars', 'Invoice/Order No.', 'Stock In', 'Stock Out', 'Closing Stock']
@@ -22,7 +23,9 @@ const COLUMNS = ['Date', 'Particulars', 'Invoice/Order No.', 'Stock In', 'Stock 
 export function StockMovementReportPage() {
   const { data: products } = useProductOptions()
   const { data: warehouses } = useBoxBreakWarehouses()
-  const [productId, setProductId] = useState('')
+  // ?product= comes from the "Card" links of the stock list and the barcode scan.
+  const [params] = useSearchParams()
+  const [productId, setProductId] = useState(params.get('product') ?? '')
   const [warehouseId, setWarehouseId] = useState('')
   const [{ dateStart, dateEnd }, setDateRange] = useState(defaultDateRange)
   const [draft, setDraft] = useState(defaultDateRange())
@@ -39,11 +42,6 @@ export function StockMovementReportPage() {
 
   return (
     <div className="space-y-4">
-      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-        <ListChecks size={20} className="text-brand" /> Stock Movement Report
-      </h2>
-      <p className="text-sm text-text-faint -mt-2">A stock card for one product — opening balance, every movement in the range, and a running closing balance.</p>
-
       <Card className="!h-auto">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 items-end">
           <div className="xl:col-span-2">
@@ -63,18 +61,29 @@ export function StockMovementReportPage() {
             <input type="date" value={draft.dateEnd} onChange={(e) => setDraft((d) => ({ ...d, dateEnd: e.target.value }))} className={inputCls + ' w-full'} />
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setDateRange(draft)}
-          disabled={!productId}
-          className="mt-3 flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50"
-        >
-          {isFetching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />} Run Report
-        </button>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setDateRange(draft)}
+            disabled={!productId}
+            className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50"
+          >
+            {isFetching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />} Show card
+          </button>
+          {report && (
+            <TableExportButtons
+              title="Stock card"
+              getExportData={() => ({ headers: COLUMNS, rows: report.rows.map((r) => [r.date, r.particulars, r.invoiceNo, String(r.stockIn), String(r.stockOut), String(r.closingStock)]) })}
+            />
+          )}
+        </div>
       </Card>
 
       {!productId && (
-        <Card className="!h-auto flex items-center justify-center py-10 text-sm text-text-faint italic">Select a product to run the report.</Card>
+        <Card className="!h-auto items-center py-10 text-center">
+          <p className="font-semibold text-text!">Pick a product</p>
+          <p className="mt-1 text-sm text-text-muted">The card shows the opening balance, each movement and the running balance.</p>
+        </Card>
       )}
 
       {isError && productId && (

@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { LoaderCircle } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowLeft, LoaderCircle } from 'lucide-react'
 import { ROUTES } from '../../../routes'
+import { MultiSelectDropdown } from '../../reports/components/ReportWidgets'
 import { useCustomerLookups } from '../../customers/thirdPartyOptions.queries'
 import { useCategories } from '../../customers/categories.queries'
 import { useCreateWarehouseReal, useWarehouses } from '../warehouseExtras.queries'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
 
 const inputCls = 'w-full h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 const areaCls = 'w-full min-h-9 px-3 py-1.5 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
@@ -24,11 +24,9 @@ function Field({ label, required, children }: { label: string; required?: boolea
   )
 }
 
-// The live "New warehouse / Stock Location" page (product/stock/card.php?action=create) is one page: Ref.*, Short name
-// location, Add in | Zip Code, Description, Address | City, Country, Phone | Fax, Status | Tags/categories, then Create
-// and Cancel. "Add in" offers "Select a warehouse" and the warehouses, with the first warehouse chosen, as the live
-// select does; Country starts on Zambia. The tag choices are the product tags, the list the live form shows. Saved
-// through product/stock/fapi/warehouse.php (warehouseExtras.queries.ts).
+// The "New warehouse" screen of the live Warehouse Workspace (product/stock/workspace/index.php#/warehouses/new): Ref*, short name, parent
+// ("— None —" unless chosen), description and status on the left; address, zip and town, country (Zambia unless changed), phone and fax,
+// and tags on the right. Saved through product/stock/fapi/warehouse.php (warehouseExtras.queries.ts).
 export function WarehouseCreateForm() {
   const navigate = useNavigate()
   const createWarehouse = useCreateWarehouseReal()
@@ -38,7 +36,7 @@ export function WarehouseCreateForm() {
 
   const [ref, setRef] = useState('')
   const [shortName, setShortName] = useState('')
-  const [fkParent, setFkParent] = useState<string | null>(null)
+  const [fkParent, setFkParent] = useState('')
   const [zip, setZip] = useState('')
   const [description, setDescription] = useState('')
   const [address, setAddress] = useState('')
@@ -50,19 +48,15 @@ export function WarehouseCreateForm() {
   const [tags, setTags] = useState<string[]>([])
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    if (fkParent === null && existingWarehouses.length) setFkParent(String(existingWarehouses[0].id))
-  }, [existingWarehouses, fkParent])
-
-  function handleCreate(e: React.FormEvent) {
+  function handleCreate(e: React.SubmitEvent) {
     e.preventDefault()
-    if (!ref.trim()) return setError('Ref. is required!')
+    if (!ref.trim()) return setError('Ref is required.')
     setError('')
     createWarehouse.mutate(
       {
         ref: ref.trim(),
         shortName,
-        fkParent: fkParent && fkParent !== '-1' ? fkParent : '',
+        fkParent,
         description,
         address,
         zip,
@@ -81,84 +75,80 @@ export function WarehouseCreateForm() {
   }
 
   return (
-    <form onSubmit={handleCreate} className="space-y-3">
-      {error && <p className="text-sm font-medium text-danger">{error}</p>}
-      <Card>
-        <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-3">
-          <Field label="Ref." required>
-            <input value={ref} onChange={(e) => setRef(e.target.value)} autoFocus className={inputCls} />
-          </Field>
-          <Field label="Short name location">
-            <input value={shortName} onChange={(e) => setShortName(e.target.value)} className={inputCls} />
-          </Field>
-          <Field label="Add in">
-            <select value={fkParent ?? '-1'} onChange={(e) => setFkParent(e.target.value)} className={inputCls}>
-              <option value="-1">Select a warehouse</option>
-              {existingWarehouses.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.ref}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Zip Code">
-            <input value={zip} onChange={(e) => setZip(e.target.value)} autoComplete="off" className={inputCls} />
-          </Field>
-          <Field label="Description">
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={1} className={areaCls} />
-          </Field>
-          <Field label="Address">
-            <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={1} className={areaCls} />
-          </Field>
-          <Field label="City">
-            <input value={city} onChange={(e) => setCity(e.target.value)} autoComplete="off" className={inputCls} />
-          </Field>
-          <Field label="Country">
-            <select value={countryId} onChange={(e) => setCountryId(e.target.value)} className={inputCls}>
-              {(lookups?.countries ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code ? `${c.label} (${c.code})` : c.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Phone">
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} />
-          </Field>
-          <Field label="Fax">
-            <input value={fax} onChange={(e) => setFax(e.target.value)} className={inputCls} />
-          </Field>
-          <Field label="Status">
-            <select value={status} onChange={(e) => setStatus(e.target.value as 'Open' | 'Closed')} className={inputCls}>
-              <option value="Closed">Closed</option>
-              <option value="Open">Open</option>
-            </select>
-          </Field>
-          <div className="hidden md:block" />
-          <Field label="Tags/categories">
-            <select
-              multiple
-              value={tags}
-              onChange={(e) => setTags(Array.from(e.target.selectedOptions, (o) => o.value))}
-              className={`${areaCls} h-24`}
-            >
-              {(tagData?.items ?? []).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </Field>
+    <div className="flex flex-col gap-3">
+      <Link to={ROUTES.warehouseList} data-banner-keep className="inline-flex w-fit items-center gap-1.5 text-sm text-brand hover:underline">
+        <ArrowLeft size={14} /> Back
+      </Link>
+      <form onSubmit={handleCreate} className="rounded-xl border border-border bg-surface-alt p-4">
+        <h3 className="mb-3 text-sm font-bold text-text">New warehouse</h3>
+        {error && <p role="alert" className="mb-3 text-sm font-medium text-danger">{error}</p>}
+        <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
+          <div className="flex flex-col gap-3">
+            <Field label="Ref" required>
+              <input value={ref} onChange={(e) => setRef(e.target.value)} autoFocus className={inputCls} />
+            </Field>
+            <Field label="Short name of location">
+              <input value={shortName} onChange={(e) => setShortName(e.target.value)} className={inputCls} />
+            </Field>
+            <Field label="Parent warehouse">
+              <select value={fkParent} onChange={(e) => setFkParent(e.target.value)} className={inputCls}>
+                <option value="">— None —</option>
+                {existingWarehouses.map((w) => (
+                  <option key={w.id} value={w.id}>{w.ref}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Description">
+              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={4} className={areaCls} />
+            </Field>
+            <Field label="Status">
+              <select value={status} onChange={(e) => setStatus(e.target.value as 'Open' | 'Closed')} className={inputCls}>
+                <option value="Open">Open</option>
+                <option value="Closed">Closed</option>
+              </select>
+            </Field>
+          </div>
+          <div className="flex flex-col gap-3">
+            <Field label="Address">
+              <textarea value={address} onChange={(e) => setAddress(e.target.value)} rows={2} className={areaCls} />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Zip">
+                <input value={zip} onChange={(e) => setZip(e.target.value)} autoComplete="off" className={inputCls} />
+              </Field>
+              <Field label="Town">
+                <input value={city} onChange={(e) => setCity(e.target.value)} autoComplete="off" className={inputCls} />
+              </Field>
+            </div>
+            <Field label="Country">
+              <select value={countryId} onChange={(e) => setCountryId(e.target.value)} className={inputCls}>
+                {(lookups?.countries ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
+                ))}
+              </select>
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Phone">
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} />
+              </Field>
+              <Field label="Fax">
+                <input value={fax} onChange={(e) => setFax(e.target.value)} className={inputCls} />
+              </Field>
+            </div>
+            {/* Not a Field: its <label> would pass every click in the list to the button. */}
+            <div className="text-sm text-text-muted">
+              <span className="mb-1 block">Tags / categories</span>
+              <MultiSelectDropdown label="Tags / categories" allLabel="Select tags" minWidth="w-full" value={tags} onChange={setTags} options={(tagData?.items ?? []).map((t) => ({ value: String(t.id), label: t.label }))} />
+            </div>
+          </div>
         </div>
-      </Card>
-      <div className="flex justify-end gap-2">
-        <button type="submit" disabled={createWarehouse.isPending} className="flex items-center gap-1.5 rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60">
-          {createWarehouse.isPending && <LoaderCircle size={14} className="animate-spin" />} Create
-        </button>
-        <button type="button" onClick={() => navigate(-1)} className="rounded-md bg-danger px-4 py-2 text-sm font-medium text-white hover:opacity-90">
-          Cancel
-        </button>
-      </div>
-    </form>
+        <div className="mt-4 flex justify-end gap-2">
+          <Link to={ROUTES.warehouseList} className="rounded-lg border border-input-border px-4 py-2 text-sm font-medium text-text-muted hover:bg-surface-hover">Cancel</Link>
+          <button type="submit" disabled={createWarehouse.isPending} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60">
+            {createWarehouse.isPending && <LoaderCircle size={14} className="animate-spin" />} Create warehouse
+          </button>
+        </div>
+      </form>
+    </div>
   )
 }

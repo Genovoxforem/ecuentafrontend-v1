@@ -12,6 +12,7 @@ export function PurchaseStatsPage({
   title,
   entityLabel,
   countLabel,
+  chartTitles,
   categoryLabel,
   thirdPartyOnly,
   hideAverageChart,
@@ -21,6 +22,8 @@ export function PurchaseStatsPage({
   entityLabel: string
   /** the classic count column when it is not "Number Of <entity>" */
   countLabel?: string
+  /** the classic chart headings when they do not name the entity */
+  chartTitles?: { count: string; amount: string }
   categoryLabel?: string
   thirdPartyOnly?: boolean
   hideAverageChart?: boolean
@@ -46,5 +49,5 @@ export function PurchaseStatsPage({
     status: { value: status, onChange: setStatus, options: [] },
   }
 
-  return <SalesStatsPage icon={ChartPie} title={title} labels={{ count: countLabel ?? `Number Of ${entityLabel}`, countChart: `Number Of ${entityLabel} By Month`, amountChart: `Amount Of ${entityLabel} By Month (Excl. Tax)`, averageChart: 'Average Amount' }} stats={stats} isLoading={isLoading} year={year} onYearChange={setYear} filters={filters} onRefresh={() => refetch()} categoryLabel={categoryLabel} thirdPartyOnly={thirdPartyOnly} hideAverageChart={hideAverageChart} />
+  return <SalesStatsPage icon={ChartPie} title={title} labels={{ count: countLabel ?? `Number Of ${entityLabel}`, countChart: chartTitles?.count ?? `Number Of ${entityLabel} By Month`, amountChart: chartTitles?.amount ?? `Amount Of ${entityLabel} By Month (Excl. Tax)`, averageChart: 'Average Amount' }} stats={stats} isLoading={isLoading} year={year} onYearChange={setYear} filters={filters} onRefresh={() => refetch()} categoryLabel={categoryLabel} thirdPartyOnly={thirdPartyOnly} hideAverageChart={hideAverageChart} />
 }

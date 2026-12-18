@@ -21,6 +21,8 @@ export interface StatsView {
   selectedYear: string
   table: StatsResultsTable | null
   charts: StatsChart[]
+  // The headline figures of the live page: the selected year's sums, and the year before for the project count.
+  totals?: { count: number; previous: number; amount: number; weighted: number }
 }
 
 const first = (r: Row, ...keys: string[]) => {
@@ -34,9 +36,12 @@ export function yearChoices(selected: number, rows: Row[]) {
   return [...years].sort((a, b) => b - a).map((y) => ({ value: String(y), label: String(y) }))
 }
 
-const chart = (title: string, rows: Monthly[], year: number): StatsChart => ({
+const sum = (rows: Monthly[], key: 'current' | 'previous') => rows.reduce((a, r) => a + (Number(r[key]) || 0), 0)
+const amountCell = (v: string) => (v === '' ? '' : Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+
+const chart = (title: string, rows: Monthly[], year: number, type: StatsChart['type'] = 'bar'): StatsChart => ({
   title,
-  type: 'bar',
+  type,
   labels: rows.map((r) => r.month),
   datasets: [
     { label: String(year - 1), data: rows.map((r) => Number(r.previous) || 0) },
@@ -45,15 +50,28 @@ const chart = (title: string, rows: Monthly[], year: number): StatsChart => ({
 })
 
 export async function loadProjectStats(year?: string, socid?: string): Promise<StatsView> {
-  const d = await fapiGet<{ year: number; nb_by_month: Monthly[]; amount_by_month: Monthly[]; weighted_by_month: Monthly[]; by_year: Row[] }>('/projet/fapi/stats.php', { year: year || undefined, socid: socid || undefined })
+  const d = await fapiGet<{ year: number; by_status?: Row[]; nb_by_month: Monthly[]; amount_by_month: Monthly[]; weighted_by_month: Monthly[]; by_year: Row[] }>('/projet/fapi/stats.php', { year: year || undefined, socid: socid || undefined })
+  // by_status rows have not been seen (no lead on newecuenta); the live page reads {label, count}.
+  const byStatus = d.by_status ?? []
   return {
     yearOptions: yearChoices(d.year, d.by_year),
     selectedYear: String(d.year),
     table: {
-      headers: ['Year', 'Number of projects', 'Lead amount', 'Average lead amount', 'Weighted lead amount'],
-      rows: d.by_year.map((r) => [first(r, 'year'), first(r, 'nb', 'count', 'number', 'total'), first(r, 'amount', 'total_amount', 'lead_amount'), first(r, 'average', 'avg', 'average_amount'), first(r, 'weighted', 'weighted_amount')]),
+      headers: ['Year', 'Projects', 'Opportunity amount', 'Weighted'],
+      rows: d.by_year.map((r) => [first(r, 'year'), first(r, 'count', 'nb', 'number'), amountCell(first(r, 'total', 'amount', 'total_amount')), amountCell(first(r, 'weighted', 'weighted_amount'))]),
     },
-    charts: [chart('No. of created projects by month', d.nb_by_month, d.year), chart('Lead amount by month', d.amount_by_month, d.year), chart('Weighted lead amount by month', d.weighted_by_month, d.year)],
+    charts: [
+      chart('Projects by month', d.nb_by_month, d.year),
+      chart('Opportunity amount by month', d.amount_by_month, d.year, 'line'),
+      {
+        title: 'Open leads by status',
+        type: 'doughnut',
+        centerLabel: 'Leads',
+        labels: byStatus.map((r) => first(r, 'label', 'status')),
+        datasets: [{ label: 'Leads', data: byStatus.map((r) => Number(first(r, 'count', 'nb')) || 0) }],
+      },
+    ],
+    totals: { count: sum(d.nb_by_month, 'current'), previous: sum(d.nb_by_month, 'previous'), amount: sum(d.amount_by_month, 'current'), weighted: sum(d.weighted_by_month, 'current') },
   }
 }
 
@@ -64,6 +82,7 @@ export async function loadTaskStats(year?: string): Promise<StatsView> {
     selectedYear: String(d.year),
     table: { headers: ['Year', 'Number of tasks'], rows: d.by_year.map((r) => [first(r, 'year'), first(r, 'nb', 'count', 'number', 'total')]) },
     charts: [chart('No. of created tasks by month', d.nb_by_month, d.year)],
+    totals: { count: sum(d.nb_by_month, 'current'), previous: sum(d.nb_by_month, 'previous'), amount: 0, weighted: 0 },
   }
 }
 

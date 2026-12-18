@@ -31,7 +31,7 @@ const splitIso = (prefix: string, iso: string | null): Record<string, string> =>
 // The same table the page showed (Accounting account / Debit / Credit / Balance, then a totals row), so the list page renders it as before.
 export function mapBalanceFapi(data: FapiBalance): LegacyTable {
   return {
-    headers: ['Accounting account', 'Debit', 'Credit', 'Balance'],
+    headers: ['Account', 'Debit', 'Credit', 'Balance'],
     filters: [null, null, null, null],
     rows: data.accounts.map((a) => [cell(`${a.numero_compte} - ${a.account_label}`), cell(formatMoney(a.debit)), cell(formatMoney(a.credit)), cell(formatMoney(a.balance))]),
     totals: [[cell('Total'), cell(formatMoney(data.totals.debit)), cell(formatMoney(data.totals.credit)), cell(formatMoney(data.totals.balance))]],

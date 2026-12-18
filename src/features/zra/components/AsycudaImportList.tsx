@@ -282,42 +282,8 @@ export function AsycudaImportList() {
           </div>
         )}
 
-        {/* the classic filter card (the declaration reference number and Filter) with the count card beside it */}
+        {/* one toolbar row: rows per page, the classic declaration reference filter, search, Clear and the export icons; the count card beside it */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_minmax(180px,190px)]">
-        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface-alt px-4 py-3">
-          <label className="min-w-0 flex-1 text-xs font-medium text-text-muted">
-            <span className="mb-0.5 block">Declaration reference number</span>
-            <input
-              type="text"
-              value={declRefInput}
-              onChange={(e) => setDeclRefInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  setPage(1)
-                  setDeclRefFilter(declRefInput.trim())
-                }
-              }}
-              placeholder="e.g. INV/2026/00234/U"
-              className="h-9 w-full px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => {
-              setPage(1)
-              setDeclRefFilter(declRefInput.trim())
-            }}
-            className="px-4 h-9 rounded-md text-sm font-medium bg-brand text-white hover:opacity-90"
-          >
-            Filter
-          </button>
-        </div>
-        <div className="rounded-xl border border-border bg-surface-alt px-4 py-3">
-          <p className="text-xs font-bold uppercase tracking-wide text-text-muted">Import items</p>
-          <p className="mt-1 text-2xl font-bold text-text">{totalCount ?? '–'}</p>
-          <p className="mt-0.5 text-xs text-text-muted">pending ZRA import</p>
-        </div>
-        </div>
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-alt px-4 py-3">
           <select
             aria-label="Rows per page"
@@ -334,7 +300,31 @@ export function AsycudaImportList() {
               </option>
             ))}
           </select>
-          <TableExportButtons title="ZRA ASYCUDA Import Items" getExportData={getExportData} formats={['csv', 'pdf']} />
+            <input
+              type="text"
+              value={declRefInput}
+              onChange={(e) => setDeclRefInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  setPage(1)
+                  setDeclRefFilter(declRefInput.trim())
+                }
+              }}
+              placeholder="Declaration reference number"
+              aria-label="Declaration reference number"
+              title="Declaration reference number"
+              className="h-9 w-56 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30"
+            />
+          <button
+            type="button"
+            onClick={() => {
+              setPage(1)
+              setDeclRefFilter(declRefInput.trim())
+            }}
+            className="px-4 h-9 rounded-md text-sm font-medium bg-brand text-white hover:opacity-90"
+          >
+            Filter
+          </button>
           <input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
@@ -355,6 +345,14 @@ export function AsycudaImportList() {
           >
             <X size={13} /> Clear
           </button>
+          {/* the export icons at the right end of the toolbar, as on every table */}
+          <TableExportButtons title="ZRA ASYCUDA Import Items" getExportData={getExportData} formats={['csv', 'pdf']} />
+        </div>
+        <div className="rounded-xl border border-border bg-surface-alt px-4 py-3">
+          <p className="text-xs font-bold uppercase tracking-wide text-text-muted">Import items</p>
+          <p className="mt-1 text-2xl font-bold text-text">{totalCount ?? '–'}</p>
+          <p className="mt-0.5 text-xs text-text-muted">pending ZRA import</p>
+        </div>
         </div>
       </div>
 

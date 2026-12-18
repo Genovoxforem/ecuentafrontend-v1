@@ -665,6 +665,9 @@ function ProductForm({
               <label className="flex items-center gap-1 text-sm text-brand">Enable On Website</label>
               <button
                 type="button"
+                role="switch"
+                aria-checked={isWebsite}
+                aria-label="Enable On Website"
                 onClick={() => setIsWebsite((v) => !v)}
                 className={`w-9 h-5 rounded-full transition-colors ${isWebsite ? 'bg-brand' : 'bg-surface-alt'}`}
               >

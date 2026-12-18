@@ -20,6 +20,10 @@ export interface ExchangeFilters {
   dateStart: string
   dateEnd: string
   account: string
+  // live 'Foreign currencies only' (fx_reval.php foreign_only, 1 when not sent)
+  foreignOnly: boolean
+  // live 'Export state' select: '' = All, 'unexported' = Not exported, 'exported' = Exported (fx_reval.php export_state, rows narrow since 18 Dec 2026)
+  exportState: '' | 'unexported' | 'exported'
 }
 
 export interface ExchangeRequest {
@@ -52,7 +56,7 @@ interface FxAnswer {
   totals: { debit: number; credit: number; gain_loss: number }
   revaluation_date: string
   base_currency: string
-  filters: { currency: string; date_start: string | null; date_end: string | null; account_end: string }
+  filters: { currency: string; date_start: string | null; date_end: string | null; account_end: string; foreign_only?: number; export_state?: string }
 }
 
 const money = (n: number) => formatMoney(n)
@@ -80,6 +84,10 @@ export function mapFxReval(d: FxAnswer, accountOptions: ExchangeList['accountOpt
     headers: ['Num. Transaction', 'Date', 'Accounting Doc.', 'Account', 'Currency', 'Exchange rate', 'Debit', 'Credit', 'New accounting amount', 'Unrealized gain/loss'],
     rows,
     totals: { debit: money(d.totals.debit), credit: money(d.totals.credit) },
+    count: d.pagination.total,
+    sums: { debit: d.totals.debit, credit: d.totals.credit, gainLoss: d.totals.gain_loss, gains: d.items.filter((i) => i.gain_loss > 0).reduce((n, i) => n + i.gain_loss, 0), losses: d.items.filter((i) => i.gain_loss < 0).reduce((n, i) => n - i.gain_loss, 0) },
+    revaluationDate: d.revaluation_date,
+    baseCurrency: d.base_currency,
     filters: { currency: d.filters.currency, dateStart: d.filters.date_start ?? '', dateEnd: d.filters.date_end ?? '', account: d.filters.account_end, exchangeDate: d.revaluation_date },
     accountOptions,
     limit: d.pagination.limit,
@@ -94,8 +102,11 @@ export function mapFxReval(d: FxAnswer, accountOptions: ExchangeList['accountOpt
 export function fxParams(req: ExchangeRequest) {
   return {
     search_currency_code: req.filters.currency.trim() || undefined,
-    date_start: req.filters.dateStart || undefined,
-    date_end: req.filters.dateEnd || undefined,
+    // the endpoint reads search_date_start / search_date_end (GET-checked 17 Dec 2026: date_start / date_end are ignored, so the old date filter did nothing)
+    search_date_start: req.filters.dateStart || undefined,
+    search_date_end: req.filters.dateEnd || undefined,
+    foreign_only: req.filters.foreignOnly ? 1 : 0,
+    export_state: req.filters.exportState || undefined,
     account_end: req.filters.account || undefined,
     limit: req.limit ?? undefined,
     page: req.page,

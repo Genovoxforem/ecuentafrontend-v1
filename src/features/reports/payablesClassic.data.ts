@@ -17,18 +17,20 @@ import { useVendorCreditAging, useVendorRefundHistory } from './vendorAging.data
 export interface PurchaseOrderFilters {
   start: string
   end: string
-  salesRep: string
-  user: string
-  productCategory: string
+  vendor: string
+  author: string
+  status: string
+  billed: string
 }
 
 export interface PurchaseOrderPage extends TablePage {
-  options: { salesReps: ClassicOption[]; users: ClassicOption[]; productCategories: ClassicOption[] } & Record<string, ClassicOption[]>
+  options: { vendors: ClassicOption[]; authors: ClassicOption[]; statuses: ClassicOption[]; billed: ClassicOption[] } & Record<string, ClassicOption[]>
 }
 
 export function purchaseOrderFapiParams(f: PurchaseOrderFilters): Record<string, string | undefined> {
   const pick = (v: string, all: string[]) => (all.includes(v) ? undefined : v)
-  return { date_from: f.start, date_to: f.end, sales_rep: pick(f.salesRep, ['', '0']), user: pick(f.user, ['', '-1']), product_category: pick(f.productCategory, ['', '-1', '0']) }
+  // listreport.php filters (GET-checked 16 Dec 2026, echoed back in data.filters): vendor, author, status (1-4), billed (1 / 0)
+  return { date_from: f.start, date_to: f.end, vendor: pick(f.vendor, ['', '0']), author: pick(f.author, ['', '0']), status: pick(f.status, ['', '-1']), billed: pick(f.billed, ['']) }
 }
 
 export function usePurchaseOrderList(f: PurchaseOrderFilters) {
@@ -40,7 +42,7 @@ export function usePurchaseOrderList(f: PurchaseOrderFilters) {
       const o = d.options ?? {}
       return {
         table: fapiTable(d, (key, it) => (key === 'ref' && it.id ? ROUTES.purchaseOrderDetail.replace(':id', String(it.id)) : null)),
-        options: { salesReps: fapiOptions(o.sales_reps), users: fapiOptions(o.users), productCategories: fapiOptions(o.product_categories) },
+        options: { vendors: fapiOptions(o.vendors), authors: fapiOptions(o.authors), statuses: fapiOptions(o.status), billed: fapiOptions(o.billed) },
       }
     },
     staleTime: 30_000,

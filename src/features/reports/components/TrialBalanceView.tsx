@@ -7,6 +7,7 @@ import { quickPeriod, useFiscalStartMonth, useTrialBalance, type QuickPeriod, ty
 import { today } from '../reportFormat'
 import { Badge, inputCls, MiniStat, RangeBar, ReportError, ReportLoading } from './ReportWidgets'
 import { Title } from './ReceivablesReportViews'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 
 // Trial Balance as the classic page lays it out (compta/resultat/trial_balance_v2.php): the heading with the period and the Balanced badge, the filters
 // (report period, QuickPeriod, Account search, Show for all accounts, HideZeroBalances), the four summary cards and the grouped table. The figures come from
@@ -47,6 +48,8 @@ export function TrialBalanceView() {
 
   return (
     <div className="space-y-4">
+      {/* the live subtitle (16 Dec 2026) */}
+      <BannerNote>Opening balance, movements of the period and closing balance for every ledger account.</BannerNote>
       <Title icon={Scale}>Trial Balance</Title>
       <div className="text-center space-y-1">
         <p className="text-base font-bold text-text!">Trial Balance</p>

@@ -132,7 +132,7 @@ export function SubledgerReport() {
               </div>
             </div>
           <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
+            <table data-no-sort className="w-full text-sm">
               <thead className="sticky top-0 z-10">
                 <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
                   {COLUMNS.map((col) => (

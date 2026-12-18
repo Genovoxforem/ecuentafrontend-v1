@@ -16,7 +16,7 @@ const PER_PAGE_OPTIONS = [15, 25, 50, 100]
 // "Rebate Invoices (Value Credit Notes)": one row per rebate with its own ZRA status and message. The rows come from
 // custom/zra/fapi/rebate_list.php (see rebateList.data.ts), paged and searched by the server. Laid out as the classic custom/zra/rebate_list.php (11 Dec 2026):
 // the one-line description, the "Rebates" count card, the status segments, a search box with Clear and the "Sync selected to ZRA" / "New Rebate" title
-// buttons, the sortable Ref / Date / Customer / Amount TTC columns and the PDF / CSV exports (server files; on the "All" tab only, see rebateList.data.ts).
+// buttons, the sortable Ref / Date / Customer / Amount TTC columns and the PDF / CSV exports (server files, the status tab is sent as search_status, see rebateList.data.ts).
 //
 // Tick rebates and press "Sync selected to ZRA": that sends the ticked ids to the live ZRA gateway and answers per rebate
 // (shown below and, after the refresh, in each row's ZRA Status / ZRA Message), exactly like the backend page. Rebates the
@@ -37,7 +37,7 @@ export function RebateInvoicesList() {
     setExporting(format)
     setExportError('')
     try {
-      await downloadRebates(format, query.q, sort as RebateSort, query.dir)
+      await downloadRebates(format, query.q, sort as RebateSort, query.dir, tab)
     } catch (e) {
       setExportError(e instanceof Error ? e.message : 'Export failed')
     } finally {
@@ -233,8 +233,7 @@ export function RebateInvoicesList() {
                 key={f}
                 type="button"
                 onClick={() => void exportFile(f)}
-                disabled={exporting !== null || tab !== ''}
-                title={tab !== '' ? 'The server export does not filter by this tab yet; choose All to export.' : undefined}
+                disabled={exporting !== null}
                 className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-50"
               >
                 {exporting === f ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {f.toUpperCase()}

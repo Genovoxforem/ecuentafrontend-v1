@@ -5,13 +5,6 @@ import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 // four). list.php?type=project -> {type, type_id: 6, type_label: "Project tags", tree [], flat [], total, ...}; newecuenta has no project tag, so a row is read as
 // the other tag types' rows are (id, label, description, color, parent_id, count, children). create.php body {type, label, description, color (no #), parent_id,
 // visible}; 409 for a duplicate name at the same level.
-export interface ProjectCategoryRow {
-  id: number
-  label: string
-  color: string | null
-  dateCreation: string | null
-}
-
 interface Tag {
   id: number
   label: string
@@ -28,14 +21,6 @@ function flatten(nodes: Tag[], path = ''): Array<{ id: number; label: string; fu
   return nodes.flatMap((n) => {
     const full = path ? `${path} >> ${n.label}` : n.label
     return [{ id: n.id, label: n.label, full, color: n.color || null }, ...flatten(n.children ?? [], full)]
-  })
-}
-
-export function useProjectCategoriesList() {
-  return useQuery({
-    queryKey: ['projects', 'categories', 'list'],
-    queryFn: async (): Promise<ProjectCategoryRow[]> => flatten(await loadTree()).map((t) => ({ id: t.id, label: t.full, color: t.color, dateCreation: null })),
-    staleTime: 1000 * 30,
   })
 }
 

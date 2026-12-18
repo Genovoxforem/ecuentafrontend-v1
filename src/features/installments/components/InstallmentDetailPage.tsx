@@ -6,8 +6,8 @@ import { AssetKpi, Badge, Banner, Cur, EmptyState, FormDialog, KpiRow, NoticeStr
 import { DANGER_BTN, DANGER_GHOST_BTN, GHOST_BTN, PRIMARY_BTN, TD, TDR, TH, THR, ledgerPiecePath, useNotice } from '../../fixedAsset/assetUiHelpers'
 import { fmtDate, money } from '../../fixedAsset/assetModels'
 import { ROUTES } from '../../../routes'
-import { useDeletePlan, usePlanAction, usePlanDetail, useReversePayment } from '../installments.data'
-import { openInstallmentPdf } from '../installmentService'
+import { useDeletePlan, useDeliverPlan, usePlanAction, usePlanDetail, useReversePayment } from '../installments.data'
+import { downloadInstallmentFile, openInstallmentPdf } from '../installmentService'
 import { apiFailure, invoicePath, paymentName, payPath, planTabPath, receiptPath } from '../installmentHelpers'
 import { InstallmentHeading, Meter, QueryStates, StatusBadge } from './InstallmentUi'
 
@@ -35,10 +35,14 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
   const act = usePlanAction(id)
   const del = useDeletePlan()
   const reverse = useReversePayment()
+  const deliver = useDeliverPlan(id)
   const { notice, show } = useNotice()
-  const [dialog, setDialog] = useState<'cancel' | 'delete' | { reverse: number } | null>(null)
+  const [dialog, setDialog] = useState<'cancel' | 'delete' | 'deliver' | { reverse: number } | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const d = q.data
+  // live details.js: a credit note on the invoice closes the plan to payments, delivery and cancelling
+  const cnDone = !!d && (!!d.invoice.has_credit_note || (d.invoice.credit_notes ?? []).length > 0)
+  const cnRef = d ? (d.plan.credit_note_ref || d.invoice.credit_notes?.[0]?.ref || '') : ''
 
   async function run(job: () => Promise<unknown>, ok: string) {
     try {
@@ -75,35 +79,60 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
               <ArrowLeft size={14} /> All plans
             </Link>
             <div className="flex flex-wrap items-center gap-2">
-              {d.plan.status === 'active' && d.rights.pay && (
+              {!cnDone && d.plan.status === 'active' && d.rights.pay && (
                 <Link to={payPath(d.plan.id)} className={PRIMARY_BTN}>
                   Record payment
                 </Link>
               )}
-              {d.plan.status === 'draft' && d.rights.edit && (
+              {!cnDone && (d.plan.status === 'active' || d.plan.status === 'completed') && !d.plan.delivered && (
+                <button
+                  type="button"
+                  className={GHOST_BTN}
+                  disabled={!d.rights.edit || (d.plan.release_mode === 'completed' && d.plan.status !== 'completed')}
+                  title={!d.rights.edit ? 'You need the edit layby plans right.' : d.plan.release_mode === 'completed' && d.plan.status !== 'completed' ? 'Delivery is allowed once the plan is completed' : undefined}
+                  onClick={() => setDialog('deliver')}
+                >
+                  Deliver goods
+                </button>
+              )}
+              {!cnDone && d.plan.status === 'draft' && d.rights.edit && (
                 <button type="button" className={PRIMARY_BTN} disabled={act.isPending} onClick={() => run(() => act.mutateAsync({ action: 'validate' }), 'Plan validated.')}>
                   Validate plan
                 </button>
               )}
-              {d.plan.status === 'draft' && d.rights.delete && (
+              {!cnDone && d.plan.status === 'draft' && d.rights.delete && (
                 <button type="button" className={DANGER_GHOST_BTN} onClick={() => setDialog('delete')}>
                   Delete draft
                 </button>
               )}
-              {(d.plan.status === 'active' || d.plan.status === 'draft') && !d.plan.has_payments && d.rights.cancel && (
-                <button type="button" className={DANGER_BTN} onClick={() => setDialog('cancel')}>
+              {!cnDone && (d.plan.status === 'active' || d.plan.status === 'draft') && (
+                <button
+                  type="button"
+                  className={DANGER_BTN}
+                  disabled={!d.rights.cancel || !!d.plan.delivered}
+                  title={!d.rights.cancel ? 'You need the cancel layby plans right.' : d.plan.delivered ? 'Delivered plans need the goods returned to stock first' : undefined}
+                  onClick={() => setDialog('cancel')}
+                >
                   Cancel plan
                 </button>
               )}
               <Link to={invoicePath(d.invoice.id)} className={GHOST_BTN}>
                 View invoice
               </Link>
+              <button type="button" className={GHOST_BTN} onClick={() => run(() => downloadInstallmentFile('invoice_pdf.php', { id: d.plan.id }, `${d.invoice.ref}.pdf`), 'Invoice downloaded.')}>
+                Download invoice
+              </button>
               <button type="button" className={GHOST_BTN} onClick={() => window.print()}>
                 <Printer size={14} /> Print
               </button>
             </div>
           </div>
 
+          {cnDone && (
+            <Banner tone="bad">
+              Credit note <b>{cnRef}</b> done for invoice {d.invoice.ref} — this plan can no longer be paid, delivered or cancelled here.
+            </Banner>
+          )}
           {d.invoice.unallocated_payments > 0.004 && (
             <Banner tone="warn">
               {money(d.invoice.unallocated_payments)} {d.plan.currency} was paid on invoice {d.invoice.ref} outside this plan; it reduces the invoice balance but is not allocated to installments.
@@ -370,11 +399,30 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
       {d && dialog === 'cancel' && (
         <FormDialog
           title={`Cancel ${d.plan.ref}`}
-          items={[{ key: 'reason', label: 'Reason', required: true, full: true }]}
+          items={[
+            ...((d.cn_reasons ?? []).length ? [{ key: 'reason_code', label: 'Refund reason (ZRA)', type: 'select' as const, options: d.cn_reasons ?? [], blank: '— Select refund reason —', required: true, full: true }] : []),
+            { key: 'reason', label: 'Reason (kept in the history)', required: true, full: true },
+          ]}
           initial={{}}
           okLabel="Cancel plan"
           danger
-          intro="The schedule is kept for the record; the invoice becomes free for a new plan. Plans with payments must have them reversed first."
+          intro={
+            <>
+              A <b>credit note for the full invoice amount</b> ({money(d.plan.invoice_total)} {d.plan.currency}) is created, validated and submitted to ZRA, then applied to invoice {d.invoice.ref}.
+              {d.plan.paid > 0 ? (
+                <>
+                  {' '}
+                  <b>
+                    {money(d.plan.paid)} {d.plan.currency} already paid
+                  </b>{' '}
+                  stays with the customer as open credit; the recorded payments and receipts are kept.
+                </>
+              ) : (
+                ' No payments are recorded on this plan.'
+              )}
+              {(d.reservations ?? []).some((x) => x.status === 0) ? ' The stock reservation is released and the goods become sellable again.' : ''} The plan is cancelled only when ZRA accepts the credit note.
+            </>
+          }
           onSave={async (v) => {
             await act.mutateAsync({ action: 'cancel', body: v })
             show('Plan cancelled.')
@@ -382,6 +430,7 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
           onClose={() => setDialog(null)}
         />
       )}
+      {d && dialog === 'deliver' && <DeliverDialog d={d} onSave={(items, note) => deliver.mutateAsync({ items, note }).then(() => show('Goods delivered.'))} onClose={() => setDialog(null)} />}
       {d && dialog === 'delete' && (
         <FormDialog
           title={`Delete draft ${d.plan.ref}?`}
@@ -416,6 +465,39 @@ export function InstallmentDetailPage({ icon }: { icon: ComponentType<{ size?: n
   )
 }
 
+// Live details.js `deliver`: with stock reserved, one quantity per reservation line (max = what is held; a lower number is a partial delivery); with none, only the hand-over is recorded.
+function DeliverDialog({ d, onSave, onClose }: { d: NonNullable<ReturnType<typeof usePlanDetail>['data']>; onSave: (items: Array<{ reservation_id: number; qty: number }>, note: string) => Promise<unknown>; onClose: () => void }) {
+  const open = (d.reservations ?? []).filter((r) => r.status === 0)
+  const noteItem = { key: 'note', label: 'Delivery note (optional — kept in the history)', type: 'textarea' as const, full: true }
+  if (open.length === 0) {
+    return (
+      <FormDialog
+        title={`Deliver goods — ${d.plan.ref}?`}
+        items={[noteItem]}
+        initial={{}}
+        okLabel="Mark delivered"
+        intro="No stock is reserved on this plan (it was already deducted when the invoice was validated). Confirming only records the hand-over date and your login — no stock movement is created."
+        onSave={(v) => onSave([], v.note ?? '')}
+        onClose={onClose}
+      />
+    )
+  }
+  return (
+    <FormDialog
+      title={`Deliver goods — ${d.plan.ref}`}
+      items={[
+        ...open.map((r) => ({ key: `r${r.id}`, label: `${r.product}${r.label ? ` — ${r.label}` : ''} (${r.warehouse ?? ''}${r.batch ? ` · lot ${r.batch}` : ''}, max ${r.qty})`, type: 'num' as const })),
+        noteItem,
+      ]}
+      initial={Object.fromEntries(open.map((r) => [`r${r.id}`, String(r.qty)]))}
+      okLabel="Deliver"
+      intro="Physical stock is decreased by the quantities below and the reservation is released. Enter a lower quantity for a partial delivery."
+      onSave={(v) => onSave(open.map((r) => ({ reservation_id: r.id, qty: Number(v[`r${r.id}`]) || 0 })).filter((i) => i.qty > 0), v.note ?? '')}
+      onClose={onClose}
+    />
+  )
+}
+
 function Overview({ d }: { d: NonNullable<ReturnType<typeof usePlanDetail>['data']> }) {
   const { plan: p, invoice: inv } = d
   const events = [
@@ -438,6 +520,8 @@ function Overview({ d }: { d: NonNullable<ReturnType<typeof usePlanDetail>['data
     ['Currency', p.currency],
     ['Created', fmtDate(p.created)],
     ['Installments', `${p.counts.paid} paid · ${p.counts.partial} partial · ${p.counts.pending} pending · ${p.counts.overdue} overdue`],
+    ...(d.reservations?.length ? ([['Stock reservation', `${p.delivered ? `Delivered ${fmtDate(p.date_delivery ?? '')}` : 'Held in the shop'} · releases on ${p.release_mode === 'completed' ? 'plan completion' : 'delivery'}`]] as Array<[string, ReactNode]>) : []),
+    ...(p.credit_note_ref ? ([['Credit note', <Fragment key="cn"><b>{p.credit_note_ref}</b>{p.cancel_reason ? ` — ${p.cancel_reason}` : ''}</Fragment>]] as Array<[string, ReactNode]>) : []),
   ]
   return (
     <div className="grid gap-4 lg:grid-cols-2">
@@ -464,6 +548,52 @@ function Overview({ d }: { d: NonNullable<ReturnType<typeof usePlanDetail>['data
           ))}
         </ul>
       </Card>
+      {d.reservations && d.reservations.length > 0 && (
+        <Card className="!h-auto !p-0 overflow-auto lg:col-span-2">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border bg-surface">
+                <th className={TH}>Product</th>
+                <th className={TH}>Warehouse</th>
+                <th className={TH}>Lot</th>
+                <th className={THR}>Qty</th>
+                <th className={TH}>Status</th>
+                <th className={TH}>Released</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.reservations.map((r) => (
+                <tr key={r.id} className="border-b border-border last:border-0">
+                  <td className={TD}>
+                    <b>{r.product}</b> {r.label ?? ''}
+                  </td>
+                  <td className={TD}>{r.warehouse || '—'}</td>
+                  <td className={TD}>{r.batch || '—'}</td>
+                  <td className={TDR}>{r.qty}</td>
+                  <td className={TD}>
+                    <StatusBadge status={r.status === 0 ? 'reserved' : r.status === 2 ? 'delivered' : 'released'} />
+                  </td>
+                  <td className={TD}>
+                    {r.released ? (
+                      <>
+                        {fmtDate(r.released)}
+                        {r.released_by ? (
+                          <>
+                            {' '}
+                            by <b>{r.released_by}</b>
+                          </>
+                        ) : null}
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
     </div>
   )
 }

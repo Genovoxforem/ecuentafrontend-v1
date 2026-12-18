@@ -66,7 +66,7 @@ export function ClockInPanel({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="absolute right-0 mt-1 w-72 bg-surface border border-border rounded-lg shadow-xl z-30">
+    <div className="absolute right-0 top-full mt-1 w-72 bg-surface border border-border rounded-lg shadow-xl z-30">
       <div className="flex items-center justify-between p-3 border-b border-border">
         <span className="text-sm font-semibold text-text">Attendance</span>
         <button type="button" onClick={onClose} title="Close" className="p-1 rounded-md text-text-faint hover:bg-surface-alt">

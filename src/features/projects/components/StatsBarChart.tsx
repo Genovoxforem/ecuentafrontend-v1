@@ -36,7 +36,7 @@ export function StatsBarChart({ chart }: { chart: StatsChart }) {
           <div className="relative h-36 w-36 shrink-0 rounded-full" style={{ background: gradient }}>
             <div className={`absolute inset-5 grid place-content-center rounded-full bg-surface-alt text-center ${chart.type === 'pie' ? 'hidden' : ''}`}>
               <span className="text-lg font-bold text-text!">{total.toLocaleString()}</span>
-              <span className="text-xs text-text-faint">Total amount</span>
+              <span className="text-xs text-text-faint">{chart.centerLabel ?? 'Total amount'}</span>
             </div>
           </div>
           <div className="min-w-[180px] flex-1 space-y-2">

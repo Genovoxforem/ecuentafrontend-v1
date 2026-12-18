@@ -12,6 +12,8 @@ export interface SearchableSelectOption {
   // Optional extra plain text matched against the search query alongside
   // label (e.g. a product's ref/barcode) — doesn't render, search-only.
   keywords?: string
+  // Shown right after the label, both in the list and on the closed control (e.g. a language's code and flag).
+  suffix?: ReactNode
 }
 
 // A Select2-style combobox: click to open, type to filter, click-outside or Escape to close.
@@ -39,6 +41,8 @@ export function SearchableSelect({
   addNewLabel = 'Add New',
   className = '',
   panelMinWidth = 0,
+  ariaLabel,
+  disabled,
 }: {
   value: string
   onChange: (value: string) => void
@@ -49,6 +53,8 @@ export function SearchableSelect({
   className?: string
   // For a picker in a narrow table cell: the list opens at least this wide.
   panelMinWidth?: number
+  ariaLabel?: string
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -133,9 +139,15 @@ export function SearchableSelect({
         ref={buttonRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between rounded-lg border border-input-border bg-input-bg px-3 py-2.5 text-left text-sm text-text transition-shadow focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        disabled={disabled}
+        className="flex w-full items-center justify-between rounded-lg border border-input-border bg-input-bg px-3 py-2.5 text-left text-sm text-text transition-shadow focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand disabled:opacity-60"
       >
-        <span className={`truncate ${selected ? 'text-text' : 'text-text-faint'}`}>{selected ? selected.label : placeholder}</span>
+        <span className={`truncate ${selected ? 'text-text' : 'text-text-faint'}`}>
+          {selected ? selected.label : placeholder}
+          {selected?.suffix}
+        </span>
         {open ? <ChevronUp size={14} className="shrink-0 text-text-faint" /> : <ChevronDown size={14} className="shrink-0 text-text-faint" />}
       </button>
 
@@ -172,7 +184,10 @@ export function SearchableSelect({
                     valuesMatch(opt.value, value) ? 'bg-brand text-white' : i === highlight ? 'bg-surface-hover text-text' : 'text-text'
                   }`}
                 >
-                  <span>{opt.label}</span>
+                  <span>
+                    {opt.label}
+                    {opt.suffix}
+                  </span>
                   {opt.description && <span className={`text-xs ${valuesMatch(opt.value, value) ? 'text-white/80' : 'text-text-faint'}`}>{opt.description}</span>}
                 </button>
               ))}

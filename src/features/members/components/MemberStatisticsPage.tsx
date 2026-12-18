@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { loadSubscriptionsByMonth } from '../membersApi.data'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 import { MEMBER_PAGES, useMemberTables, type MemberPage } from '../membersClassic.data'
 import { MemberClassicTable } from './MemberClassicTable'
@@ -28,6 +31,39 @@ function StatsTab({ path, title }: { path: MemberPage; title: string }) {
   )
 }
 
+const SERIES = ['#397db9', '#25a580', '#bc9526', '#d9534f', '#8a94a6', '#88b337']
+
+function SubscriptionCharts() {
+  const q = useQuery({ queryKey: ['members', 'subscriptionsByMonth'], queryFn: loadSubscriptionsByMonth, staleTime: 60_000 })
+  if (!q.data) return null
+  const { years, count, amount } = q.data
+  const chart = (title: string, data: typeof count) => (
+    <div className="rounded-xl border border-border bg-surface-alt p-4">
+      <p className="mb-2 text-sm font-semibold text-text">{title}</p>
+      <div className="h-64">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey="month" />
+            <YAxis allowDecimals={false} />
+            <Tooltip />
+            <Legend />
+            {years.map((y, i) => (
+              <Line key={y} type="monotone" dataKey={String(y)} stroke={SERIES[i % SERIES.length]} dot={false} />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  )
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      {chart('Number of subscriptions', count)}
+      {chart('Amount of subscriptions', amount)}
+    </div>
+  )
+}
+
 export function MemberStatisticsPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]['key']>('subscriptions')
   const active = TABS.find((t) => t.key === tab) ?? TABS[0]
@@ -48,7 +84,7 @@ export function MemberStatisticsPage() {
         ))}
       </div>
       <StatsTab key={active.key} path={active.path} title={active.title} />
-      {active.key === 'subscriptions' && <p className="text-xs text-text-faint italic">The classic page also draws two charts here (Number of subscriptions, Amount of subscriptions); they are not drawn in this app.</p>}
+      {active.key === 'subscriptions' && <SubscriptionCharts />}
     </div>
   )
 }

@@ -4,6 +4,10 @@
   @custom-variant dark (&:where(.dark, .dark *):not(:where(.pos-light, .pos-light *)));
   /* Tall enough for a dashboard header to stay put and only its content to scroll (DashboardFrame). */
   @custom-variant tall (@media (min-height: 700px));
+  /* The two-column (desktop) sign-in: wide landscape screens. Phones and upright tablets, also a 1024px one, get the stacked layout (login.css). */
+  @custom-variant desk (@media (min-width: 1024px) and (orientation: landscape), (min-width: 1367px));
+  /* The two-column sign-in on a low screen (sideways tablet, small laptop): tighter, so it needs no scrolling. */
+  @custom-variant lowdesk (@media (min-width: 1024px) and (max-height: 760px));
 
   @theme {
     /* Emulates a browser zoom-out of ~24% total (0.8 x 0.9 x 1.05, applied in
@@ -374,6 +378,11 @@ html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) .b
   padding-left: 23px !important;
 }
 
+/* Same override for every input that leaves room for a leading icon: the generic input padding beats pl-7..pl-10. */
+html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) .blue-theme-shell input:is([class~='pl-7'], [class~='pl-8'], [class~='pl-9'], [class~='pl-10']) {
+  padding-left: 2rem !important;
+}
+
 html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) .blue-density-export {
   gap: 4px;
 }
@@ -489,7 +498,7 @@ html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) #r
   background-color: var(--color-brand);
 }
 
-html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) #route-page-content a.text-brand {
+html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) #route-page-content a.text-brand:not([class~='border']) {
   color: var(--blue-link) !important;
   text-decoration: underline;
   text-decoration-color: rgb(102 183 237 / 45%);
@@ -885,7 +894,7 @@ html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) #r
 }
 
 /* One height for form fields, everywhere (not the small inline ones in table cells). */
-html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) #route-page-content[data-page-banner='true'] :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='color']), select):not(table *) {
+html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) #route-page-content[data-page-banner='true'] :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='hidden'], [type='button'], [type='submit'], [type='reset'], [type='color']), select:not([multiple])):not(table *) {
   box-sizing: border-box;
   height: var(--page-control-height);
   min-height: var(--page-control-height);
@@ -1174,19 +1183,49 @@ html[data-theme='light'] aside:not(.pos-app aside) button[class~='text-brand'] s
   color: #ffffff !important;
 }
 
-/* One simple switch everywhere: slim pill track, white round knob, no extra chrome. */
-button[role='switch'] {
+/* One switch everywhere: 38x18 pill, 14px white knob, 2px inset. A real toggle is a button[role='switch'] with aria-checked; a track that
+   is not itself a button uses .ui-switch with data-state. The knob is the direct child span, placed from that state only. */
+html[data-theme] :is(button[role='switch'], .ui-switch) {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: flex-start !important;
+  flex-shrink: 0;
+  position: relative;
+  width: 38px !important;
+  height: 18px !important;
   min-height: 0 !important;
-  height: 1.5rem;
-  width: 2.75rem;
   padding: 0 !important;
   border: 0 !important;
   border-radius: 9999px !important;
   box-shadow: none !important;
+  background-color: #cbd5e1 !important;
   transition: background-color 0.2s ease;
 }
-button[role='switch'] > span {
-  box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+html:is([data-theme='dark'], [data-theme='blue-metal']) :is(button[role='switch'], .ui-switch) {
+  background-color: #475569 !important;
+}
+html[data-theme][data-theme] :is(button[role='switch'][aria-checked='true'], .ui-switch[data-state='on']) {
+  background-color: #2563eb !important;
+}
+/* A locked switch (always on, cannot be changed) stays grey. */
+html[data-theme][data-theme] .ui-switch.ui-switch[data-locked='true'] {
+  background-color: #94a3b8 !important;
+}
+html[data-theme] :is(button[role='switch'], .ui-switch) > span {
+  position: static !important;
+  left: auto !important;
+  translate: none !important;
+  width: 14px !important;
+  height: 14px !important;
+  margin: 0 !important;
+  border-radius: 9999px;
+  background-color: #ffffff !important;
+  box-shadow: none;
+  transform: translateX(2px) !important;
+  transition: transform 0.18s ease;
+}
+html[data-theme] :is(button[role='switch'][aria-checked='true'], .ui-switch[data-state='on']) > span {
+  transform: translateX(22px) !important;
 }
 
 /* Buttons in the page banner: roomier padding and a lighter, brighter fill. */
@@ -1197,29 +1236,6 @@ html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) .b
 }
 html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) .blue-theme-banner :is(button, a):is([class~='bg-brand'], .blue-theme-primary):not([role='switch']):hover {
   filter: none;
-}
-
-/* Compact switch: 36x20 track, 16px knob, position driven by aria-checked so every component agrees. */
-button[role='switch'] {
-  width: 2.25rem !important;
-  height: 1.25rem !important;
-  display: inline-flex;
-  align-items: center;
-}
-button[role='switch'] > span {
-  width: 1rem !important;
-  height: 1rem !important;
-  margin: 0 !important;
-  transform: translateX(0.125rem) !important;
-  transition: transform 0.18s ease;
-}
-button[role='switch'][aria-checked='true'] > span {
-  transform: translateX(1.125rem) !important;
-}
-button[role='switch'] > span {
-  translate: none !important;
-  left: auto !important;
-  position: static !important;
 }
 
 /* Footer added by shared/autoPaginate.ts to tables that do not page themselves. */
@@ -2021,11 +2037,6 @@ html[data-theme] .blue-density-footer {
   gap: 8px !important;
 }
 
-/* Switches: the "on" track uses the same blue as every primary button, in all themes (it was a different blue per theme). */
-html[data-theme] button[role='switch'][aria-checked='true'] {
-  background-color: #3b82f6 !important;
-}
-
 /* ==========================================================================
    Compact density: ONE tighter scale for every page, in Light, Dark and Blue
    Metal alike (these three themes used to drift apart: Dark had taller table
@@ -2459,4 +2470,190 @@ html:is([data-theme='light'], [data-theme='dark'], [data-theme='blue-metal']) ta
   table td {
     text-transform: capitalize;
   }
+}
+
+/* Sign-in on phone and tablet: the teal gradient button of the phone design (the app-wide solid-blue rule for gradient buttons stays on desktop). */
+@media (max-width: 1023px), (orientation: portrait) and (max-width: 1366px) {
+  html[data-theme][data-theme][data-theme] button.auth-submit[class] {
+    background: linear-gradient(90deg, #0e93a3, #05566e) !important;
+    border-radius: 14px !important;
+  }
+}
+
+/* A label drawn as a filled, selected choice (the Prospect / Customer tile) keeps its white text: the theme label rules above paint every label grey. */
+html[data-theme] label[class~='text-white'] {
+  color: #ffffff !important;
+}
+
+/* recharts draws its hover box white whatever the theme, which left the label unreadable on dark themes. */
+.recharts-default-tooltip {
+  background-color: var(--color-surface-alt) !important;
+  border-color: var(--color-border) !important;
+  border-radius: 8px;
+}
+.recharts-default-tooltip .recharts-tooltip-label {
+  color: var(--color-text) !important;
+}
+/* the block behind the hovered bar (#ccc by default) */
+.recharts-rectangle.recharts-tooltip-cursor {
+  fill: var(--color-surface-hover);
+}
+
+/* Headers made clickable by shared/autoSort.ts. */
+table th[data-auto-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
+table th[data-auto-sort]::after { content: '\2195'; margin-left: 0.3em; font-size: 0.9em; opacity: 0.55; }
+table th[data-auto-sort='asc']::after { content: '\2191'; opacity: 1; }
+table th[data-auto-sort='desc']::after { content: '\2193'; opacity: 1; }
+
+/* The four export tiles (Print, CSV, Excel, PDF) always sit at the right edge of their toolbar, on the same row (beside the rows-per-page select on a table). */
+.blue-density-export {
+  margin-left: auto;
+}
+
+/* ==========================================================================
+   Setup > Modules > Theme colour (ECUENTA_SINGLE_SIDEBAR_SKIN), painted the way the live screens paint it
+   (core/menus/ecumenu/css/ecumenu.css + ecumenu-skin-theme.css on newecuenta, 18 Dec 2026). The values are set on
+   <html> by src/features/settings/appSkin.ts: --sk-* = sidebar, --tb-* = top bar, --color-brand = theme colour.
+   Light theme: the sidebar and top bar take the skin. Dark themes: only the accent changes (live keeps the chrome
+   neutral dark) and primary buttons get dark text.
+   ========================================================================== */
+html[data-skin] {
+  /* the page colours, kept for the panels that open out of the coloured top bar */
+  --page-text: var(--color-text);
+  --page-text-muted: var(--color-text-muted);
+  --page-text-faint: var(--color-text-faint);
+  --page-border: var(--color-border);
+  --page-input-bg: var(--color-input-bg);
+  --page-input-border: var(--color-input-border);
+  --page-surface-hover: var(--color-surface-hover);
+  --page-surface-alt: var(--color-surface-alt);
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb, .app-sb-rail, .app-msb) {
+  --color-surface: var(--sk-head);
+  --color-surface-alt: var(--sk-hover);
+  --color-surface-hover: var(--sk-hover);
+  --color-text: var(--sk-fg);
+  --color-text-muted: var(--sk-mut);
+  --color-text-faint: var(--sk-mut);
+  --color-border: var(--sk-line);
+  --color-input-bg: var(--sk-hover);
+  --color-input-border: var(--sk-line);
+  --color-brand: var(--sk-acc);
+  --color-rail-bg: transparent;
+  color: var(--sk-fg);
+  border-color: var(--sk-line) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb, .app-sb-rail) {
+  background: var(--sk-rail) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb-panel, .app-msb-base) {
+  background: var(--sk-panel) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb, .app-msb) :is(button, a) {
+  color: var(--sk-fg) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb, .app-msb) :is(button, a) svg {
+  color: var(--sk-mut) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb, .app-msb) :is(button, a):hover {
+  background-color: var(--sk-hover) !important;
+  color: var(--sk-strong) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb, .app-msb) :is(button, a):hover svg {
+  color: var(--sk-strong) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb, .app-msb) :is(button[class~='text-brand'], a[class~='text-brand'], [class~='bg-white/10'], [class~='bg-white/15']) {
+  background-color: var(--sk-acc-bg) !important;
+  color: var(--sk-strong) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb, .app-msb) :is(button[class~='text-brand'], a[class~='text-brand']) svg {
+  color: var(--sk-strong) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] :is(.app-sb, .app-msb) span:is(.rounded-lg, .rounded-xl, .rounded-md):has(> svg) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] .app-msb [class*='text-white'] {
+  color: var(--sk-mut) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] .app-msb [class~='text-white'],
+html[data-theme='light'][data-skin-chrome][data-skin] .app-msb :is(h1, h2, h3) {
+  color: var(--sk-strong) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] .app-msb [class*='border-white'] {
+  border-color: var(--sk-line) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] .app-sb [class*='text-brand'],
+html[data-theme='light'][data-skin-chrome][data-skin] .app-msb [class*='text-(--color-accent-cyan'] {
+  color: var(--sk-acc) !important;
+}
+
+/* top bar */
+html[data-theme='light'][data-skin-chrome][data-skin] nav.app-topbar {
+  background: var(--tb-bg) !important;
+  border-bottom: 1px solid var(--tb-line) !important;
+  color: var(--tb-fg);
+  --color-text: var(--tb-fg);
+  --color-text-muted: var(--tb-mut);
+  --color-text-faint: var(--tb-mut);
+  --color-border: var(--tb-line);
+  --color-input-bg: var(--tb-field);
+  --color-input-border: var(--tb-line);
+  --color-surface-hover: var(--tb-field);
+  --color-surface-alt: var(--tb-field);
+}
+html[data-theme='light'][data-skin-chrome][data-skin] nav.app-topbar :is(button, a) > svg,
+html[data-theme='light'][data-skin-chrome][data-skin] nav.app-topbar :is(button, a):hover > svg,
+html[data-theme='light'][data-skin-chrome][data-skin] nav.app-topbar :is([class*='text-slate'], [class*='text-gray'], [class~='text-text'], [class~='text-text-muted']):not([class~='bg-surface'] *) {
+  color: var(--tb-fg) !important;
+}
+html[data-theme='light'][data-skin-chrome][data-skin] nav.app-topbar input::placeholder {
+  color: var(--tb-mut) !important;
+}
+/* the logo: the light theme darkens it for a white bar; on a dark skin bar it is drawn white, like the other bar content (--tb-fg) */
+html[data-theme='light'][data-skin-chrome='dark'][data-skin] nav.app-topbar img {
+  filter: brightness(0) invert(1) !important;
+}
+/* the panels that open out of the bar keep the page colours */
+html[data-theme='light'][data-skin-chrome][data-skin] nav.app-topbar [class~='bg-surface'] {
+  --color-text: var(--page-text);
+  --color-text-muted: var(--page-text-muted);
+  --color-text-faint: var(--page-text-faint);
+  --color-border: var(--page-border);
+  --color-input-bg: var(--page-input-bg);
+  --color-input-border: var(--page-input-border);
+  --color-surface-hover: var(--page-surface-hover);
+  --color-surface-alt: var(--page-surface-alt);
+  color: var(--page-text);
+}
+html[data-theme='light'][data-skin-chrome][data-skin] nav.app-topbar [class~='bg-surface'] :is(button, a) > svg {
+  color: #42526e !important;
+}
+
+/* the theme colour replaces the one primary-button colour above (live: .btn-primary / .butAction take --theme-color,
+   hover 85 % and pressed 75 % mixed with black), and the light theme's fixed blue on table links and focused fields */
+html[data-theme][data-theme][data-theme][data-skin-brand] :is(button, a):is([class~='bg-brand'], [class~='bg-blue-600'], [class~='bg-cyan-600'], [class*='bg-gradient-to-r'], .blue-theme-primary):not([role='switch'], :disabled, [aria-disabled='true']) {
+  background-color: var(--color-brand) !important;
+  border-color: var(--color-brand) !important;
+}
+html[data-theme][data-theme][data-theme][data-skin-brand] :is(button, a):is([class~='bg-brand'], [class~='bg-blue-600'], [class~='bg-cyan-600'], [class*='bg-gradient-to-r'], .blue-theme-primary):not([role='switch'], :disabled, [aria-disabled='true']):hover {
+  background-color: color-mix(in srgb, var(--color-brand) 85%, #000) !important;
+  border-color: color-mix(in srgb, var(--color-brand) 85%, #000) !important;
+}
+html[data-theme][data-theme][data-theme][data-skin-brand] :is(button, a):is([class~='bg-brand'], [class~='bg-blue-600'], [class~='bg-cyan-600'], [class*='bg-gradient-to-r'], .blue-theme-primary):not([role='switch'], :disabled, [aria-disabled='true']):active {
+  background-color: color-mix(in srgb, var(--color-brand) 75%, #000) !important;
+  border-color: color-mix(in srgb, var(--color-brand) 75%, #000) !important;
+}
+html[data-theme='light'][data-skin-brand] #route-page-content table a {
+  color: var(--color-brand) !important;
+}
+html[data-theme='light'][data-skin-brand] #route-page-content :is(input, select, textarea):focus {
+  border-color: var(--color-brand);
+}
+/* dark themes: the theme colour is the skin's light accent, so buttons filled with it get dark text (live: #0b1020) */
+html[data-theme][data-theme][data-theme][data-skin-brand][data-skin-accent='dark'] :is(button, a):is([class~='bg-brand'], [class~='bg-blue-600'], [class~='bg-cyan-600'], [class*='bg-gradient-to-r'], .blue-theme-primary):not([role='switch'], :disabled, [aria-disabled='true']),
+html[data-skin-accent='dark'][data-skin-brand] :is([class~='bg-brand'], [class~='bg-brand'] [class~='text-white']):not(.pos-app *) {
+  color: #0b1020 !important;
 }

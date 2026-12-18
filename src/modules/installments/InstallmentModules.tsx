@@ -2,6 +2,7 @@ import { CalendarClock, ChartColumn, CirclePlus, Receipt, Settings, WalletCards 
 import { InstallmentDashboardPage } from '../../features/installments/components/InstallmentDashboardPage'
 import { InstallmentListPage } from '../../features/installments/components/InstallmentListPage'
 import { InstallmentCreatePage } from '../../features/installments/components/InstallmentCreatePage'
+import { InstallmentExistingPage } from '../../features/installments/components/InstallmentExistingPage'
 import { InstallmentPaymentsPage } from '../../features/installments/components/InstallmentPaymentsPage'
 import { InstallmentReportsPage } from '../../features/installments/components/InstallmentReportsPage'
 import { InstallmentSettingsPage } from '../../features/installments/components/InstallmentSettingsPage'
@@ -12,6 +13,7 @@ import { InstallmentReceiptPage } from '../../features/installments/components/I
 export const InstallmentDashboardModule = () => <InstallmentDashboardPage icon={ChartColumn} />
 export const InstallmentListModule = () => <InstallmentListPage icon={CalendarClock} />
 export const InstallmentNewModule = () => <InstallmentCreatePage icon={CirclePlus} />
+export const InstallmentExistingModule = () => <InstallmentExistingPage icon={CirclePlus} />
 export const InstallmentDetailModule = () => <InstallmentDetailPage icon={CalendarClock} />
 export const InstallmentPayModule = () => <InstallmentPayPage icon={WalletCards} />
 export const InstallmentPaymentsModule = () => <InstallmentPaymentsPage icon={WalletCards} />

@@ -23,9 +23,10 @@ export interface LegacyFormFieldConfig {
 function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: React.ReactNode }) {
   return (
     <div>
-      <p className={`mb-1 text-xs font-medium ${required ? 'text-danger' : 'text-text-faint'}`}>
+      {/* like the shared FormField: the label in the normal text colour, only the required star in red */}
+      <p className="mb-1 text-xs font-medium text-text-faint">
         {label}
-        {required && '*'}
+        {required && <span className="text-danger">*</span>}
       </p>
       {children}
       {hint && <p className="mt-1 text-xs text-text-faint">{hint}</p>}

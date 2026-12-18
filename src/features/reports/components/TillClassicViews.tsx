@@ -1,4 +1,5 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, Info, Receipt, Search } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
@@ -183,8 +184,14 @@ function statusTone(text: string): 'success' | 'danger' | 'warning' | 'info' | '
   return 'neutral'
 }
 
-function ResultTable({ kind, table, query }: { kind: TillKind; table: TillTable; query: string }) {
+function ResultTable({ kind, table: all, query }: { kind: TillKind; table: TillTable; query: string }) {
   const [open, setOpen] = useState<Set<string>>(new Set())
+  // the live "Search rows" box over the table (16 Dec 2026)
+  const [needle, setNeedle] = useState('')
+  const table = useMemo(() => {
+    const n = needle.trim().toLowerCase()
+    return n ? { ...all, rows: all.rows.filter((r) => r.cells.some((c) => c.toLowerCase().includes(n))) } : all
+  }, [all, needle])
   const expandable = table.rows.some((r) => r.detailId)
   const statusCol = table.headers.indexOf('Status')
   const toggle = (id: string) =>
@@ -197,7 +204,11 @@ function ResultTable({ kind, table, query }: { kind: TillKind; table: TillTable;
     <Card className="!h-auto !p-0 overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 border-b border-border p-3">
         {table.heading && <h4 className="font-semibold text-text!">{table.heading}</h4>}
-        <div className="ml-auto"><TableExportButtons title={table.heading || (kind === 'sales' ? 'Till Sales Report' : 'Till Sessions Report')} getExportData={() => ({ headers: table.headers, rows: table.rows.map((r) => r.cells) })} /></div>
+        <div className="ml-auto flex items-center gap-3">
+          <input value={needle} onChange={(e) => setNeedle(e.target.value)} placeholder="Search rows" aria-label="Search rows" className={`${inputCls} w-56`} />
+          <span className="text-sm text-text-faint">{table.rows.length} rows</span>
+        </div>
+        <div><TableExportButtons title={table.heading || (kind === 'sales' ? 'Till Sales Report' : 'Till Sessions Report')} getExportData={() => ({ headers: table.headers, rows: table.rows.map((r) => r.cells) })} /></div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -259,7 +270,9 @@ function ResultTable({ kind, table, query }: { kind: TillKind; table: TillTable;
 
 function FilterField({ field, value, onChange }: { field: TillField; value: string[]; onChange: (v: string[]) => void }) {
   if (!field.options) {
-    return <input value={value[0] ?? ''} onChange={(e) => onChange([e.target.value])} className={`${inputCls} min-w-44`} aria-label={field.label} />
+    // the live placeholders (16 Dec 2026)
+    const placeholder = field.name === 'q' ? 'e.g. LPOS-26-0369' : field.name === 'product_search' ? 'Name or ref' : undefined
+    return <input value={value[0] ?? ''} onChange={(e) => onChange([e.target.value])} placeholder={placeholder} className={`${inputCls} min-w-44`} aria-label={field.label} />
   }
   if (field.multiple) return <MultiSelectDropdown label={field.label} options={field.options} value={value} onChange={onChange} />
   return (
@@ -275,7 +288,7 @@ function FilterField({ field, value, onChange }: { field: TillField; value: stri
 
 const valuesOf = (page: TillPage) => Object.fromEntries(page.fields.map((f) => [f.name, f.value])) as Record<string, string[]>
 
-function TillClassicView({ kind, title }: { kind: TillKind; title: string }) {
+function TillClassicView({ kind, title, subtitle }: { kind: TillKind; title: string; subtitle: string }) {
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState<{ range: { start: string; end: string }; values: Record<string, string[]> } | null>(null)
   const q = useTillPage(kind, query)
@@ -285,6 +298,7 @@ function TillClassicView({ kind, title }: { kind: TillKind; title: string }) {
 
   return (
     <div className="space-y-4">
+      <BannerNote>{subtitle}</BannerNote>
       <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
         <Receipt size={20} className="text-brand" /> {title}
       </h2>
@@ -293,7 +307,8 @@ function TillClassicView({ kind, title }: { kind: TillKind; title: string }) {
           <Info size={16} className="mt-0.5 shrink-0" /> {w}
         </p>
       ))}
-      {page?.note && (
+      {/* the JSON note is a short copy of the live subtitle: shown only when it says something else */}
+      {page?.note && !subtitle.startsWith(page.note.replace(/\.$/, '')) && (
         <p className="flex items-start gap-2 rounded-md border border-warning-fg/30 bg-warning-bg px-3 py-2 text-sm text-warning-fg">
           <Info size={16} className="mt-0.5 shrink-0" /> {page.note}
         </p>
@@ -345,7 +360,7 @@ function TillClassicView({ kind, title }: { kind: TillKind; title: string }) {
             {bad && <p className="mt-2 text-xs text-danger-fg">Choose a start date that is not after the end date.</p>}
           </Card>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${page.cards.length === 6 ? 'xl:grid-cols-6' : 'xl:grid-cols-5'}`}>
             {page.cards.map((c, i) => (
               <KpiCard key={c.label} label={c.label} value={c.value} sub={c.lines.length > 0 ? <span className="whitespace-pre-line">{c.lines.join('\n')}</span> : undefined} tone={TONES[i % TONES.length]} />
             ))}
@@ -360,5 +375,14 @@ function TillClassicView({ kind, title }: { kind: TillKind; title: string }) {
   )
 }
 
-export const TillSalesReportView = () => <TillClassicView kind="sales" title="Till Sales Report" />
-export const TillSessionsReportView = () => <TillClassicView kind="sessions" title="Till Sessions Report" />
+// live titles and subtitles (16 Dec 2026)
+export const TillSalesReportView = () => (
+  <TillClassicView kind="sales" title="Till sales report" subtitle="Till orders, items and payments for the selected period. Open an order row for its items, payments and events." />
+)
+export const TillSessionsReportView = () => (
+  <TillClassicView
+    kind="sessions"
+    title="Till sessions report"
+    subtitle="Each till session reconciled against the payments recorded on the same terminal inside the session window. Variance = payments minus declared cash, card and cheque."
+  />
+)

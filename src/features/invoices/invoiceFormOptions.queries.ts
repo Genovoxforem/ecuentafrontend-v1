@@ -81,7 +81,7 @@ export function useCustomerInvoiceDefaults(socid: string) {
       // get_customer's own figure ignores payments (84.00), so it is only the fallback.
       // Read through the shared third-party record (the customer card and this form use the same request).
       const outstandingCall = queryClient
-        .fetchQuery(thirdPartyRecordOptions(socid))
+        .query(thirdPartyRecordOptions(socid))
         .then((record) => {
           const v = record as unknown as { outstanding?: { opened?: number }; outstanding_balance?: number }
           return v?.outstanding?.opened ?? (typeof v?.outstanding_balance === 'number' && v.outstanding_balance !== 1 ? v.outstanding_balance : undefined)

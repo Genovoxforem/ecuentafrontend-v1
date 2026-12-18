@@ -38,6 +38,11 @@ export interface ExchangeList {
   rows: ExchangeRow[]
   // Page totals for the debit and credit columns.
   totals: { debit: string; credit: string } | null
+  // every line of the filter (pagination.total) and the endpoint totals; gains / losses are added up from the lines of this page
+  count: number
+  sums: { debit: number; credit: number; gainLoss: number; gains: number; losses: number }
+  revaluationDate: string
+  baseCurrency: string
   filters: { currency: string; dateStart: string; dateEnd: string; account: string; exchangeDate: string }
   accountOptions: ExchangeOption[]
   limit: number

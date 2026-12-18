@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { SubmitEvent, ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Wrench, FileSignature, ReceiptText, LoaderCircle } from 'lucide-react'
@@ -71,7 +71,7 @@ export function QuotationConvertReplica({ kind }: { kind: 'intervention' | 'cont
   }[kind]
   const Icon = meta.icon
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const { duration, ...rest } = compact(values)
     // The API takes the per-line duration in seconds; the form collects hours.

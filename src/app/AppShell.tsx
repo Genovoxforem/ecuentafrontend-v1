@@ -16,7 +16,10 @@ import { NoPageAccess } from '../shared/components/NoPageAccess'
 import { LayoutGrid } from 'lucide-react'
 import { ROUTES } from '../routes'
 import { installAutoPagination } from '../shared/autoPaginate'
+import { installAutoSort } from '../shared/autoSort'
 import { useTheme, usesBlueLayout } from '../context/ThemeContext'
+import { useApplyAppSkin } from '../features/settings/appSkin'
+import { DesktopNotifications } from '../features/notifications/components/DesktopNotifications'
 
 interface AppShellProps {
   children: ReactNode
@@ -33,6 +36,8 @@ export function AppShell({ children }: AppShellProps) {
   const { logout } = useAuth()
   const { sidebarStyle } = useSidebarStyle()
   const { theme } = useTheme()
+  // Setup > Modules > Theme colour, painted on the sidebar, top bar and buttons like the live screens
+  useApplyAppSkin()
   const navigate = useNavigate()
   const location = useLocation()
   const routeContentRef = useRef<HTMLDivElement>(null)
@@ -48,7 +53,13 @@ export function AppShell({ children }: AppShellProps) {
 
   useEffect(() => {
     const content = routeContentRef.current
-    return content ? installAutoPagination(content) : undefined
+    if (!content) return undefined
+    const stopPaging = installAutoPagination(content)
+    const stopSorting = installAutoSort(content)
+    return () => {
+      stopSorting()
+      stopPaging()
+    }
   }, [])
 
   useLayoutEffect(() => {
@@ -64,6 +75,16 @@ export function AppShell({ children }: AppShellProps) {
     content.classList.add('route-fade')
   }, [location.pathname])
 
+  // A window narrowed to phone width (rotation, a resized browser) starts with the sidebar hidden, like a phone that loads there.
+  useEffect(() => {
+    const phone = window.matchMedia?.('(max-width: 639px)')
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setSidebarOpen(false)
+    }
+    phone?.addEventListener?.('change', onChange)
+    return () => phone?.removeEventListener?.('change', onChange)
+  }, [])
+
   // On a phone the sidebar is an overlay opened from the navbar toggle, not a
   // column that takes a fifth of the screen; it closes again once a page is chosen.
   useLayoutEffect(() => {
@@ -78,11 +99,12 @@ export function AppShell({ children }: AppShellProps) {
   return ( 
     <div className="h-screen flex flex-col overflow-hidden">
       <RouteProgress />
+      <DesktopNotifications />
       <Navbar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen((o) => !o)} onLogout={handleLogout} />
       {/* -mt-px only for the modern shell: pulls the sidebar/navbar boundary into a 1px overlap so it paints over
           whatever faint seam independently-computed backdrop-blur leaves at that edge (see ModernSidebar/Navbar). */}
       <div className={`relative flex flex-1 overflow-hidden ${sidebarStyle === 'modern' ? '-mt-px' : ''}`}>
-        {sidebarOpen && <div className="fixed inset-0 z-30 bg-black/50 sm:hidden" onClick={() => setSidebarOpen(false)} aria-hidden="true" />}
+        {sidebarOpen && <div className="absolute inset-0 z-30 bg-black/50 sm:hidden" onClick={() => setSidebarOpen(false)} aria-hidden="true" />}
         <div className={`flex h-full shrink-0 ${sidebarOpen ? 'max-sm:absolute max-sm:inset-y-0 max-sm:left-0 max-sm:z-40' : 'max-sm:hidden'}`}>
           {sidebarStyle === 'modern' ? <ModernSidebar open={sidebarOpen} onLogout={handleLogout} onOpen={() => setSidebarOpen(true)} /> : <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} onOpen={() => setSidebarOpen(true)} />}
         </div>

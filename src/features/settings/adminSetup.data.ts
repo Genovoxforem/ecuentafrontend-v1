@@ -25,6 +25,10 @@ export interface AdminModule {
   publisher: string
   nature: string
   position: number
+  // sort_index since fapi round 15 (17 Dec 2026): the order the live module page prints inside a family (null when the server does not send it)
+  sortIndex: number | null
+  // has_setup since fapi round 15: false = the live gear is not a link and says "There is no specific setup required for this module." (null when not sent)
+  hasSetup: boolean | null
   enabled: boolean
 }
 
@@ -46,6 +50,8 @@ interface FapiModule {
   publisher?: string
   nature?: string
   position?: number
+  sort_index?: number | null
+  has_setup?: boolean
   enabled?: boolean
 }
 
@@ -70,6 +76,8 @@ export function useAdminModules(filters: ModuleFilters) {
         publisher: m.publisher ?? '',
         nature: m.nature ?? '',
         position: m.position ?? 0,
+        sortIndex: m.sort_index ?? null,
+        hasSetup: typeof m.has_setup === 'boolean' ? m.has_setup : null,
         enabled: !!m.enabled,
       }))
     },

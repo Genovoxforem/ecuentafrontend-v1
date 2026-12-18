@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useDeleteConstant, useSaveConstant } from '../adminSetup.data'
 import { Building2, ChevronRight, Feather, Palette, Wallet } from 'lucide-react'
 import { useSettingConstants } from '../settingConstants.data'
 import { useAdminModules } from '../adminSetup.data'
@@ -15,14 +16,18 @@ import {
   SKINS,
   parseCustom,
   parseSkinEdits,
+  type CustomKey,
   type EditKey,
   type Skin,
 } from '../themeSetup.data'
 
-// The Theme tab of the live Modules/Application setup page (admin/modules.php?mode=theme), read-only: see themeSetup.data.ts for what is read
-// and why nothing can be saved yet.
-const NO_SAVE = 'Saving is not available yet: no API saves the theme settings (the live page posts its own form).'
+// The Theme tab of the live Modules/Application setup page (admin/modules.php?mode=theme). The theme colour, "Edit theme colours" and "Customise colours
+// and font" are saved with the key API admin/fapi/const_save.php / const_delete.php into the three constants the live page itself stores
+// (ECUENTA_SINGLE_SIDEBAR_SKIN, ECUENTA_THEME_SKIN_EDIT, ECUENTA_THEME_CUSTOM: type chaine, note "Setup > Modules > Theme", not listed; read on newecuenta
+// 18 Dec 2026). A reset deletes the constant (after a reset on live ECUENTA_THEME_CUSTOM was gone). The two application profiles stay read-only: they
+// are not a constant (Lite also hides menu entries), see BUG-211.
 const NO_STATE = 'Not available: no API gives the state of this profile.'
+const THEME_NOTE = 'Setup > Modules > Theme'
 const SKIN_NAMES = ['ECUENTA_SINGLE_SIDEBAR_SKIN', 'ECUENTA_THEME_SKIN_EDIT', 'ECUENTA_THEME_CUSTOM']
 const NO_FILTERS = { keyword: '', nature: '', version: '', status: '' }
 
@@ -31,14 +36,28 @@ const note = 'text-sm text-text-muted'
 const btnPrimary = 'rounded-md bg-brand px-4 py-2 text-sm font-medium text-white disabled:opacity-50'
 const btnPlain = 'rounded-md border border-border bg-surface-2 px-4 py-2 text-sm text-text disabled:opacity-50'
 
-function ColourField({ label, value, showLabel = true }: { label: string; value: string | null; showLabel?: boolean }) {
+const HEX = /^#[0-9a-fA-F]{6}$/
+
+function ColourField({ label, value, showLabel = true, onChange }: { label: string; value: string | null; showLabel?: boolean; onChange?: (v: string) => void }) {
   return (
     <div>
       {showLabel && <span className="mb-1 block text-sm text-text">{label}</span>}
       <div className="flex items-center gap-2">
-        {/* a swatch, not a disabled colour picker (browsers draw a disabled picker empty) */}
-        <span role="img" aria-label={label} className="h-9 w-12 rounded border border-input-border" style={{ background: value ?? 'transparent' }} />
-        <input type="text" value={value ?? ''} placeholder="theme colour" readOnly aria-label={`${label} code`} className="h-9 w-28 rounded-md border border-input-border bg-input-bg px-2 text-sm text-text" />
+        {onChange ? (
+          <input type="color" value={value && HEX.test(value) ? value : '#000000'} onChange={(e) => onChange(e.target.value)} aria-label={label} className="h-9 w-12 cursor-pointer rounded border border-input-border bg-transparent" />
+        ) : (
+          // a swatch, not a disabled colour picker (browsers draw a disabled picker empty)
+          <span role="img" aria-label={label} className="h-9 w-12 rounded border border-input-border" style={{ background: value ?? 'transparent' }} />
+        )}
+        <input
+          type="text"
+          value={value ?? ''}
+          placeholder="theme colour"
+          readOnly={!onChange}
+          onChange={(e) => onChange?.(e.target.value.trim())}
+          aria-label={`${label} code`}
+          className="h-9 w-28 rounded-md border border-input-border bg-input-bg px-2 text-sm text-text"
+        />
       </div>
     </div>
   )
@@ -57,7 +76,7 @@ function ProfileCard({ icon: Icon, title, text, children }: { icon: typeof Feath
             <p className={`mt-1 ${note}`}>{text}</p>
           </div>
         </div>
-        <span role="switch" aria-checked="mixed" aria-disabled="true" aria-label={title} title={NO_STATE} className="relative mt-1 inline-block h-6 w-11 shrink-0 cursor-not-allowed rounded-full bg-neutral-300 opacity-60 dark:bg-neutral-600" />
+        <span role="switch" aria-checked="mixed" aria-disabled="true" aria-label={title} title={NO_STATE} className="relative mt-1 inline-block h-[18px] w-[38px] shrink-0 cursor-not-allowed rounded-full bg-neutral-300 opacity-60 dark:bg-neutral-600" />
       </div>
       <p className="mt-3 inline-block rounded-full border border-border px-2 py-0.5 text-xs text-text-muted">{NO_STATE}</p>
       {children}
@@ -75,7 +94,68 @@ export function ThemeSetupTab() {
   const editable = SKINS.filter((s) => s.key !== 'standard')
   const [editSkin, setEditSkin] = useState<Exclude<Skin, 'standard'> | ''>('')
   const shownSkin = (editSkin || (inUse && inUse !== 'standard' ? inUse : 'indigo')) as Exclude<Skin, 'standard'>
-  const colours: Record<EditKey, string> = { ...BUILT_IN[shownSkin], ...(edits[shownSkin] ?? {}) }
+  const stored: Record<EditKey, string> = { ...BUILT_IN[shownSkin], ...(edits[shownSkin] ?? {}) }
+  // colours typed in the Edit theme colours form, per theme, until saved
+  const [draftEdits, setDraftEdits] = useState<Partial<Record<Skin, Partial<Record<EditKey, string>>>>>({})
+  const colours: Record<EditKey, string> = { ...stored, ...(draftEdits[shownSkin] ?? {}) }
+  // the Customise form: null = not touched yet (shows the stored values)
+  const [draftCustom, setDraftCustom] = useState<{ colours: Partial<Record<CustomKey, string>>; font: string } | null>(null)
+  const customShown = draftCustom ?? custom
+  const save = useSaveConstant()
+  const remove = useDeleteConstant()
+  const busy = save.isPending || remove.isPending
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const run = async (fn: () => Promise<unknown>, done: string) => {
+    setMessage(null)
+    try {
+      await fn()
+      setMessage({ ok: true, text: done })
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : 'Could not save.' })
+    }
+  }
+  const put = (name: string, value: string) => save.mutateAsync({ name, value, note: THEME_NOTE, type: 'chaine', visible: 0 })
+
+  const chooseSkin = (key: Skin) => {
+    if (busy || key === inUse) return
+    void run(() => put('ECUENTA_SINGLE_SIDEBAR_SKIN', key), `Theme colour saved: ${SKINS.find((s) => s.key === key)?.label ?? key}.`)
+  }
+  // only the colours that differ from the built-in theme are stored, as live stores {"indigo":{"btn":"#312d7b"}}
+  const saveSkinEdit = () => {
+    const changed: Partial<Record<EditKey, string>> = {}
+    for (const [k] of EDIT_FIELDS) if (colours[k].toLowerCase() !== BUILT_IN[shownSkin][k].toLowerCase()) changed[k] = colours[k]
+    if (Object.values(changed).some((v) => !HEX.test(v))) return setMessage({ ok: false, text: 'Each colour must be a #rrggbb code.' })
+    const next = { ...edits } as Record<string, Partial<Record<EditKey, string>>>
+    if (Object.keys(changed).length) next[shownSkin] = changed
+    else delete next[shownSkin]
+    void run(async () => {
+      if (Object.keys(next).length) await put('ECUENTA_THEME_SKIN_EDIT', JSON.stringify(next))
+      else await remove.mutateAsync('ECUENTA_THEME_SKIN_EDIT')
+      setDraftEdits((d) => ({ ...d, [shownSkin]: undefined }))
+    }, 'Theme colours saved.')
+  }
+  const restoreSkin = () => {
+    const next = { ...edits } as Record<string, Partial<Record<EditKey, string>>>
+    delete next[shownSkin]
+    void run(async () => {
+      if (Object.keys(next).length) await put('ECUENTA_THEME_SKIN_EDIT', JSON.stringify(next))
+      else await remove.mutateAsync('ECUENTA_THEME_SKIN_EDIT')
+      setDraftEdits((d) => ({ ...d, [shownSkin]: undefined }))
+    }, 'Built-in colours restored.')
+  }
+  const saveCustom = () => {
+    if (Object.values(customShown.colours).some((v) => !v || !HEX.test(v))) return setMessage({ ok: false, text: 'Each ticked colour must be a #rrggbb code.' })
+    void run(async () => {
+      await put('ECUENTA_THEME_CUSTOM', JSON.stringify({ ...customShown.colours, font: customShown.font }))
+      setDraftCustom(null)
+    }, 'Colours and font saved.')
+  }
+  const resetCustom = () =>
+    void run(async () => {
+      await remove.mutateAsync('ECUENTA_THEME_CUSTOM')
+      setDraftCustom(null)
+    }, 'Back to the theme colours.')
+  const editCustom = (patch: Partial<{ colours: Partial<Record<CustomKey, string>>; font: string }>) => setDraftCustom({ ...customShown, ...patch })
   const liteAllOn = modules && LITE_CLASSES.every((c) => enabled(c))
   const payOff = PAYROLL_APP_MODULES.filter(([c]) => modules && enabled(c) === false).map(([, l]) => l)
 
@@ -133,12 +213,12 @@ export function ThemeSetupTab() {
             <p className={`mt-1 ${note}`}>One colour for this entity: the sidebar, the top bar, buttons, links, tabs, checkboxes and badges. Dark mode uses a lighter tone of the same colour.</p>
           </div>
         </div>
-        <fieldset className="mt-4" disabled title={NO_SAVE}>
+        <fieldset className="mt-4" disabled={busy}>
           <legend className="mb-2 text-sm font-semibold text-text">Choose a colour</legend>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
             {SKINS.map((s) => (
-              <label key={s.key} data-skin={s.key} className={`flex cursor-not-allowed flex-col gap-2 rounded-lg border p-2 ${inUse === s.key ? 'border-brand ring-2 ring-brand/40' : 'border-border'}`}>
-                <input type="radio" name="ecxSkin" value={s.key} checked={inUse === s.key} readOnly className="sr-only" aria-label={s.label} />
+              <label key={s.key} data-skin={s.key} className={`flex cursor-pointer flex-col gap-2 rounded-lg border p-2 hover:border-brand/60 ${inUse === s.key ? 'border-brand ring-2 ring-brand/40' : 'border-border'}`}>
+                <input type="radio" name="ecxSkin" value={s.key} checked={inUse === s.key} onChange={() => chooseSkin(s.key)} className="sr-only" aria-label={s.label} />
                 <span className="h-14 rounded-md" style={{ background: s.swatch }} aria-hidden="true" />
                 <span className="text-center text-xs font-semibold text-text">{s.label}</span>
               </label>
@@ -193,7 +273,7 @@ export function ThemeSetupTab() {
               </select>
             </div>
             {EDIT_FIELDS.map(([k, label]) => (
-              <ColourField key={k} label={label} value={colours[k]} />
+              <ColourField key={k} label={label} value={colours[k]} onChange={(v) => setDraftEdits((d) => ({ ...d, [shownSkin]: { ...(d[shownSkin] ?? {}), [k]: v } }))} />
             ))}
           </div>
           <div className="mt-3 flex h-28 overflow-hidden rounded-lg border border-border" aria-label="Preview">
@@ -211,8 +291,8 @@ export function ThemeSetupTab() {
             </div>
           </div>
           <div className="mt-3 flex gap-2">
-            <button type="button" disabled title={NO_SAVE} className={btnPrimary}>Save theme colours</button>
-            <button type="button" disabled title={NO_SAVE} className={btnPlain}>Restore built-in</button>
+            <button type="button" disabled={busy} onClick={saveSkinEdit} className={btnPrimary}>Save theme colours</button>
+            <button type="button" disabled={busy || !edits[shownSkin]} onClick={restoreSkin} className={btnPlain}>Restore built-in</button>
           </div>
         </div>
 
@@ -223,31 +303,46 @@ export function ThemeSetupTab() {
             {CUSTOM_FIELDS.map(([k, label, fallback]) => (
               <div key={k}>
                 <label className="mb-1 flex items-center gap-1.5 text-sm text-text">
-                  <input type="checkbox" checked={k in custom.colours} disabled readOnly aria-label={`Use ${label}`} /> {label}
+                  <input
+                    type="checkbox"
+                    checked={k in customShown.colours}
+                    onChange={(e) => {
+                      const next = { ...customShown.colours }
+                      if (e.target.checked) next[k] = customShown.colours[k] ?? fallback ?? colours.btn
+                      else delete next[k]
+                      editCustom({ colours: next })
+                    }}
+                    aria-label={`Use ${label}`}
+                  />{' '}
+                  {label}
                 </label>
-                <ColourField label={label} value={custom.colours[k] ?? fallback} showLabel={false} />
+                <ColourField label={label} value={customShown.colours[k] ?? fallback} showLabel={false} onChange={k in customShown.colours ? (v) => editCustom({ colours: { ...customShown.colours, [k]: v } }) : undefined} />
               </div>
             ))}
             <div>
               <label htmlFor="theme-font" className="mb-1 block text-sm text-text">Font</label>
-              <select id="theme-font" value={custom.font} disabled className="h-9 w-full rounded-md border border-input-border bg-input-bg px-2 text-sm text-text">
+              <select id="theme-font" value={customShown.font} onChange={(e) => editCustom({ font: e.target.value })} className="h-9 w-full rounded-md border border-input-border bg-input-bg px-2 text-sm text-text">
                 {FONTS.map(([v, l]) => (
                   <option key={v} value={v}>{l}</option>
                 ))}
               </select>
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-4 rounded-lg border border-border px-4 py-3" aria-label="Preview" style={{ fontFamily: FONT_FAMILY[custom.font] }}>
-            <span className="rounded-lg px-3.5 py-1.5 text-sm font-semibold" style={{ background: custom.colours.btn ?? colours.btn, color: custom.colours.btn_text ?? '#ffffff' }}>Save invoice</span>
-            <span className="text-sm font-semibold" style={{ color: custom.colours.accent ?? colours.btn }}>A link</span>
-            <span className="text-sm" style={{ color: custom.colours.text ?? undefined }}>Page text sample 123</span>
+          <div className="mt-3 flex flex-wrap items-center gap-4 rounded-lg border border-border px-4 py-3" aria-label="Preview" style={{ fontFamily: FONT_FAMILY[customShown.font] }}>
+            <span className="rounded-lg px-3.5 py-1.5 text-sm font-semibold" style={{ background: customShown.colours.btn ?? colours.btn, color: customShown.colours.btn_text ?? '#ffffff' }}>Save invoice</span>
+            <span className="text-sm font-semibold" style={{ color: customShown.colours.accent ?? colours.btn }}>A link</span>
+            <span className="text-sm" style={{ color: customShown.colours.text ?? undefined }}>Page text sample 123</span>
           </div>
           <div className="mt-3 flex gap-2">
-            <button type="button" disabled title={NO_SAVE} className={btnPrimary}>Save colours and font</button>
-            <button type="button" disabled title={NO_SAVE} className={btnPlain}>Reset to theme</button>
+            <button type="button" disabled={busy} onClick={saveCustom} className={btnPrimary}>Save colours and font</button>
+            <button type="button" disabled={busy || consts.value('ECUENTA_THEME_CUSTOM') == null} onClick={resetCustom} className={btnPlain}>Reset to theme</button>
           </div>
         </div>
-        <p className="mt-4 text-xs text-text-faint">{NO_SAVE}</p>
+        {message && (
+          <p role={message.ok ? 'status' : 'alert'} className={`mt-4 text-sm ${message.ok ? 'text-success-fg' : 'text-danger'}`}>
+            {message.text}
+          </p>
+        )}
       </section>
     </div>
   )

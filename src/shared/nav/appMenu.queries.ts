@@ -12,6 +12,10 @@ import { isSwitchedOffMenuNode } from '../switchedOffModules'
 // (ecuenta9) has a different, more primitive api/menu/index.php with no
 // such shaping: see buildAppMenuFromRows() below for what its real,
 // live-confirmed behavior actually is and how this adapts to it.
+// Menu titles can arrive HTML-encoded ("Salon &amp; Spa").
+const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&#039;': "'" }
+const plainTitle = (title: string) => String(title ?? '').replace(/&(amp|lt|gt|quot|#0?39);/g, (e) => ENTITIES[e] ?? e)
+
 export interface BackendMenuNode {
   url: string
   titre: string
@@ -145,7 +149,7 @@ const MODULE_DASHBOARDS: { url: string; title: string; requires?: string[] }[] =
 // of one long flat list.
 export function buildAppMenuFromRows(rows: RawMenuRow[]): AppMenuResponse {
   const byId = new Map(rows.map((r) => [String(r.rowid), r]))
-  const topMenus: BackendTopMenu[] = rows.filter((r) => r.type === 'top').map((r) => ({ key: r.mainmenu, title: r.titre, url: r.url }))
+  const topMenus: BackendTopMenu[] = rows.filter((r) => r.type === 'top').map((r) => ({ key: r.mainmenu, title: plainTitle(r.titre), url: r.url }))
   // Case-insensitive top-key set — the backend's llx_menu.mainmenu field
   // can have mixed case (e.g. 'Ap', 'Kitchen') while child rows may use
   // different casing, so a case-sensitive match would miss them.
@@ -246,7 +250,7 @@ export function buildAppMenuFromRows(rows: RawMenuRow[]): AppMenuResponse {
     const nextSeen = new Set(seen).add(rowid)
     return {
       url: r.url,
-      titre: r.titre,
+      titre: plainTitle(r.titre),
       level,
       target: r.target ?? '',
       leftmenu: r.leftmenu ?? '',

@@ -1,23 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 
-// The classic list's status filter (search_fk_status): "openall" (unread to
-// on hold — what the Ticket / List / My Tickets menu entries open), "-1" every
-// ticket, "closeall" solved + deleted, or one fk_statut code.
-export const TICKET_STATUS_FILTERS: Array<{ value: string; label: string }> = [
-  { value: 'openall', label: '-- Open (All) --' },
-  { value: '-1', label: 'All' },
-  { value: '0', label: 'Unread' },
-  { value: '1', label: 'Read' },
-  { value: '2', label: 'Assigned' },
-  { value: '3', label: 'In progress' },
-  { value: '5', label: 'Waiting for reporter feedback' },
-  { value: '7', label: 'On hold' },
-  { value: 'closeall', label: '-- Closed (All) --' },
-  { value: '8', label: 'Solved' },
-  { value: '9', label: 'Deleted' },
-]
-
 // ticket/fapi/form_options.php (API #394, key-authenticated), read live on newecuenta on 10 Nov 2026: the dictionaries of the ticket forms and filters.
 //   { types [{code, label}] (7), severities [{code, label}] (4), categories [{code, label}] (2, "Ticket group"), statuses [{id, code, label}] (8),
 //     assignable_users [{id, login, name}] (5) }
@@ -181,12 +164,13 @@ export async function loadTicketsPage(filters: TicketListFilters, page: number, 
   return { rows, total: d.total ?? rows.length, filtered: d.total_filtered ?? rows.length }
 }
 
-export function useTicketsList(filters: TicketListFilters, page: number, length: number) {
+export function useTicketsList(filters: TicketListFilters, page: number, length: number, refetchMs?: number) {
   return useQuery({
     queryKey: ['tickets', 'list', filters, page, length],
     queryFn: ({ signal }) => loadTicketsPage(filters, page, length, signal),
     placeholderData: (prev) => prev,
     staleTime: 1000 * 30,
+    refetchInterval: refetchMs || false,
   })
 }
 

@@ -15,6 +15,7 @@ const PaymentsReportModule = lazy(() => import('../../modules/invoices/PaymentsR
 const DuePaymentsModule = lazy(() => import('../../modules/invoices/DuePaymentsModule').then((m) => ({ default: m.DuePaymentsModule })))
 const InvoiceStatisticsModule = lazy(() => import('../../modules/invoices/InvoiceStatisticsModule').then((m) => ({ default: m.InvoiceStatisticsModule })))
 const AdvancePaymentListModule = lazy(() => import('../../modules/invoices/AdvancePaymentListModule').then((m) => ({ default: m.AdvancePaymentListModule })))
+const FreightInvoicesPage = lazy(() => import('../../features/invoices/components/FreightInvoicesPage').then((m) => ({ default: m.FreightInvoicesPage })))
 const InvoiceDetailModule = lazy(() => import('../../modules/invoices/InvoiceDetailModule').then((m) => ({ default: m.InvoiceDetailModule })))
 
 // Routes of the invoices area, rendered inside the app layout (see src/App.tsx).
@@ -66,6 +67,22 @@ export function invoicesRoutes() {
         element={
           <RouteBoundary>
             <TemplateInvoicesModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.freightInvoiceList}
+        element={
+          <RouteBoundary>
+            <FreightInvoicesPage mode="list" />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.freightInvoiceCreate}
+        element={
+          <RouteBoundary>
+            <FreightInvoicesPage mode="new" />
           </RouteBoundary>
         }
       />

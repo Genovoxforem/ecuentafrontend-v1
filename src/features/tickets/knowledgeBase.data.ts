@@ -170,36 +170,3 @@ export function useCreateKnowledgeArticle() {
   })
 }
 
-// ---- Tags/Categories: categories/fapi/list.php?type=knowledgemanagement (the tree of tags) -----------------------------------------------
-
-export interface KnowledgeTagRow {
-  id: number
-  label: string
-  parentLabel: string
-  level: number
-}
-interface FapiTagNode {
-  id: number
-  label: string
-  children?: FapiTagNode[]
-}
-
-export function flattenKnowledgeTags(tree: FapiTagNode[]): KnowledgeTagRow[] {
-  const rows: KnowledgeTagRow[] = []
-  const visit = (nodes: FapiTagNode[], parent: string, level: number) => {
-    for (const n of nodes) {
-      rows.push({ id: n.id, label: n.label, parentLabel: parent, level })
-      visit(n.children ?? [], n.label, level + 1)
-    }
-  }
-  visit(tree, '', 0)
-  return rows
-}
-
-export function useKnowledgeTags() {
-  return useQuery({
-    queryKey: ['knowledge', 'tags'],
-    queryFn: async ({ signal }) => flattenKnowledgeTags((await fapiGet<{ tree?: FapiTagNode[] }>('/categories/fapi/list.php', { type: 'knowledgemanagement' }, signal)).tree ?? []),
-    staleTime: 1000 * 30,
-  })
-}

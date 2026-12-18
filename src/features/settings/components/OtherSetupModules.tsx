@@ -49,6 +49,8 @@ const FAMILIES: Array<[string, string]> = [
   // after the core families, in the order of the live page (12 Dec 2026): Takepos Display, Other, then Open-DSI (family keys as admin/fapi/modules.php sends them)
   ['Takepos Display', 'Takepos Display'],
   ['other', 'Other'],
+  // modMultiCompany comes with family "core" (label Multicompany): its own section after Other, as live (BUG-209, fixed 18 Dec 2026)
+  ['core', 'Multicompany'],
   ['opendsi', 'Open-DSI'],
 ]
 const familyTitle = (f: string) => FAMILIES.find(([k]) => k === f)?.[1] ?? (f ? f.charAt(0).toUpperCase() + f.slice(1) : 'Other')
@@ -63,6 +65,10 @@ const versionText = (m: AdminModule) => {
   if (stage === 'experimental' || stage === 'development' || stage === 'deprecated') return stage.charAt(0).toUpperCase() + stage.slice(1)
   return m.version && m.version !== 'ecuenta' ? m.version : ''
 }
+
+// The gear tooltip of a module the live page gives no setup page (has_setup false): the live wording.
+const NO_SETUP = 'There is no specific setup required for this module.'
+const setupTitle = (m: AdminModule) => (m.hasSetup === false ? NO_SETUP : 'Setup: the setup page of this module has no page in this app')
 
 // A module whose setup has a page in this app opens it from the gear; the others have only the classic setup page, which the app does not link to.
 const setupRoute = (m: AdminModule) => (/^modTakePos$/i.test(m.className) ? ROUTES.takeposTerminalSetup : null)
@@ -79,11 +85,11 @@ const viewBtn = (on: boolean) => `inline-flex h-9 w-9 items-center justify-cente
 function StatusSwitch({ enabled, locked = false, busy = false, name, onToggle }: { enabled: boolean; locked?: boolean; busy?: boolean; name?: string; onToggle?: () => void }) {
   const label = locked ? 'Required' : enabled ? 'Activated' : 'Disabled'
   // Off is a filled grey track: the app-wide switch rule removes borders (index.css), so an outlined track would leave only the knob.
-  const cls = `relative inline-block h-4 w-7 rounded-full align-middle ${locked ? 'bg-text-faint' : enabled ? 'bg-brand' : 'bg-neutral-300 dark:bg-neutral-600'} ${busy ? 'opacity-50' : ''}`
+  const cls = `ui-switch relative inline-block h-4 w-7 rounded-full align-middle ${locked ? 'bg-text-faint' : enabled ? 'bg-brand' : 'bg-neutral-300 dark:bg-neutral-600'} ${busy ? 'opacity-50' : ''}`
   const knob = <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white ${enabled ? 'right-0.5' : 'left-0.5'}`} />
   if (locked || !onToggle)
     return (
-      <span role="img" data-status={enabled ? 'on' : 'off'} data-locked={locked ? 'true' : undefined} aria-label={label} title={locked ? 'Required: this module cannot be switched off' : label} className={cls}>
+      <span role="img" data-status={enabled ? 'on' : 'off'} data-state={enabled ? 'on' : 'off'} data-locked={locked ? 'true' : undefined} aria-label={label} title={locked ? 'Required: this module cannot be switched off' : label} className={cls}>
         {knob}
       </span>
     )
@@ -184,7 +190,7 @@ export function OtherSetupModules() {
     const byFamily = new Map<string, AdminModule[]>()
     for (const m of data ?? []) byFamily.set(m.family, [...(byFamily.get(m.family) ?? []), m])
     return [...byFamily.entries()]
-      .map(([family, modules]) => [family, [...modules].sort((a, b) => a.position - b.position || a.name.localeCompare(b.name))] as const)
+      .map(([family, modules]) => [family, [...modules].sort((a, b) => (a.sortIndex ?? a.position) - (b.sortIndex ?? b.position) || a.position - b.position || a.name.localeCompare(b.name))] as const)
       .sort((a, b) => familyRank(a[0]) - familyRank(b[0]) || a[0].localeCompare(b[0]))
   }, [data])
 
@@ -293,7 +299,7 @@ export function OtherSetupModules() {
                             <Settings size={18} />
                           </Link>
                         ) : (
-                          <span role="img" aria-label="Setup" title="Setup: the setup page of this module has no page in this app" className="inline-flex text-brand brightness-150">
+                          <span role="img" aria-label="Setup" title={setupTitle(m)} className="inline-flex text-brand brightness-150">
                             <Settings size={18} />
                           </span>
                         )}
@@ -354,7 +360,7 @@ export function OtherSetupModules() {
                               <Settings size={18} />
                             </Link>
                           ) : (
-                            <MutedIcon label="Setup" title="Setup: the setup page of this module has no page in this app">
+                            <MutedIcon label="Setup" title={setupTitle(m)}>
                               <Settings size={18} />
                             </MutedIcon>
                           )}

@@ -91,6 +91,7 @@ const LIST_ROUTES: { path: string; when?: { param: string; value: string }; rout
   { path: '/comm/propal/list.php', route: ROUTES.quotationList },
   { path: '/compta/bank/list.php', route: ROUTES.bankingAccounts },
   { path: '/product/stock/list.php', route: ROUTES.warehouseList },
+  { path: '/product/multientity_clone.php', route: ROUTES.productImportToEntity },
   { path: '/custom/zra/zraindex.php', route: ROUTES.zra },
   // The user list (the All users / See all links of userdashboard/fapi/people.php) and the user dashboard itself.
   { path: '/user/list.php', route: ROUTES.usersDashboard },

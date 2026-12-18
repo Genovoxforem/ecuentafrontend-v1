@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { PiggyBank, Plus } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
@@ -30,7 +30,7 @@ export function ExpenseBudgetsPage() {
   const { data, isLoading, isError, error, refetch } = useExpenseBudgets(year)
   const create = useCreateBudget()
 
-  async function submit(e: FormEvent) {
+  async function submit(e: SubmitEvent) {
     e.preventDefault()
     if (!label.trim()) return setProblem('Enter the budget label.')
     if (!(Number(amount.replace(/,/g, '')) > 0)) return setProblem('Enter a budget amount greater than zero.')

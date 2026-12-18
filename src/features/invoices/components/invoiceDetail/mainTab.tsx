@@ -484,10 +484,16 @@ export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
   const canRecord = inv.statut === '1' && (inv.type !== '8' || (inv.paye === '0' && data.balance_raw > 0))
 
   return (
+    // Card heights match across the two columns: Invoice Details and Customer share the first row (same height), and below them each column is a
+    // flex column whose last card grows, so both columns end on the same line.
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-      <div className="lg:col-span-2 space-y-4">
+      <div className="lg:col-span-2 [&>*]:!h-full">
         <InvoiceDetailsCard data={data} />
-
+      </div>
+      <div className="[&>*]:!h-full">
+        <CustomerCard data={data} />
+      </div>
+      <div className="lg:col-span-2 flex flex-col gap-4 [&>*:last-child]:flex-1">
         <ItemTableCard data={data} />
 
         <Card className="!h-auto !p-0 overflow-hidden">
@@ -603,8 +609,7 @@ export function InvoiceMainTab({ data }: { data: SalesInvoiceData }) {
         )}
       </div>
 
-      <div className="space-y-4">
-        <CustomerCard data={data} />
+      <div className="flex flex-col gap-4 [&>*:last-child]:flex-1">
         <PriceDetailsCard data={data} />
 
         <Card className="!h-auto">

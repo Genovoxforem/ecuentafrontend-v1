@@ -433,6 +433,9 @@ export function HotelAddRoomPage() {
             <label className="block text-xs text-text-muted mb-1">Enable ON Website</label>
             <button
               type="button"
+              role="switch"
+              aria-checked={!!extra.enableOnWebsite}
+              aria-label="Enable ON Website"
               onClick={() => setField('enableOnWebsite', !extra.enableOnWebsite)}
               className={`h-10 w-14 rounded-full transition-colors relative ${extra.enableOnWebsite ? 'bg-brand' : 'bg-neutral-bg'}`}
             >

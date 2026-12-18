@@ -107,6 +107,14 @@ function render(table: HTMLTableElement, state: PagerState) {
   bar.append(left, right)
 }
 
+// Re-applies the page window after rows were reordered; a fresh sort starts again from page 1.
+export function repaginate(table: HTMLTableElement, keepPage = true) {
+  const state = states.get(table)
+  if (!state?.bar.isConnected) return
+  if (!keepPage) state.page = 1
+  render(table, state)
+}
+
 function attach(table: HTMLTableElement) {
   if (table.dataset.noAutopage !== undefined || table.closest('[data-no-autopage]') || table.closest('table table, td table, th table')) return
   if (!table.tHead || table.tBodies.length === 0 || table.tFoot) return

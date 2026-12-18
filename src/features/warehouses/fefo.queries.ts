@@ -26,7 +26,7 @@ export interface FefoLotRow {
 export interface FefoData {
   rows: FefoLotRow[]
   warehouses: string[]
-  counters: { expiredLots: number; expiredQty: number; expiringLots: number; expiringQty: number; noExpiryLots: number }
+  counters: { expiredLots: number; expiredQty: number; expiringLots: number; expiringQty: number; noExpiryLots: number; lotsInStock: number }
   canWriteOff: boolean
   // The other rights default to allowed when the endpoint does not report them; a refused write answers 403 either way.
   canWrite: boolean
@@ -69,7 +69,7 @@ export function useFefoLots(warnDays: number) {
       return {
         rows,
         warehouses: ((first.warehouses ?? []) as any[]).map((w) => String(w.ref ?? w.label ?? '')).filter(Boolean),
-        counters: { expiredLots: Number(c.expired_lots) || 0, expiredQty: Number(c.expired_qty) || 0, expiringLots: Number(c.expiring_lots) || 0, expiringQty: Number(c.expiring_qty) || 0, noExpiryLots: Number(c.no_expiry_lots) || 0 },
+        counters: { expiredLots: Number(c.expired_lots) || 0, expiredQty: Number(c.expired_qty) || 0, expiringLots: Number(c.expiring_lots) || 0, expiringQty: Number(c.expiring_qty) || 0, noExpiryLots: Number(c.no_expiry_lots) || 0, lotsInStock: Number(c.lots_in_stock) || 0 },
         canWriteOff: Boolean(first.rights?.can_writeoff),
         canWrite: first.rights?.can_write !== false && first.rights?.can_write !== 0,
         canApprove: first.rights?.can_approve !== false && first.rights?.can_approve !== 0,

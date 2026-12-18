@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { WhatsappLogo } from '@phosphor-icons/react'
+import { WhatsappLogoIcon as WhatsappLogo } from '@phosphor-icons/react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useWhatsappSettings } from '../whatsappCashflow.data'

@@ -1,12 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RefreshCw, Eye, Plus } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
+import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
 import {
   useKitchenOrders,
   useKitchenFilterOptions,
@@ -14,9 +11,9 @@ import {
   type KitchenOrderRow,
   type KitchenOrdersFilters,
 } from '../kitchen.queries'
-import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 
-const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
+// the live order lists offer 15 / 25 / 50 / 100 / 250 / 500 / All (BUG-224); All is -1 for the shared DataTable
+const PAGE_SIZE_OPTIONS = [15, 25, 50, 100, 250, 500, -1]
 // Today in the user's own calendar: the classic list opens on the day's orders (Invoice date = today), not on every order.
 const localToday = () => {
   const d = new Date()
@@ -91,101 +88,109 @@ function CompletedCell({ row }: { row: KitchenOrderRow }) {
 }
 
 // Read from kitchen/fapi/orders.php (kind = kitchen | beverage), see kitchen.queries.ts. This mirrors the classic "Kitchen Order Management" screen
-// (kitchen/ordermanagement.php, ?type=supplement for beverages).
+// (kitchen/ordermanagement.php, ?type=supplement for beverages): a Filters box with a label above each field, then the shared list table.
+// The server filters and pages; the sort works on the rows of the shown page (orders.php has no sort parameter).
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="text-sm font-medium text-text">
+      <span className="mb-1 block text-xs font-semibold uppercase text-text-muted">{label}</span>
+      {children}
+    </label>
+  )
+}
+
 export function KitchenOrdersList({ kind }: { kind: 'kitchen' | 'beverage' }) {
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(15)
+  const [query, setQuery] = useState<DataTableQuery>({ page: 1, per: 15, q: '', sort: '', dir: 'asc' })
   const [draftFilters, setDraftFilters] = useState<KitchenOrdersFilters>(startFilters)
   const [filters, setFilters] = useState<KitchenOrdersFilters>(startFilters)
 
-  const { data, isLoading, isError, error, refetch, isFetching } = useKitchenOrders(kind, filters, page, perPage)
+  const { data, isLoading, isError, error, refetch, isFetching } = useKitchenOrders(kind, filters, query.page, query.per)
   const { data: filterOptions } = useKitchenFilterOptions(kind)
-  const orders = data?.items ?? []
   const total = data?.total ?? 0
-  const { sorted: sortedOrders, sort, toggleSort } = useSortableRows<KitchenOrderRow, SortKey>(orders, sortValue)
+  const rows = useMemo(() => {
+    const list = [...(data?.items ?? [])]
+    if (!query.sort) return list
+    const k = query.sort as SortKey
+    const sign = query.dir === 'asc' ? 1 : -1
+    return list.sort((a, b) => {
+      const x = sortValue(a, k)
+      const y = sortValue(b, k)
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * sign
+    })
+  }, [data, query.sort, query.dir])
 
   function updateDraft<K extends keyof KitchenOrdersFilters>(key: K, value: KitchenOrdersFilters[K]) {
     setDraftFilters((f) => ({ ...f, [key]: value }))
   }
 
   function handleSearch() {
-    setPage(1)
+    setQuery((q) => ({ ...q, page: 1 }))
     setFilters(draftFilters)
   }
 
-  function getExportData() {
-    return {
-      headers: ['Ref', 'Invoice Date', 'Token No', 'Table', 'Third-Party', 'City', 'Payment Type', 'Amount (Excl. Tax)', 'Author', 'Status', 'Order Status', 'Completed'],
-      rows: sortedOrders.map((o) => [
-        o.ref,
-        o.date,
-        o.tokenNo || '',
-        o.table || '',
-        o.customer,
-        o.city,
-        o.paymentType,
-        o.totalHt,
-        o.author,
-        o.status,
-        `${o.totalItems} (${o.pendingItems})`,
-        o.completed ? 'Yes' : 'No',
-      ]),
-    }
-  }
+  const columns: DataColumn<KitchenOrderRow>[] = [
+    { key: 'ref', header: 'Ref', sort: 'ref', cell: (o) => <span className="text-text!">{o.ref}</span> },
+    { key: 'date', header: 'Invoice Date', sort: 'date', cell: (o) => <span className="whitespace-nowrap">{o.date}</span> },
+    { key: 'tokenNo', header: 'Token No', sort: 'tokenNo', cell: (o) => o.tokenNo || '—' },
+    { key: 'table', header: 'Table', sort: 'table', cell: (o) => o.table || '—' },
+    { key: 'customer', header: 'Third-Party', sort: 'customer', cell: (o) => o.customer },
+    { key: 'city', header: 'City', sort: 'city', cell: (o) => o.city || '—' },
+    { key: 'paymentType', header: 'Payment Type', sort: 'paymentType', cell: (o) => o.paymentType || '—' },
+    { key: 'totalHt', header: 'Amount (Excl. Tax)', sort: 'totalHt', num: true, cell: (o) => <span className="text-text!">{o.totalHt}</span> },
+    { key: 'author', header: 'Author', sort: 'author', cell: (o) => o.author },
+    { key: 'status', header: 'Status', sort: 'status', cell: (o) => <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-neutral-bg text-neutral-fg">{o.status}</span> },
+    {
+      key: 'totalItems',
+      header: 'Order Status',
+      sort: 'totalItems',
+      cell: (o) =>
+        o.totalItems > 0 ? (
+          <span className="flex items-center gap-1.5" title={`Total: ${o.totalItems} · Pending: ${o.pendingItems} · Preparing: ${o.preparingItems} · Completed: ${o.completedItems}`}>
+            <span className="text-text!">{o.totalItems}</span>
+            <span className="text-warning-fg">({o.pendingItems})</span>
+          </span>
+        ) : (
+          '—'
+        ),
+    },
+    { key: 'completed', header: 'Completed', sort: 'completed', cell: (o) => <CompletedCell row={o} /> },
+    {
+      key: 'action',
+      header: 'Action',
+      fit: true,
+      cell: () => (
+        <button
+          type="button"
+          disabled
+          title="No JSON detail API exists for this on the current backend — the real endpoint only returns an HTML fragment and mutates data as a side effect of viewing it, so this isn't wired here. Use the Legacy view for full order details."
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-neutral-bg text-neutral-fg cursor-not-allowed opacity-60"
+        >
+          <Eye size={12} /> View
+        </button>
+      ),
+    },
+  ]
 
-  return (
-    // -m-6 + flex-1 flex-col: same full-height pattern as ThirdPartyList.tsx
-    // — keeps ListPagination pinned to the true bottom of the viewport instead of floating
-    // right under the table with dead space below it on a short page.
-    <div className="-m-6 flex-1 flex flex-col min-h-0">
-      <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
-        {/* classic "+ New" = takeposnew/waiter_order.php, the waiter order screen (the menu's Create Orders) */}
-        <InBanner>
-          <Link to={ROUTES.kitchenCreateOrder} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90">
-            <Plus size={14} /> New
-          </Link>
-        </InBanner>
-        {/* Real filter row — every field posts straight through to order_ajax_list.php's own
-            filterDate/filterToken/filterThirdParty/filterCity/filterPaymentType/
-            filterOrderStatus/filterCompleted params, applied server-side, matching
-            kitchen/ordermanagement.php's own filter row exactly. */}
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="date"
-            value={draftFilters.date}
-            onChange={(e) => updateDraft('date', e.target.value)}
-            className={inputCls}
-            title="Search Invoice Date"
-          />
-          <input
-            type="text"
-            value={draftFilters.token}
-            onChange={(e) => updateDraft('token', e.target.value)}
-            placeholder="Search token"
-            className={`${inputCls} w-36`}
-          />
-          <input
-            type="text"
-            value={draftFilters.thirdParty}
-            onChange={(e) => updateDraft('thirdParty', e.target.value)}
-            placeholder="Search third-party"
-            className={`${inputCls} w-40`}
-          />
-          <input
-            type="text"
-            value={draftFilters.city}
-            onChange={(e) => updateDraft('city', e.target.value)}
-            placeholder="Search city"
-            className={`${inputCls} w-36`}
-          />
-          {/* the classic filter is a text box ("Search payment type"); kitchen/fapi/orders.php has no city or payment type filter, so these two boxes are not sent (BUG-223) */}
-          <input
-            type="text"
-            value={draftFilters.paymentType}
-            onChange={(e) => updateDraft('paymentType', e.target.value)}
-            placeholder="Search payment type"
-            className={`${inputCls} w-40`}
-          />
+  const filterBox = (
+    <div className="mb-3 w-full">
+      <p className="mb-1 text-sm font-semibold text-text">Filters</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Invoice date">
+          <input type="date" value={draftFilters.date} onChange={(e) => updateDraft('date', e.target.value)} className={inputCls} title="Search Invoice Date" />
+        </Field>
+        <Field label="Token no">
+          <input type="text" value={draftFilters.token} onChange={(e) => updateDraft('token', e.target.value)} placeholder="Search token" className={`${inputCls} w-36`} />
+        </Field>
+        <Field label="Third party">
+          <input type="text" value={draftFilters.thirdParty} onChange={(e) => updateDraft('thirdParty', e.target.value)} placeholder="Search third-party" className={`${inputCls} w-40`} />
+        </Field>
+        <Field label="City">
+          <input type="text" value={draftFilters.city} onChange={(e) => updateDraft('city', e.target.value)} placeholder="Search city" className={`${inputCls} w-36`} />
+        </Field>
+        <Field label="Payment type">
+          <input type="text" value={draftFilters.paymentType} onChange={(e) => updateDraft('paymentType', e.target.value)} placeholder="Search payment type" className={`${inputCls} w-40`} />
+        </Field>
+        <Field label="Order status">
           <select value={draftFilters.orderStatus} onChange={(e) => updateDraft('orderStatus', e.target.value)} className={`${inputCls} appearance-none`} aria-label="Order status">
             {(filterOptions?.orderStatus ?? [{ value: '', label: 'All statuses' }]).map((o) => (
               <option key={o.value} value={o.value}>
@@ -193,6 +198,8 @@ export function KitchenOrdersList({ kind }: { kind: 'kitchen' | 'beverage' }) {
               </option>
             ))}
           </select>
+        </Field>
+        <Field label="Completed">
           <select value={draftFilters.completed} onChange={(e) => updateDraft('completed', e.target.value)} className={`${inputCls} appearance-none`} aria-label="Completed status">
             {(filterOptions?.completed ?? [{ value: '', label: 'All' }]).map((o) => (
               <option key={o.value} value={o.value}>
@@ -200,119 +207,53 @@ export function KitchenOrdersList({ kind }: { kind: 'kitchen' | 'beverage' }) {
               </option>
             ))}
           </select>
-          <button type="button" onClick={handleSearch} className="h-9 px-4 rounded-md bg-brand text-white text-sm font-medium hover:bg-brand-hover">
-            Search
-          </button>
-          <button
-            type="button"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="h-9 px-3 rounded-md border border-input-border bg-input-bg text-text-muted text-sm font-medium hover:bg-surface-hover disabled:opacity-50 flex items-center gap-1.5"
-          >
-            <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} /> Refresh
-          </button>
-          <div className="ml-auto flex items-center gap-2">
-            <select
-              value={perPage}
-              onChange={(e) => {
-                setPerPage(Number(e.target.value))
-                setPage(1)
-              }}
-              className={`${inputCls} w-20`}
-            >
-              {PAGE_SIZE_OPTIONS.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <TableExportButtons title={kind === 'beverage' ? 'Beverage Orders' : 'Kitchen Orders'} getExportData={getExportData} />
-          </div>
-        </div>
-
-        {isError && <LegacyErrorCard title="Couldn't load orders" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}
-
-        <Card className="!p-0 overflow-hidden flex-1 min-h-0">
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 z-10">
-                <TheadRow>
-                  <Th sortKey="ref" sort={sort} onSort={toggleSort}>Ref</Th>
-                  <Th sortKey="date" sort={sort} onSort={toggleSort}>Invoice Date</Th>
-                  <Th sortKey="tokenNo" sort={sort} onSort={toggleSort}>Token No</Th>
-                  <Th sortKey="table" sort={sort} onSort={toggleSort}>Table</Th>
-                  <Th sortKey="customer" sort={sort} onSort={toggleSort}>Third-Party</Th>
-                  <Th sortKey="city" sort={sort} onSort={toggleSort}>City</Th>
-                  <Th sortKey="paymentType" sort={sort} onSort={toggleSort}>Payment Type</Th>
-                  <Th sortKey="totalHt" sort={sort} onSort={toggleSort} align="right">Amount (Excl. Tax)</Th>
-                  <Th sortKey="author" sort={sort} onSort={toggleSort}>Author</Th>
-                  <Th sortKey="status" sort={sort} onSort={toggleSort}>Status</Th>
-                  <Th sortKey="totalItems" sort={sort} onSort={toggleSort}>Order Status</Th>
-                  <Th sortKey="completed" sort={sort} onSort={toggleSort}>Completed</Th>
-                  <Th>Action</Th>
-                </TheadRow>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={13} className="px-3 py-8">
-                      <LegacyLoadingCard label="Loading orders…" />
-                    </td>
-                  </tr>
-                ) : sortedOrders.length === 0 ? (
-                  <tr>
-                    <td colSpan={13} className="px-3 py-4 text-text-faint italic">
-                      No orders found.
-                    </td>
-                  </tr>
-                ) : (
-                  sortedOrders.map((o) => (
-                    <tr key={o.id} className="border-b border-border last:border-0">
-                      <td className="px-3 py-2 text-text!">{o.ref}</td>
-                      <td className="px-3 py-2 text-text-muted whitespace-nowrap">{o.date}</td>
-                      <td className="px-3 py-2 text-text-muted">{o.tokenNo || '—'}</td>
-                      <td className="px-3 py-2 text-text-muted">{o.table || '—'}</td>
-                      <td className="px-3 py-2 text-text-muted">{o.customer}</td>
-                      <td className="px-3 py-2 text-text-muted">{o.city || '—'}</td>
-                      <td className="px-3 py-2 text-text-muted">{o.paymentType || '—'}</td>
-                      <td className="px-3 py-2 text-right text-text!">{o.totalHt}</td>
-                      <td className="px-3 py-2 text-text-muted">{o.author}</td>
-                      <td className="px-3 py-2">
-                        <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-neutral-bg text-neutral-fg">{o.status}</span>
-                      </td>
-                      <td className="px-3 py-2 text-text-muted">
-                        {o.totalItems > 0 ? (
-                          <span className="flex items-center gap-1.5" title={`Total: ${o.totalItems} · Pending: ${o.pendingItems} · Preparing: ${o.preparingItems} · Completed: ${o.completedItems}`}>
-                            <span className="text-text!">{o.totalItems}</span>
-                            <span className="text-warning-fg">({o.pendingItems})</span>
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <CompletedCell row={o} />
-                      </td>
-                      <td className="px-3 py-2">
-                        <button
-                          type="button"
-                          disabled
-                          title="No JSON detail API exists for this on the current backend — the real endpoint only returns an HTML fragment and mutates data as a side effect of viewing it, so this isn't wired here. Use the Legacy view for full order details."
-                          className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium bg-neutral-bg text-neutral-fg cursor-not-allowed opacity-60"
-                        >
-                          <Eye size={12} /> View
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+        </Field>
+        <button type="button" onClick={handleSearch} className="h-9 px-4 rounded-md bg-brand text-white text-sm font-medium hover:bg-brand-hover">
+          Search
+        </button>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          disabled={isFetching}
+          className="h-9 px-3 rounded-md border border-input-border bg-input-bg text-text-muted text-sm font-medium hover:bg-surface-hover disabled:opacity-50 flex items-center gap-1.5"
+        >
+          <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} /> Refresh
+        </button>
       </div>
+    </div>
+  )
 
-      <ListPagination page={page} perPage={perPage} total={total} onPageChange={setPage} edgeToEdge />
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      {/* classic "+ New" = takeposnew/waiter_order.php, the waiter order screen (the menu's Create Orders) */}
+      <InBanner>
+        <Link to={ROUTES.kitchenCreateOrder} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+          <Plus size={14} /> New
+        </Link>
+      </InBanner>
+      <DataTable<KitchenOrderRow>
+        mode="server"
+        columns={columns}
+        rows={isLoading ? undefined : rows}
+        loading={isLoading}
+        fetching={isFetching}
+        error={isError ? error : undefined}
+        onRetry={() => void refetch()}
+        query={query}
+        onQueryChange={setQuery}
+        pageInfo={{ page: query.page, pages: query.per < 0 ? 1 : Math.max(Math.ceil(total / query.per), 1), filtered: total }}
+        perPageOptions={PAGE_SIZE_OPTIONS}
+        getRowId={(o) => String(o.id)}
+        filters={filterBox}
+        exportTitle={kind === 'beverage' ? 'Beverage Orders' : 'Kitchen Orders'}
+        exportData={(all) => ({
+          headers: ['Ref', 'Invoice Date', 'Token No', 'Table', 'Third-Party', 'City', 'Payment Type', 'Amount (Excl. Tax)', 'Author', 'Status', 'Order Status', 'Completed'],
+          rows: all.map((o) => [o.ref, o.date, o.tokenNo || '', o.table || '', o.customer, o.city, o.paymentType, o.totalHt, o.author, o.status, `${o.totalItems} (${o.pendingItems})`, o.completed ? 'Yes' : 'No']),
+        })}
+        emptyTitle="Nothing here yet"
+        emptyText="Records will appear here once they are added."
+        loadingText="Loading orders…"
+      />
     </div>
   )
 }

@@ -721,7 +721,7 @@ export function AssignView() {
   if (!data.canWrite) return <LegacyErrorCard title="Assign products" message="You do not have permission to assign products." onRetry={() => void refetch()} />
   const rack = data.racks.find((r) => String(r.id) === rackId)
 
-  function submit(e: React.FormEvent) {
+  function submit(e: React.SubmitEvent) {
     e.preventDefault()
     if (!Number(shelfId)) return setMsg({ ok: false, text: 'Pick the shelf first.' })
     const body = rows.map((p) => ({ product_id: p.id, qty: parseInt(p.qty, 10) || 0, ...(p.lot ? { lot: p.lot } : {}) })).filter((x) => x.qty > 0)

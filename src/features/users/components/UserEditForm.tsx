@@ -7,6 +7,7 @@ import { StickyFormShell, WizardStepper } from '../../../shared/components/layou
 import { inputClasses } from '../../../shared/components/forms/StepFormFields'
 import { toEditValues, useEditableUser, useUpdateUser, type EditableUser, type UserEditValues } from '../userEdit.data'
 import { useLanguageOptions, useUsersSummary, useUserStateOptions, useUserWizardOptions } from '../users.queries'
+import { LanguageSelect } from '../../../shared/components/forms/LanguageSelect'
 
 // The classic "Edit user" wizard: Basic details, Professional Details, Social Media. Not here: the photo, the sales commission and the payroll step,
 // which the classic page saves through other endpoints.
@@ -205,7 +206,15 @@ function EditWizard({ userId, user }: { userId: string; user: EditableUser }) {
             <Labelled label="Color of the user">
               <input type="color" value={swatch(values.color)} onChange={(e) => set('color')(e.target.value)} className="h-[34px] w-full rounded-md border border-input-border bg-input-bg p-1" />
             </Labelled>
-            <Select label="Language default" value={values.defaultLang} onChange={set('defaultLang')} empty="Select a language" options={(languages ?? []).map((l) => ({ value: l.code, label: l.label }))} />
+            <Labelled label="Language default">
+              <LanguageSelect
+                ariaLabel="Language default"
+                value={values.defaultLang}
+                onChange={set('defaultLang')}
+                first={{ value: '', label: 'Select a language' }}
+                languages={(languages ?? []).map((l) => ({ value: l.code, label: l.label }))}
+              />
+            </Labelled>
             <Text label="Note" value={values.note} onChange={set('note')} />
             <Text label="Signature" value={values.signature} onChange={set('signature')} />
             <Text label="Date of birth" type="date" value={values.birth} onChange={set('birth')} />

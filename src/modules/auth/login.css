@@ -1,0 +1,85 @@
+/* Sign-in on phones and tablets: ONE layout on every screen. Everything is sized in --u, one pixel of a 370 x 770 design scaled to the
+   screen, so nothing is dropped on a short phone and no empty band is left above or below on a tall one (the card takes what is left).
+   The desktop (two-column) layout is the `desk` variant of index.css: wide landscape screens. This file is not in a Tailwind layer, so it wins over the utilities in LoginModule. */
+@media (max-width: 1023px), (orientation: portrait) and (max-width: 1366px) {
+  .auth-screen {
+    --u: min(100vw / 370, 100vh / 770);
+  }
+  @supports (height: 100dvh) {
+    .auth-screen {
+      --u: min(100vw / 370, 100dvh / 770);
+    }
+  }
+
+  .auth-screen { background-color: #056070; }
+  .auth-back { background-image: linear-gradient(180deg, #0a2a55 0%, #0a3f66 42%, #056070 100%); }
+  .auth-checkbox { accent-color: #0f766e; }
+
+  .auth-screen .auth-main {
+    justify-content: flex-start;
+    gap: calc(var(--u) * 16);
+    padding: calc(var(--u) * 16) calc(var(--u) * 14) calc(var(--u) * 12);
+  }
+
+  .auth-hero { max-width: calc(var(--u) * 440); }
+  .auth-brand { gap: calc(var(--u) * 10); }
+  .auth-brand-icon { width: calc(var(--u) * 36); height: calc(var(--u) * 36); border-radius: calc(var(--u) * 10); }
+  .auth-brand-icon svg { width: calc(var(--u) * 19); height: calc(var(--u) * 19); }
+  .auth-brand-name { font-size: calc(var(--u) * 17); }
+  .auth-brand-tag { font-size: max(8px, calc(var(--u) * 10)); }
+  .auth-pill { align-self: center; margin-top: calc(var(--u) * 12); padding: calc(var(--u) * 4) calc(var(--u) * 12); font-size: max(7.5px, calc(var(--u) * 9.5)); }
+  .auth-headline { margin-top: calc(var(--u) * 10); max-width: calc(var(--u) * 320); font-size: calc(var(--u) * 22); }
+  .auth-lead { margin-top: calc(var(--u) * 8); max-width: calc(var(--u) * 310); font-size: max(9px, calc(var(--u) * 12.5)); }
+  .auth-tiles { margin-top: calc(var(--u) * 14); gap: calc(var(--u) * 8); }
+  .auth-tile { gap: calc(var(--u) * 6); border-radius: calc(var(--u) * 12); padding: calc(var(--u) * 10) 2px; }
+  .auth-tile svg { width: calc(var(--u) * 20); height: calc(var(--u) * 20); }
+  .auth-tile span { font-size: max(8px, calc(var(--u) * 10.5)); }
+  .auth-wave { left: calc(50% - 50vw); width: 100vw; bottom: calc(var(--u) * -48); height: calc(var(--u) * 70); }
+
+  /* the card takes the rest of the screen and spreads its content over it */
+  .auth-screen .auth-card { flex: 1 0 auto; max-width: calc(var(--u) * 440); border-radius: calc(var(--u) * 22); }
+  .auth-panel { padding: calc(var(--u) * 16) calc(var(--u) * 20); }
+  .auth-panel-inner { display: flex; flex: 1; flex-direction: column; justify-content: space-evenly; }
+  .auth-logo-row { margin-bottom: calc(var(--u) * 10); }
+  .auth-logo { height: calc(var(--u) * 34); }
+  .auth-badge { padding: calc(var(--u) * 3) calc(var(--u) * 11); font-size: max(8px, calc(var(--u) * 10)); }
+  .auth-titles { margin-bottom: calc(var(--u) * 10); }
+  .auth-welcome { font-size: max(9px, calc(var(--u) * 12)); margin-bottom: calc(var(--u) * 2); }
+  .auth-title { font-size: calc(var(--u) * 20); line-height: 1.25; }
+  .auth-sub { margin-top: calc(var(--u) * 4); font-size: max(8.5px, calc(var(--u) * 11)); line-height: 1.45; }
+  .auth-form { display: flex; flex-direction: column; gap: calc(var(--u) * 10); }
+  /* at least 16px typed text on every screen: an iPhone zooms the page when a smaller field is focused */
+  .auth-screen .auth-field { height: calc(var(--u) * 44); padding-top: 0; padding-bottom: 0; padding-left: calc(var(--u) * 42); font-size: max(16px, calc(var(--u) * 13)); border-radius: calc(var(--u) * 12); }
+  .auth-field-icon { left: calc(var(--u) * 14); }
+  .auth-field-icon,
+  .auth-field-icon svg,
+  .auth-field-chevron { width: calc(var(--u) * 16); height: calc(var(--u) * 16); }
+  .auth-reveal svg { width: calc(var(--u) * 16); height: calc(var(--u) * 16); }
+  .auth-check { font-size: max(10px, calc(var(--u) * 12)); gap: calc(var(--u) * 8); }
+  .auth-checkbox { width: calc(var(--u) * 14); height: calc(var(--u) * 14); }
+  .auth-screen .auth-submit svg { width: calc(var(--u) * 16); height: calc(var(--u) * 16); }
+  .auth-screen .auth-submit { flex: none; height: calc(var(--u) * 44); padding-top: 0; padding-bottom: 0; font-size: max(11px, calc(var(--u) * 13)); }
+  .auth-foot { margin-top: calc(var(--u) * 12); padding-top: calc(var(--u) * 10); font-size: max(8px, calc(var(--u) * 10.5)); }
+}
+
+/* A phone or small tablet held sideways: the same pieces side by side, the message on the left and the card on the right. */
+@media (max-width: 1023px) and (orientation: landscape) {
+  .auth-screen {
+    --u: min(100vw / 760, 100vh / 480);
+  }
+  @supports (height: 100dvh) {
+    .auth-screen {
+      --u: min(100vw / 760, 100dvh / 480);
+    }
+  }
+  .auth-screen .auth-main { flex-direction: row; align-items: stretch; justify-content: center; gap: calc(var(--u) * 24); padding-top: calc(var(--u) * 10); padding-bottom: calc(var(--u) * 10); }
+  .auth-hero { display: flex; flex-direction: column; justify-content: center; margin: 0; max-width: calc(var(--u) * 340); }
+  .auth-wave { display: none; }
+  .auth-screen .auth-card { flex: 0 1 calc(var(--u) * 390); margin: 0; }
+}
+
+/* A tablet held sideways keeps the two columns and fills the screen with them, with no band above or below. */
+@media (min-width: 1024px) and (orientation: landscape) and (pointer: coarse) {
+  .auth-screen .auth-main { align-items: stretch; padding: 12px; }
+  .auth-screen .auth-card { max-width: none; flex: 1; }
+}

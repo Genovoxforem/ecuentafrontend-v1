@@ -52,16 +52,33 @@ interface FapiMovementRow {
   environment?: string | null
   // the entity's own name ("Master entity"): what the classic Environment column prints (movements.php, 21 Nov 2026)
   entity_label?: string | null
+  direction?: 'in' | 'out'
+  value?: number | null
 }
 
-export async function loadStockMovements(period: ReportPeriod | null): Promise<TableReportPage> {
+// The live cards and filters of Stock movements (16 Dec 2026). Every movement of the period is loaded, so Warehouse / Product / Movement type / Direction
+// narrow the loaded rows; the cards add up the rows shown (movements.php stats.period gives the same counts when nothing is narrowed).
+export async function loadStockMovements(period: ReportPeriod | null, filters: Record<string, string> = {}): Promise<TableReportPage> {
   const scope = period ? { date_from: period.start, date_to: period.end } : { period: 'all' }
+  let types: Array<{ label: string; direction?: string; source?: string }> = []
   const rows = await allPages(async (page) => {
-    const d = await fapiGet<{ items: FapiMovementRow[]; pagination: { pages: number } }>('/product/stock/fapi/movements.php', { ...scope, limit: PAGE, page })
+    const d = await fapiGet<{ items: FapiMovementRow[]; pagination: { pages: number }; movement_types?: Array<{ label: string; direction?: string; source?: string }> }>('/product/stock/fapi/movements.php', { ...scope, limit: PAGE, page })
+    if (page === 1) types = d.movement_types ?? []
     return { items: d.items, pages: d.pagination.pages }
   })
+  const shown = rows.filter(
+    (m) =>
+      (!filters.warehouse || String(m.warehouse_id) === filters.warehouse) &&
+      (!filters.product || String(m.product_id) === filters.product) &&
+      (!filters.type || m.type_label === filters.type) &&
+      (!filters.direction || (m.direction ?? (m.qty < 0 ? 'out' : 'in')) === filters.direction),
+  )
+  const unitsIn = shown.reduce((n, m) => n + (m.qty > 0 ? Number(m.qty) : 0), 0)
+  const unitsOut = shown.reduce((n, m) => n + (m.qty < 0 ? -Number(m.qty) : 0), 0)
+  const valueMoved = shown.reduce((n, m) => n + (m.qty < 0 ? -1 : 1) * Math.abs(Number(m.value) || 0), 0)
+  const uniq = <T,>(list: T[], key: (t: T) => string) => [...new Map(list.map((t) => [key(t), t])).values()]
   // the classic list prints the oldest movement first
-  const sorted = [...rows].sort((a, b) => a.id - b.id)
+  const sorted = [...shown].sort((a, b) => a.id - b.id)
   const environment = (m: FapiMovementRow) => m.entity_label ?? ''
   return {
     table: {
@@ -70,7 +87,23 @@ export async function loadStockMovements(period: ReportPeriod | null): Promise<T
       links: sorted.map((m) => [null, null, ROUTES.productDetail.replace(':id', String(m.product_id)) + '?tab=Stock', null, null, ROUTES.warehouseDetail.replace(':id', String(m.warehouse_id)), null, null, null, m.origin_route, null, null]),
       footers: [],
     },
-    options: {},
+    cards: [
+      { label: 'Movements', value: String(shown.length), sub: `${new Set(shown.map((m) => m.product_id)).size} products` },
+      { label: 'Units in', value: groupedBetween(unitsIn, 0, 4), sub: 'stock increases' },
+      { label: 'Units out', value: groupedBetween(unitsOut, 0, 4), sub: 'stock decreases' },
+      { label: 'Net change', value: groupedBetween(unitsIn - unitsOut, 0, 4), sub: 'in less out' },
+      { label: 'Value moved', value: `${groupedBetween(valueMoved, 2, 2)} ZMW`, sub: 'units × unit cost, net' },
+    ],
+    options: {
+      warehouse: uniq(rows, (m) => String(m.warehouse_id)).map((m) => ({ value: String(m.warehouse_id), label: m.warehouse_ref })),
+      product: uniq(rows, (m) => String(m.product_id)).map((m) => ({ value: String(m.product_id), label: `${m.product_ref} - ${m.product_label}` })),
+      // the live wording of each movement type (16 Dec 2026); the value stays the endpoint label the rows carry
+      type: types.map((t) => ({ value: t.label, label: t.source === 'manual' ? (t.direction === 'in' ? 'Increase by correction/transfer' : 'Decrease by correction/transfer') : t.label })),
+      direction: [
+        { value: 'in', label: 'Stock in only' },
+        { value: 'out', label: 'Stock out only' },
+      ],
+    },
   }
 }
 
@@ -80,7 +113,8 @@ const money = (n: number | null | undefined) => (typeof n === 'number' ? n.toFix
 
 export async function loadStockAtDate(period: ReportPeriod | null, filters: Record<string, string>): Promise<TableReportPage> {
   const date = period?.start ?? new Date().toISOString().slice(0, 10)
-  const params = { date, product: filters.productid ? Number(filters.productid) : undefined, warehouse: filters.search_fk_warehouse || undefined }
+  const mode: 'past' | 'future' = filters.mode === 'future' ? 'future' : 'past'
+  const params = { date, mode, product: filters.productid ? Number(filters.productid) : undefined, warehouse: filters.search_fk_warehouse || undefined }
   const [items, warehouses, products] = await Promise.all([
     allPages(async (page) => {
       const d = await getStockAtDate({ ...params, page, limit: 500 })
@@ -92,13 +126,30 @@ export async function loadStockAtDate(period: ReportPeriod | null, filters: Reco
   const options: Record<string, ClassicOption[]> = {
     productid: products.items.map((p) => ({ value: String(p.id), label: `${p.ref} - ${p.label}` })),
     search_fk_warehouse: warehouses.items.map((w) => ({ value: String(w.id), label: w.ref })),
+    mode: [{ value: 'future', label: 'Virtual stock at a future date' }],
   }
+  const qty = (n: number | null | undefined) => (typeof n === 'number' ? String(n) : '')
+  const sum = (f: (i: (typeof items)[number]) => number | null | undefined) => items.reduce((n, i) => n + Number(f(i) || 0), 0)
+  const atDate = sum((i) => i.stock_at_date)
+  const stockValue = sum((i) => i.value_at_pmp)
+  const sellValue = sum((i) => i.sell_value)
+  const current = sum((i) => i.current_stock)
   return {
+    // the live page (product/stock/stockatdate.php?noworkspace=1, read 18 Dec 2026): five tiles, the columns Product / Label / Stock at date / Estimated stock value /
+    // Estimated sell value / Movements since / Current stock and a TOTAL row over all rows. Live 117 rows: 672 / 69,469.76 / 79,570.72 / 0 / 672 (equal to this sum).
+    // Not built: the Category, Ref, Label and Hide zero stock filters of the live page (stock_at_date.php takes ref and label, not a category or a zero filter).
+    cards: [
+      { label: 'Products', value: String(items.length) },
+      { label: 'Units at date', value: groupedBetween(atDate, 0, 4) },
+      { label: 'Stock value at date', value: `${groupedBetween(stockValue, 2, 2)} ZMW` },
+      { label: 'Sell value at date', value: `${groupedBetween(sellValue, 2, 2)} ZMW` },
+      { label: 'Current stock', value: groupedBetween(current, 0, 4) },
+    ],
     table: {
-      headers: ['Product ref.', 'Label', 'Stocks at date', 'Input stock value', 'Value for sell', 'Current stock'],
-      rows: items.map((i) => [`${i.label} Ref: ${i.ref}`, i.label, money(i.stock_at_date), money(i.value_at_pmp), money(i.sell_value), money(i.current_stock)]),
-      links: items.map((i) => [ROUTES.productDetail.replace(':id', String(i.id)), null, null, null, null, null]),
-      footers: [],
+      headers: ['Product', 'Label', 'Stock at date', 'Estimated stock value', 'Estimated sell value', 'Movements since', 'Current stock'],
+      rows: items.map((i) => [i.ref, i.label, qty(i.stock_at_date), money(i.value_at_pmp), money(i.sell_value), qty(i.movements_since), qty(i.current_stock)]),
+      links: items.map((i) => [ROUTES.productDetail.replace(':id', String(i.id)), null, null, null, null, null, null]),
+      footers: items.length ? [['TOTAL', '', groupedBetween(atDate, 0, 4), groupedBetween(stockValue, 2, 2), groupedBetween(sellValue, 2, 2), groupedBetween(sum((i) => i.movements_since), 0, 4), groupedBetween(current, 0, 4)]] : [],
     },
     options,
   }
@@ -130,9 +181,15 @@ export async function loadNonMovementStock(period: ReportPeriod | null, filters:
     return { items: d.items, pages: d.pagination.pages }
   })
   const items = filters.ptype ? all.filter((p) => p.type_label.toLowerCase().startsWith(filters.ptype)) : all
+  const sold = type === 'sold'
   return {
+    // the live cards (16 Dec 2026); Units in stock and Stock value are not in productnonmovement.php, so those two cards are not shown
+    cards: [
+      { label: 'Products', value: String(items.length), sub: sold ? 'sold in the period' : 'not sold in the period' },
+      { label: 'Units sold', value: groupedBetween(items.reduce((n, p) => n + Number(p.qty), 0), 0, 4), sub: 'in the period' },
+    ],
     table: {
-      headers: ['Ref.', 'Type', 'Label', 'Qty'],
+      headers: ['Ref', 'Type', 'Label', 'Qty sold'],
       rows: items.map((p) => [p.ref, p.type_label, p.label, String(Number(p.qty))]),
       links: items.map((p) => [ROUTES.productDetail.replace(':id', String(p.product_id)), null, null, null]),
       footers: [],
@@ -176,24 +233,30 @@ export async function loadBatchwiseStock(_period: ReportPeriod | null, filters: 
     fapiGet<{ items: Array<{ id: number; ref: string }> }>('/product/stock/fapi/warehouses.php', { limit: 200 }),
     fapiGet<{ items: Array<{ id: number; ref: string; label: string }> }>('/product/fapi/list.php', { limit: 500 }),
   ])
+  // the live layout (16 Dec 2026): one row per product and warehouse with its number of lots, then the cards; the per-product Total rows of the older page are gone
   const rows: string[][] = []
   const links: Array<Array<string | null>> = []
+  let units = 0
+  let stockValue = 0
+  let sellValue = 0
   for (const p of [...found].sort((a, b) => a.product_id - b.product_id)) {
-    const name = `${p.label} Ref: ${p.ref} - ${p.label}`
     for (const w of p.warehouses) {
-      rows.push([name, w.ref, groupedBetween(w.units, 0, 4), groupedBetween(w.pmp, 2, 2), groupedBetween(w.stock_value, 2, 4), groupedBetween(w.sell_price, 2, 2), groupedBetween(w.sell_value, 2, 4)])
-      links.push([ROUTES.productDetail.replace(':id', String(p.product_id)), ROUTES.warehouseDetail.replace(':id', String(w.warehouse_id)), null, null, null, null, null])
-      if (w.lots.length > 0) {
-        rows.push([`${w.lots.length} lot/serial row(s) of this warehouse are not shown`, '', '', '', '', '', ''])
-        links.push([null, null, null, null, null, null, null])
-      }
+      rows.push([`${p.ref} - ${p.label}`, w.ref, String(w.lots.length), groupedBetween(w.units, 0, 4), groupedBetween(w.pmp, 2, 2), groupedBetween(w.stock_value, 2, 2), groupedBetween(w.sell_price, 2, 2), groupedBetween(w.sell_value, 2, 2)])
+      links.push([ROUTES.productDetail.replace(':id', String(p.product_id)), ROUTES.warehouseDetail.replace(':id', String(w.warehouse_id)), null, null, null, null, null, null])
+      units += Number(w.units) || 0
+      stockValue += Number(w.stock_value) || 0
+      sellValue += Number(w.sell_value) || 0
     }
-    const t = p.totals
-    rows.push(['Total:', '', groupedBetween(t.units, 0, 4), groupedBetween(t.pmp_avg, 2, 2), groupedBetween(t.stock_value, 2, 4), groupedBetween(t.sell_price_avg, 2, 6), groupedBetween(t.sell_value, 2, 4)])
-    links.push([null, null, null, null, null, null, null])
   }
   return {
-    table: { headers: ['Product Name', 'Warehouse', 'Number of units', 'Weighted average price', 'Input stock value', 'Selling Unit Price', 'Value for sell'], rows, links, footers: [] },
+    // Lots expiring in 30 days (eat-by date) is not shown: newecuenta has no lot-tracked product, so the lot fields were never seen
+    cards: [
+      { label: 'Stock lines', value: String(rows.length), sub: `${found.length} products` },
+      { label: 'Units', value: groupedBetween(units, 0, 4), sub: 'in these warehouses' },
+      { label: 'Stock value', value: `${groupedBetween(stockValue, 2, 2)} ZMW`, sub: 'units × average cost (PMP)' },
+      { label: 'Sell value', value: `${groupedBetween(sellValue, 2, 2)} ZMW`, sub: 'units × selling price' },
+    ],
+    table: { headers: ['Product', 'Warehouse', 'Lots', 'Units', 'Average cost (PMP)', 'Stock value', 'Selling price', 'Sell value'], rows, links, footers: [] },
     options: {
       product: products.items.map((p) => ({ value: String(p.id), label: `${p.ref} - ${p.label}` })),
       warehouse: warehouses.items.map((w) => ({ value: String(w.id), label: w.ref })),
@@ -330,19 +393,18 @@ interface FapiBestProductRow {
   invoice_count: number
   qty_sold: number
   total_ttc: number
+  total_ht?: number
 }
 
 // The live page also has Top N and Quantity / Revenue / Margin ordering (14 Dec 2026): applied here to the rows of the fapi (Margin is not in the answer).
 // Its period, sales rep, invoice status and customer filters are not parameters of best_product.php / best_service.php (GET-checked 14 Dec 2026: ignored).
 const BEST_OPTIONS = {
   top: [10, 20, 50, 100].map((n) => ({ value: String(n), label: `Top ${n}` })),
-  sort: [
-    { value: 'qty', label: 'Quantity' },
-    { value: 'revenue', label: 'Revenue' },
-  ],
+  sort: [{ value: 'revenue', label: 'Revenue' }],
 }
 function pickBest(rows: FapiBestProductRow[], filters: Record<string, string>) {
-  const sorted = filters.sort === 'qty' ? [...rows].sort((a, b) => b.qty_sold - a.qty_sold) : filters.sort === 'revenue' ? [...rows].sort((a, b) => b.total_ttc - a.total_ttc) : rows
+  // the live page ranks by Quantity by default (16 Dec 2026)
+  const sorted = !filters.sort || filters.sort === 'qty' ? [...rows].sort((a, b) => b.qty_sold - a.qty_sold) : filters.sort === 'revenue' ? [...rows].sort((a, b) => b.total_ttc - a.total_ttc) : rows
   return filters.top ? sorted.slice(0, Number(filters.top)) : sorted
 }
 
@@ -353,10 +415,16 @@ export async function loadBestProducts(filters: Record<string, string> = {}): Pr
   })
   const rows = pickBest(all, filters)
   return {
+    // the live cards (16 Dec 2026); Margin is not in best_product.php, so that card and column are not shown
+    cards: [
+      { label: 'Products sold', value: String(rows.length), sub: 'in this period' },
+      { label: 'Units sold', value: grouped(rows.reduce((n, p) => n + Number(p.qty_sold), 0)) },
+      { label: 'Revenue', value: `${grouped(rows.reduce((n, p) => n + Number(p.total_ht ?? 0), 0))} ZMW`, sub: 'excl. VAT' },
+    ],
     table: {
-      headers: ['Product Name', 'Product Id', 'No of Invoice', 'Sold'],
-      rows: rows.map((p) => [p.label, p.ref, String(p.invoice_count), String(p.qty_sold)]),
-      links: rows.map((p) => [ROUTES.productDetail.replace(':id', String(p.product_id)), null, null, null]),
+      headers: ['#', 'Product', 'Qty', 'Invoices', 'Revenue'],
+      rows: rows.map((p, i) => [String(i + 1), `${p.label}\n${p.ref}`, String(p.qty_sold), String(p.invoice_count), grouped(Number(p.total_ht ?? 0))]),
+      links: rows.map((p) => [null, ROUTES.productDetail.replace(':id', String(p.product_id)), null, null, null]),
       footers: [],
     },
     options: BEST_OPTIONS,
@@ -414,6 +482,12 @@ export async function loadTurnoverUsers(period: ReportPeriod | null): Promise<Ta
       footers: d.items.length ? [['Total', upToFourDecimals(d.totals.amount_ht), '', grouped(d.totals.amount_ttc), '']] : [],
     },
     options: {},
+    // the live cards (16 Dec 2026); live's Conversion amount card and column are not in the JSON (multicurrency omitted)
+    cards: [
+      { label: 'Users', value: String(d.items.length) },
+      { label: 'Amount (inc. tax)', value: grouped(d.totals.amount_ttc), sub: 'Total' },
+      ...(d.items.length ? [[...d.items].sort((a, b) => b.amount_ttc - a.amount_ttc)[0]].map((u) => ({ label: 'Top user', value: u.name, sub: grouped(u.amount_ttc) })) : []),
+    ],
   }
 }
 
@@ -762,9 +836,12 @@ interface FapiRecurringRow {
   date_last_gen: string | null
   date_when: string | null
   status_label: string
+  suspended?: number
 }
 
 const usDay = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? usDate(iso.slice(0, 10)) : '—')
+
+const UNIT_LABEL: Record<string, string> = { d: 'Day', m: 'Month', y: 'Year' }
 
 export async function loadRecurringInvoices(filters: Record<string, string> = {}): Promise<TableReportPage> {
   const all = await allPages(async (page) => {
@@ -772,9 +849,18 @@ export async function loadRecurringInvoices(filters: Record<string, string> = {}
     return { items: d.items, pages: d.pagination.pages }
   })
   const rows = all.filter((r) => (!filters.recurring || (r.frequency > 0) === (filters.recurring === '1')) && (!filters.unit || r.unit_frequency === filters.unit))
+  const next = rows.map((r) => r.date_when).filter((d): d is string => Boolean(d)).sort()[0] ?? null
   return {
+    // the live cards (16 Dec 2026)
+    cards: [
+      { label: 'Templates', value: String(rows.length), sub: 'in this view' },
+      { label: 'Active', value: String(rows.filter((r) => r.status_label === 'Active').length), sub: 'recurring & running' },
+      { label: 'Suspended', value: String(rows.filter((r) => r.status_label === 'Suspended').length), sub: 'paused templates' },
+      { label: 'Total TTC', value: `${grouped(rows.reduce((n, r) => n + Number(r.total_ttc), 0))} ZMW`, sub: next ? `next run: ${usDay(next)}` : undefined },
+    ],
     table: {
-      headers: ['Ref.', 'Third-party', 'Amount (excl. tax)', 'VAT', 'Amount (inc. tax)', 'Recurring', 'Frequency', 'Number of generation done', 'Date latest gen.', 'Date next gen.', 'Status', 'Events'],
+      // the live Actions column (row buttons) is not built; the older Events column is gone on live
+      headers: ['Ref', 'Third-party', 'Amount HT', 'VAT', 'Amount TTC', 'Recurring', 'Frequency', 'Gen. Done', 'Last Generation', 'Next Execution', 'Status'],
       rows: rows.map((r) => {
         const recurring = r.frequency > 0
         return [
@@ -784,16 +870,17 @@ export async function loadRecurringInvoices(filters: Record<string, string> = {}
           grouped(r.total_vat),
           grouped(r.total_ttc),
           recurring ? 'Yes' : 'No',
-          recurring ? `${r.frequency} ${r.unit_frequency ?? ''}`.trim() : '',
+          // live: '1 × Month'
+          recurring ? `${r.frequency} × ${UNIT_LABEL[r.unit_frequency ?? ''] ?? r.unit_frequency ?? ''}`.trim() : '',
           recurring ? `${r.nb_gen_done}${r.nb_gen_max > 0 ? ` / ${r.nb_gen_max}` : ''}` : '',
           usDay(r.date_last_gen),
           usDay(r.date_when),
           r.status_label,
-          '',
         ]
       }),
-      links: rows.map((r) => [null, r.socid ? ROUTES.customerDetail.replace(':id', String(r.socid)) : null, null, null, null, null, null, null, null, null, null, null]),
-      footers: [],
+      links: rows.map((r) => [null, r.socid ? ROUTES.customerDetail.replace(':id', String(r.socid)) : null, null, null, null, null, null, null, null, null, null]),
+      // the live totals row
+      footers: rows.length ? [[`Filtered totals (${rows.length} templates)`, '', grouped(rows.reduce((n, r) => n + Number(r.total_ht), 0)), grouped(rows.reduce((n, r) => n + Number(r.total_vat), 0)), grouped(rows.reduce((n, r) => n + Number(r.total_ttc), 0)), '', '', '', '', '', '']] : [],
     },
     options: {
       status: [
@@ -836,12 +923,29 @@ export async function loadExpenseReports(period: ReportPeriod | null, filters: R
       footers: [],
     },
     options: { search_status: EXPENSE_REPORT_STATUS_OPTIONS.filter((o) => o.value !== '') },
+    // the live cards (16 Dec 2026). Waiting approval = status Validated, Approved, not paid = status Approved, read from status_label: newecuenta has no
+    // expense report, so the label match is NOT VERIFIED on real rows.
+    cards: expenseReportCards(items.filter((r) => inPeriod(r.date_debut))),
   }
+}
+
+function expenseReportCards(items: Array<{ total_ht: number; total_tva: number; total_ttc: number; status_label: string }>) {
+  const zmw = (n: number) => `${grouped(n)} ZMW`
+  const add = (list: typeof items, f: (r: (typeof items)[number]) => number) => list.reduce((a, r) => a + (Number(f(r)) || 0), 0)
+  const waiting = items.filter((r) => /^validated/i.test(r.status_label))
+  const approved = items.filter((r) => /^approved/i.test(r.status_label))
+  return [
+    { label: 'Amount (inc. tax)', value: zmw(add(items, (r) => r.total_ttc)), sub: `${items.length} expense reports` },
+    { label: 'Amount (excl. tax)', value: zmw(add(items, (r) => r.total_ht)), sub: 'all listed reports' },
+    { label: 'VAT', value: zmw(add(items, (r) => r.total_tva)), sub: 'all listed reports' },
+    { label: 'Waiting approval', value: zmw(add(waiting, (r) => r.total_ttc)), sub: `${waiting.length} report(s)` },
+    { label: 'Approved, not paid', value: zmw(add(approved, (r) => r.total_ttc)), sub: `${approved.length} report(s)` },
+  ]
 }
 
 // The JSON loaders of the Reports Center pages, by report key (see TABLE_REPORTS).
 export const JSON_LOADERS: Record<string, (period: ReportPeriod | null, filters: Record<string, string>) => Promise<TableReportPage>> = {
-  'stock-movement': (period) => loadStockMovements(period),
+  'stock-movement': (period, filters) => loadStockMovements(period, filters),
   'terminal-stock': async (period, filters) => {
     if (!period) throw new Error('Choose a date range for Terminal Wise Stock.')
     return terminalStockTable(await loadTerminalStockReport(period, filters))

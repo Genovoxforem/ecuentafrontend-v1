@@ -7,8 +7,8 @@ import { AssetKpi, Banner, Cur, DynamicForm, EmptyState, FormDialog, KpiRow, Not
 import { DANGER_GHOST_BTN, GHOST_BTN, PRIMARY_BTN, TD, TDR, TH, THR, useDebounced, useNotice, type FormItem, type FormValues } from '../../fixedAsset/assetUiHelpers'
 import { fmtDate, isoDate, money, num } from '../../fixedAsset/assetModels'
 import { ROUTES } from '../../../routes'
-import { applyInterest, fetchInvoiceForPlan, fetchProducts, previewPlan, savePlan, useInstallmentCustomers, useInstallmentTemplates, useOpenInvoices, usePaymentOptions } from '../installments.data'
-import { invoiceApiPost, LINES_API, WIZARD_API } from '../installmentService'
+import { applyInterest, fetchInvoiceForPlan, fetchProducts, previewPlan, savePlan, useInstallmentCustomers, useInstallmentTemplates, usePaymentOptions } from '../installments.data'
+import { installmentPost, invoiceApiPost, LINES_API, WIZARD_API } from '../installmentService'
 import { apiFailure, planPath } from '../installmentHelpers'
 import type { CustomerHit, InvoiceForPlan, PlanTemplate, PreviewRow, PreviewTotals, ProductHit } from '../installmentModels'
 import { InstallmentHeading, InstallmentSubNav, StatusBadge } from './InstallmentUi'
@@ -53,7 +53,7 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
   const [validateAsk, setValidateAsk] = useState(false)
   const [st, setSt] = useState<State>({
     step: 1,
-    mode: 'existing',
+    mode: 'new',
     invoice: null,
     customer: null,
     ref_client: '',
@@ -141,6 +141,8 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
       payload: JSON.stringify({ socid: st.customer.id, type: 0, ref_client: st.ref_client, invoice_date: st.invoice_date, mode_reglement_id: st.mode_reglement_id, note_private: 'Created by the installment wizard' }),
     })
     show(`Draft invoice ${d.reference} created.`)
+    // live create.js marks the new draft as a layby-module invoice, so it appears in the Existing invoice list
+    await installmentPost('plans.php', { action: 'flag_invoice', invoice_id: d.invoice_id })
     await reload(d.invoice_id)
     patch({ step: 2 })
   }
@@ -308,80 +310,30 @@ type Patch = (p: Partial<State>) => void
 function Step1({ st, patch, modes, canNew, reload }: { st: State; patch: Patch; modes: Array<{ id: number; label: string }>; canNew: boolean; reload: (id: number) => Promise<InvoiceForPlan> }) {
   return (
     <div className="space-y-4">
-      <Segmented<'existing' | 'new'>
-        label="Invoice source"
-        options={[
-          ['existing', 'Existing invoice'],
-          ['new', canNew ? 'New invoice' : 'New invoice (needs the invoice create right)'],
-        ]}
-        value={st.mode}
-        onChange={(m) => {
-          if (m === 'new' && !canNew) return
-          patch({ mode: m, invoice: m === 'new' && st.invoice?.state.draft ? st.invoice : null })
-        }}
-      />
-      {st.mode === 'existing' ? <ExistingPicker st={st} reload={reload} /> : <NewInvoiceForm st={st} patch={patch} modes={modes} />}
+      {/* live create.php is the new-invoice form only; picking an existing invoice is the Existing invoice page, which opens this wizard with ?invoice= */}
+      {st.mode === 'existing' ? (
+        <ExistingPicker st={st} reload={reload} />
+      ) : canNew ? (
+        <NewInvoiceForm st={st} patch={patch} modes={modes} />
+      ) : (
+        <Banner tone="bad">
+          You need the invoice create right to start a new invoice. To split an invoice that already exists, use the{' '}
+          <Link className="underline" to={ROUTES.installmentExisting}>
+            Existing invoice
+          </Link>{' '}
+          page.
+        </Banner>
+      )}
     </div>
   )
 }
 
-function ExistingPicker({ st, reload }: { st: State; reload: (id: number) => Promise<InvoiceForPlan> }) {
-  const [search, setSearch] = useState('')
-  const q = useDebounced(search)
-  const list = useOpenInvoices(q)
-  const [error, setError] = useState('')
+// The invoice chosen on the Existing invoice page (opened here with ?invoice=): customer facts and the eligibility figures.
+function ExistingPicker({ st }: { st: State; reload: (id: number) => Promise<InvoiceForPlan> }) {
   const v = st.invoice
   return (
     <div className="space-y-3">
-      <input className={inputClasses} aria-label="Search invoices" placeholder="Search invoice ref, customer ref or customer…" value={search} onChange={(e) => setSearch(e.target.value)} />
-      {list.isLoading ? (
-        <p className="text-sm text-text-muted">Loading invoices…</p>
-      ) : (list.data?.items ?? []).length === 0 ? (
-        <p className="text-sm text-text-muted">No layby-module invoice matches — planned, layby or wizard-created invoices appear here.</p>
-      ) : (
-        <div className="max-h-96 overflow-auto rounded-lg border border-border">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-surface">
-                <th className={TH} />
-                <th className={TH}>Invoice</th>
-                <th className={TH}>Date</th>
-                <th className={TH}>Customer</th>
-                <th className={THR}>Total</th>
-                <th className={THR}>Paid</th>
-                <th className={THR}>Outstanding</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.data?.items.map((x) => (
-                <tr key={x.id} className="border-b border-border last:border-0">
-                  <td className={TD}>
-                    <input
-                      type="radio"
-                      name="inv"
-                      aria-label={`Use ${x.ref}`}
-                      checked={v?.id === x.id}
-                      onChange={() => {
-                        setError('')
-                        reload(x.id).catch((e) => setError(apiFailure(e)))
-                      }}
-                    />
-                  </td>
-                  <td className={`${TD} font-bold`}>{x.ref}</td>
-                  <td className={TD}>{fmtDate(x.date)}</td>
-                  <td className={TD}>{x.customer}</td>
-                  <td className={TDR}>
-                    <Cur value={x.total} currency={x.currency} />
-                  </td>
-                  <td className={TDR}>{money(x.paid)}</td>
-                  <td className={`${TDR} font-bold`}>{money(x.remain)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {error && <Banner tone="bad">{error}</Banner>}
+      {!v && <p className="text-sm text-text-muted">Loading the invoice…</p>}
       {v && (
         <div className="grid gap-4 lg:grid-cols-2">
           <table className="w-full text-sm">

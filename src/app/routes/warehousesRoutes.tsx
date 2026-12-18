@@ -2,6 +2,7 @@ import { lazy } from 'react'
 import { Route } from 'react-router-dom'
 import { ROUTES } from '../../routes'
 import { RouteBoundary } from '../RouteBoundary'
+import { WarehouseFrame } from '../../features/warehouses/components/WarehouseTabs'
 
 const WarehousesModule = lazy(() => import('../../modules/warehouses/WarehousesModule').then((m) => ({ default: m.WarehousesModule })))
 const WarehouseCreateModule = lazy(() => import('../../modules/warehouses/WarehouseModules').then((m) => ({ default: m.WarehouseCreateModule })))
@@ -35,6 +36,11 @@ const StockCorrectionModule = lazy(() => import('../../modules/warehouses/StockM
 const StockTransferModule = lazy(() => import('../../modules/warehouses/StockMovementModules').then((m) => ({ default: m.StockTransferModule })))
 const MassStockTransferModule = lazy(() => import('../../modules/warehouses/StockMovementModules').then((m) => ({ default: m.MassStockTransferModule })))
 const ReplenishmentModule = lazy(() => import('../../modules/warehouses/StockMovementModules').then((m) => ({ default: m.ReplenishmentModule })))
+const ReplenishmentOrdersModule = lazy(() => import('../../modules/warehouses/StockMovementModules').then((m) => ({ default: m.ReplenishmentOrdersModule })))
+const StockListTab = lazy(() => import('../../features/warehouses/components/workspace/StockListTab').then((m) => ({ default: m.StockListTab })))
+const StockByLotTab = lazy(() => import('../../features/warehouses/components/workspace/StockByLotTab').then((m) => ({ default: m.StockByLotTab })))
+const LotsTab = lazy(() => import('../../features/warehouses/components/workspace/LotsTab').then((m) => ({ default: m.LotsTab })))
+const WorkspaceTabRoute = lazy(() => import('../../features/warehouses/components/workspace/WorkspaceTabRoute').then((m) => ({ default: m.WorkspaceTabRoute })))
 const StockMovementReportModule = lazy(() => import('../../modules/warehouses/StockMovementModules').then((m) => ({ default: m.StockMovementReportModule })))
 const RacksAreaModule = lazy(() => import('../../modules/warehouses/RackModules').then((m) => ({ default: m.RacksAreaModule })))
 const ShelvesModule = lazy(() => import('../../modules/warehouses/RackModules').then((m) => ({ default: m.ShelvesModule })))
@@ -46,10 +52,20 @@ export function warehousesRoutes() {
   return (
     <>
       <Route
+        path={ROUTES.warehouseWorkspaceTab}
+        element={
+          <RouteBoundary>
+            <WorkspaceTabRoute />
+          </RouteBoundary>
+        }
+      />
+      <Route
         path={ROUTES.warehouseDashboard}
         element={
           <RouteBoundary>
-            <WarehousesModule />
+            <WarehouseFrame view="dashboard">
+              <WarehousesModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -57,7 +73,9 @@ export function warehousesRoutes() {
         path={ROUTES.warehouseCreate}
         element={
           <RouteBoundary>
-            <WarehouseCreateModule />
+            <WarehouseFrame view="warehouses">
+              <WarehouseCreateModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -65,7 +83,9 @@ export function warehousesRoutes() {
         path={ROUTES.warehouseList}
         element={
           <RouteBoundary>
-            <WarehouseListModule />
+            <WarehouseFrame view="warehouses">
+              <WarehouseListModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -233,7 +253,9 @@ export function warehousesRoutes() {
         path={ROUTES.stockMovementsList}
         element={
           <RouteBoundary>
-            <StockMovementsListModule />
+            <WarehouseFrame view="movements">
+              <StockMovementsListModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -241,7 +263,9 @@ export function warehousesRoutes() {
         path={ROUTES.boxBreak}
         element={
           <RouteBoundary>
-            <BoxBreakModule />
+            <WarehouseFrame view="box-break">
+              <BoxBreakModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -257,7 +281,9 @@ export function warehousesRoutes() {
         path={ROUTES.minMaxStock}
         element={
           <RouteBoundary>
-            <MinMaxStockModule />
+            <WarehouseFrame view="minmax">
+              <MinMaxStockModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -265,7 +291,9 @@ export function warehousesRoutes() {
         path={ROUTES.fefoDashboard}
         element={
           <RouteBoundary>
-            <FefoDashboardModule />
+            <WarehouseFrame view="fefo">
+              <FefoDashboardModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -273,7 +301,9 @@ export function warehousesRoutes() {
         path={ROUTES.stockCorrection}
         element={
           <RouteBoundary>
-            <StockCorrectionModule />
+            <WarehouseFrame view="correction">
+              <StockCorrectionModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -281,7 +311,9 @@ export function warehousesRoutes() {
         path={ROUTES.stockTransfer}
         element={
           <RouteBoundary>
-            <StockTransferModule />
+            <WarehouseFrame view="correction">
+              <StockTransferModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -289,7 +321,49 @@ export function warehousesRoutes() {
         path={ROUTES.massStockTransfer}
         element={
           <RouteBoundary>
-            <MassStockTransferModule />
+            <WarehouseFrame view="mass">
+              <MassStockTransferModule />
+            </WarehouseFrame>
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.warehouseStockList}
+        element={
+          <RouteBoundary>
+            <WarehouseFrame view="stock-list">
+              <StockListTab />
+            </WarehouseFrame>
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.warehouseStockByLot}
+        element={
+          <RouteBoundary>
+            <WarehouseFrame view="stock-by-lot">
+              <StockByLotTab />
+            </WarehouseFrame>
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.warehouseLots}
+        element={
+          <RouteBoundary>
+            <WarehouseFrame view="lots">
+              <LotsTab />
+            </WarehouseFrame>
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.replenishOrders}
+        element={
+          <RouteBoundary>
+            <WarehouseFrame view="replenish-orders">
+              <ReplenishmentOrdersModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -297,7 +371,9 @@ export function warehousesRoutes() {
         path={ROUTES.replenishment}
         element={
           <RouteBoundary>
-            <ReplenishmentModule />
+            <WarehouseFrame view="replenishment">
+              <ReplenishmentModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />
@@ -305,7 +381,9 @@ export function warehousesRoutes() {
         path={ROUTES.stockMovementReport}
         element={
           <RouteBoundary>
-            <StockMovementReportModule />
+            <WarehouseFrame view="stock-card">
+              <StockMovementReportModule />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />

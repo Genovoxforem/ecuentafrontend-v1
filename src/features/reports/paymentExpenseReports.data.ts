@@ -56,7 +56,12 @@ export async function loadSalesPaymentReport(filters: Record<string, string>): P
 }
 
 interface FapiExpenseReport extends FapiReportTable {
-  options?: FapiReportTable['options'] & { categories?: Array<{ id: number; code?: string; label: string }> }
+  options?: FapiReportTable['options'] & {
+    categories?: Array<{ id: number; code?: string; label: string }>
+    // statuses / users and the status / userid / search parameters since fapi round 15 (17 Dec 2026)
+    statuses?: Array<{ id: number; label: string }>
+    users?: Array<{ id: number; name: string }>
+  }
 }
 
 async function loadExpenseReport(path: string, period: ReportPeriod | null, filters: Record<string, string>): Promise<TableReportPage> {
@@ -64,5 +69,25 @@ async function loadExpenseReport(path: string, period: ReportPeriod | null, filt
   return { table: fapiTable(d), options: { category_id: fapiOptions(d.options?.categories) } }
 }
 
-export const loadExpenseCategory = (period: ReportPeriod | null, filters: Record<string, string>) => loadExpenseReport('/compta/resultat/fapi/expensecategory.php', period, filters)
+// The live cards of Expense by category (16 Dec 2026), from expensecategory.php totals (reports = expense reports not in draft) and the rows' users.
+// The live Status and User filters: expensecategory.php takes status= and userid= and lists their options since fapi round 15 (17 Dec 2026); 0 rows on newecuenta, so
+// the narrowed rows are NOT seen.
+export async function loadExpenseCategory(period: ReportPeriod | null, filters: Record<string, string>): Promise<TableReportPage> {
+  const d = await loadFapiReport<FapiExpenseReport>('/compta/resultat/fapi/expensecategory.php', { date_from: period?.start, date_to: period?.end, category_id: filters.category_id || undefined, status: filters.status || undefined, userid: filters.userid || undefined })
+  const t = (d.totals ?? {}) as Record<string, unknown>
+  const reports = Number(t.reports) || 0
+  const total = Number(filters.category_id ? t.category_total : t.total) || 0
+  const people = new Set(d.items.map((i) => String(i.user ?? i.user_name ?? '')).filter(Boolean)).size
+  const currency = (d as { currency?: string }).currency ?? ''
+  return {
+    cards: [
+      { label: 'Total in category', value: `${fmt(total)} ${currency}`.trim(), sub: filters.category_id ? 'this category' : 'all categories' },
+      { label: 'Expense reports', value: String(reports), sub: 'not in draft' },
+      { label: 'People', value: String(people), sub: 'who claimed' },
+      { label: 'Average per report', value: `${fmt(reports ? total / reports : 0)} ${currency}`.trim(), sub: 'in the category' },
+    ],
+    table: fapiTable(d),
+    options: { category_id: fapiOptions(d.options?.categories), status: fapiOptions(d.options?.statuses), userid: fapiOptions(d.options?.users?.map((u) => ({ id: u.id, label: u.name }))) },
+  }
+}
 export const loadExpenseEmployee = (period: ReportPeriod | null, filters: Record<string, string>) => loadExpenseReport('/compta/resultat/fapi/expense_employee.php', period, filters)

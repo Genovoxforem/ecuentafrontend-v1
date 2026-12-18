@@ -1,5 +1,5 @@
-import { JobCardsList } from '../../features/interventions/components/JobCardsList'
+import { JobCardsDesk } from '../../features/interventions/components/JobCardsDesk'
 
 export function JobCardsListModule() {
-  return <JobCardsList />
+  return <JobCardsDesk />
 }

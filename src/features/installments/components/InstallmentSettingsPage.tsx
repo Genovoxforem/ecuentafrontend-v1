@@ -32,6 +32,23 @@ function groupFields(tab: string, d: SettingsData): FormItem[] {
         { key: 'INSTALLMENT_MAX_INSTALLMENTS', label: 'Maximum installments per plan', type: 'num' },
         { key: 'INSTALLMENT_GRACE_DAYS', label: 'Default grace period (days)', type: 'num' },
         { key: 'INSTALLMENT_DEFAULT_TEMPLATE', label: 'Default plan template', type: 'select', options: d.templates.map((t) => ({ id: t.id, label: t.label })), blank: '— none —' },
+        {
+          key: 'INSTALLMENT_RESERVE_STOCK',
+          label: 'Reserve stock for layby sales',
+          type: 'select',
+          options: YES,
+          hint: 'Yes: a new-invoice layby sale keeps its stock in the shop (reserved) until delivery instead of decreasing it at invoice validation. Applies to new plans only.',
+        },
+        {
+          key: 'INSTALLMENT_RESERVE_RELEASE',
+          label: 'Release reserved stock on',
+          type: 'select',
+          options: [
+            { id: 'delivery', label: 'Delivery (whenever goods are handed over)' },
+            { id: 'completed', label: 'Plan completed (deliver only after the last installment)' },
+          ],
+          hint: 'Only used while Reserve stock is Yes',
+        },
       ]
     case 'rules':
       return [

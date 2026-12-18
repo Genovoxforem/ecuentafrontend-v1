@@ -353,7 +353,7 @@ function TransactionCard({ card, pieceNum, mode }: { card: PieceCard; pieceNum: 
 
       <Card className="!h-auto !p-0 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table data-no-sort className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-surface">
                 <th className={th}>Account</th>

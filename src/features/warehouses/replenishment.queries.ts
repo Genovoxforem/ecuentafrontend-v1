@@ -1,83 +1,109 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 
-// product/stock/fapi/replenish.php (16 Oct 2026): the shortage list (a row appears when the desired stock or the alert
-// level is above the available stock, measured against virtual stock when the instance uses it) with each row's vendor
-// price options, the orders the feature raised (?action=orders) and the order creation (?action=create_orders: one
-// purchase order per vendor, appended to that vendor's open replenishment draft, all in one transaction). It replaces
-// the replenish.php / replenishorders.php scrapes and the legacy form post, which put a line on the wrong vendor's
-// order after a reused draft.
+// product/stock/fapi/replenish.php: the shortage list (the server filters, sorts and pages it) with each row's vendor price options, the open
+// purchase orders (?action=orders) and the order creation (?action=create_orders: one purchase order per vendor, appended to that vendor's open
+// replenishment draft, all in one transaction).
 
-export interface ReplenishmentVendorOption {
-  value: number // product_fournisseur_price.id — 0 means "no vendor selected / not available"
+const FAPI = '/product/stock/fapi/replenish.php'
+
+export interface VendorPriceOption {
+  id: number // product_fournisseur_price.id
   label: string
   selected: boolean
 }
 
-export interface MissingStockRow {
-  productId: number
+export interface ShortageRow {
+  id: number
   ref: string
   label: string
+  physicalStock: number
+  virtualStock: number
+  warehouseStock: number | null
   desiredStock: number
-  limitForAlert: number
-  stock: number
+  alertStock: number | null
   belowAlert: boolean
-  ordered: number
-  toOrderDefault: number
-  vendorOptions: ReplenishmentVendorOption[]
-  hasVendorPrice: boolean
+  toOrder: number
+  vendorOptions: VendorPriceOption[]
 }
 
-export interface MissingStocksFilters {
-  mode: 'virtual' | 'physical'
-  fkSupplier?: number
+export interface ShortageFilters {
+  ref: string
+  label: string
+  type: string
+  warehouse: string
+  supplier: string
+  mode: '' | 'virtual' | 'physical'
+  belowAlertOnly: boolean
+  includeWithoutDesired: boolean
 }
 
-
-const FAPI = '/product/stock/fapi/replenish.php'
+export interface ShortagePage {
+  rows: ShortageRow[]
+  page: number
+  pages: number
+  total: number
+  useVirtualStock: boolean
+  note: string
+  canOrder: boolean
+}
 
 // One vendor price of a row: the id the order is created from (get_buyprice() reads price, discount and VAT from it).
-function vendorOptionFromFapi(o: any): ReplenishmentVendorOption {
-  const label = [o.supplier_name ?? o.supplier?.name ?? o.label, o.ref_supplier ? `Ref ${o.ref_supplier}` : '', o.unit_price != null || o.price != null ? `${o.unit_price ?? o.price}` : '', o.qty_min != null ? `min ${o.qty_min}` : '']
+function vendorOption(o: any): VendorPriceOption {
+  const id = Number(o.supplier_price_id ?? o.id) || 0
+  const price = o.unit_price ?? o.price
+  const label = [o.supplier_name ?? o.supplier?.name ?? o.label, o.ref_supplier ? `(${o.ref_supplier})` : '', price != null ? `— ${price}` : '', Number(o.min_qty ?? o.qty_min) > 1 ? `· min ${o.min_qty ?? o.qty_min}` : '']
     .filter(Boolean)
-    .join(' - ')
-  return { value: Number(o.supplier_price_id ?? o.id) || 0, label: label || `Price #${o.supplier_price_id ?? o.id}`, selected: Boolean(o.selected ?? o.is_best) }
+    .join(' ')
+  return { id, label: label || `Price #${id}`, selected: Boolean(o.selected ?? o.is_best) }
 }
 
-async function fetchMissingFromFapi(filters: MissingStocksFilters): Promise<{ rows: MissingStockRow[]; token: string }> {
-  const items: any[] = []
-  let pages = 1
-  for (let page = 1; page <= pages && page <= 20; page += 1) {
-    const d = await fapiGet<any>(FAPI, { page, limit: 100, fk_supplier: filters.fkSupplier || undefined })
-    pages = d.pagination?.pages ?? 1
-    items.push(...(d.items ?? []))
-  }
-  const rows = items.map((r): MissingStockRow => {
-    const stock = Number(filters.mode === 'physical' ? r.stock_physique : r.stock_used_for_shortage ?? r.stock_virtual ?? r.stock_physique) || 0
-    const vendorOptions = ((r.suppliers ?? []) as any[]).map(vendorOptionFromFapi)
-    const limit = Number(r.alert_stock) || 0
-    return {
-      productId: Number(r.id),
-      ref: r.ref ?? '',
-      label: r.label ?? '',
-      desiredStock: Number(r.desired_stock) || 0,
-      limitForAlert: limit,
-      stock,
-      belowAlert: Boolean(r.below_alert),
-      ordered: Number(r.qty_ordered ?? r.ordered ?? 0) || 0,
-      toOrderDefault: Number(r.to_order) || 0,
-      vendorOptions,
-      hasVendorPrice: Boolean(r.has_supplier_price) || vendorOptions.some((o) => o.value > 0),
-    }
+export async function fetchShortages(filters: ShortageFilters, q: { page: number; limit: number; search: string; dir: 'asc' | 'desc' }): Promise<ShortagePage> {
+  const d = await fapiGet<any>(FAPI, {
+    page: q.page,
+    limit: q.limit,
+    search_all: q.search.trim() || undefined,
+    ref: filters.ref.trim() || undefined,
+    label: filters.label.trim() || undefined,
+    type: filters.type || undefined,
+    warehouse: filters.warehouse || undefined,
+    fk_supplier: filters.supplier || undefined,
+    mode: filters.mode || undefined,
+    salert: filters.belowAlertOnly ? 1 : undefined,
+    include_without_desired: filters.includeWithoutDesired ? 1 : undefined,
+    sortfield: 'p.ref',
+    sortorder: q.dir === 'desc' ? 'DESC' : 'ASC',
   })
-  return { rows, token: '' }
+  const rows = ((d.items ?? []) as any[]).map((r): ShortageRow => ({
+    id: Number(r.id),
+    ref: r.ref ?? '',
+    label: r.label ?? '',
+    physicalStock: Number(r.physical_stock ?? r.stock_physique) || 0,
+    virtualStock: Number(r.virtual_stock ?? r.stock_virtual) || 0,
+    warehouseStock: r.stock_in_warehouse === undefined ? null : Number(r.stock_in_warehouse),
+    desiredStock: Number(r.desired_stock) || 0,
+    alertStock: r.alert_stock === null || r.alert_stock === undefined ? null : Number(r.alert_stock),
+    belowAlert: Boolean(r.below_alert),
+    toOrder: Number(r.to_order) || 0,
+    vendorOptions: ((r.suppliers ?? []) as any[]).map(vendorOption).filter((o) => o.id > 0),
+  }))
+  return {
+    rows,
+    page: Number(d.pagination?.page) || 1,
+    pages: Number(d.pagination?.pages) || 0,
+    total: Number(d.pagination?.total) || 0,
+    useVirtualStock: Boolean(d.mode?.use_virtual_stock),
+    note: d.mode?.note ?? '',
+    canOrder: d.can_order !== false,
+  }
 }
 
-export function useMissingStocks(filters: MissingStocksFilters) {
+export function useShortages(filters: ShortageFilters, q: { page: number; limit: number; search: string; dir: 'asc' | 'desc' }) {
   return useQuery({
-    queryKey: ['warehouses', 'missingStocks', filters],
-    queryFn: (): Promise<{ rows: MissingStockRow[]; token: string }> => fetchMissingFromFapi(filters),
+    queryKey: ['warehouses', 'missingStocks', filters, q],
+    queryFn: () => fetchShortages(filters, q),
+    placeholderData: keepPreviousData,
     staleTime: 1000 * 30,
   })
 }
@@ -85,42 +111,56 @@ export function useMissingStocks(filters: MissingStocksFilters) {
 export interface ReplenishmentOrderRow {
   id: number
   ref: string
-  socid: number | null
   company: string
   author: string
-  amountIncTax: number
+  totalExclTax: number
+  totalInclTax: number
   orderCreation: string
   statusLabel: string
   statusCode: number | null
+  fromReplenishment: boolean
 }
 
-async function fetchOrdersFromFapi(searchProduct?: number): Promise<ReplenishmentOrderRow[]> {
-  const d = await fapiGet<any>(FAPI, { action: 'orders', limit: 100, product: searchProduct || undefined })
-  return ((d.items ?? []) as any[]).map(
-    (o): ReplenishmentOrderRow => ({
-      id: Number(o.id),
-      ref: o.ref ?? '',
-      socid: o.supplier?.id != null ? Number(o.supplier.id) : null,
-      company: o.supplier?.name ?? '',
-      author: o.author?.name ?? o.author?.login ?? '',
-      amountIncTax: Number(o.total_ttc) || 0,
-      orderCreation: o.date_creation ?? o.date_order ?? '',
-      statusLabel: o.status_label ?? '',
-      statusCode: o.status == null ? null : Number(o.status),
-    }),
-  )
+export interface OrderFilters {
+  ref: string
+  supplier: string
+  status: string
+  onlyReplenishment: string
 }
 
-export function useReplenishmentOrders(searchProduct?: number) {
+export function useReplenishmentOrders(filters: OrderFilters, q: { page: number; limit: number }) {
   return useQuery({
-    queryKey: ['warehouses', 'replenishmentOrders', searchProduct],
-    queryFn: (): Promise<ReplenishmentOrderRow[]> => fetchOrdersFromFapi(searchProduct),
+    queryKey: ['warehouses', 'replenishmentOrders', filters, q],
+    queryFn: async () => {
+      const d = await fapiGet<any>(FAPI, {
+        action: 'orders',
+        page: q.page,
+        limit: q.limit,
+        ref: filters.ref.trim() || undefined,
+        supplier: filters.supplier.trim() || undefined,
+        status: filters.status || undefined,
+        only_replenishment: filters.onlyReplenishment || undefined,
+      })
+      const rows = ((d.items ?? []) as any[]).map((o): ReplenishmentOrderRow => ({
+        id: Number(o.id),
+        ref: o.ref ?? '',
+        company: o.supplier?.name ?? '',
+        author: o.author?.login ?? o.author?.name ?? '',
+        totalExclTax: Number(o.total_ht) || 0,
+        totalInclTax: Number(o.total_ttc) || 0,
+        orderCreation: o.date_creation ?? o.date_order ?? '',
+        statusLabel: o.status_label ?? '',
+        statusCode: o.status == null ? null : Number(o.status),
+        fromReplenishment: Boolean(o.from_replenishment),
+      }))
+      return { rows, page: Number(d.pagination?.page) || 1, pages: Number(d.pagination?.pages) || 0, total: Number(d.pagination?.total) || 0, basis: (d.open_status_basis as string) ?? '' }
+    },
+    placeholderData: keepPreviousData,
     staleTime: 1000 * 30,
   })
 }
 
 export interface CreateReplenishmentOrderLine {
-  productId: number
   vendorPriceId: number
   qty: number
 }
@@ -128,7 +168,7 @@ export interface CreateReplenishmentOrderLine {
 export function useCreateReplenishmentOrders() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ lines }: { token: string; lines: CreateReplenishmentOrderLine[] }) => {
+    mutationFn: async (lines: CreateReplenishmentOrderLine[]) => {
       await fapiPost(FAPI, { lines: lines.map((l) => ({ supplier_price_id: l.vendorPriceId, qty: l.qty })), reuse_draft: true }, { action: 'create_orders' })
     },
     onSuccess: () => {

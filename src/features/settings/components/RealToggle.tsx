@@ -7,7 +7,7 @@ import { useToggleConstant } from '../constantToggle.queries'
 // the switch starts in: the Setup screens read it from core/fapi/constants.php (settingConstants.data.ts) and pass `loading` until that
 // answers, so the switch never shows a position it only assumed; every click after that is a genuine write.
 export function RealToggle({ constName, initial = false, onValue = '1', loading = false }: { constName: string; initial?: boolean; onValue?: string | number; loading?: boolean }) {
-  if (loading) return <span aria-label="Loading" className="inline-block h-5 w-9 animate-pulse rounded-full border border-border bg-surface-alt" />
+  if (loading) return <span aria-label="Loading" className="inline-block h-[18px] w-[38px] animate-pulse rounded-full border border-border bg-surface-alt" />
   return <ToggleSwitch constName={constName} initial={initial} onValue={onValue} />
 }
 

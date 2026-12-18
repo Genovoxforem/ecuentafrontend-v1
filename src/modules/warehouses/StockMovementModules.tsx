@@ -3,6 +3,7 @@ import { BoxBreakPage } from '../../features/warehouses/components/BoxBreakPage'
 import { UomManagerPage } from '../../features/warehouses/components/UomManagerPage'
 import { MinMaxStockPage } from '../../features/warehouses/components/MinMaxStockPage'
 import { FefoExpiryDashboardPage } from '../../features/warehouses/components/FefoExpiryDashboardPage'
+import { ReplenishmentOrdersPage } from '../../features/warehouses/components/ReplenishmentOrdersPage'
 import { StockCorrectionPage } from '../../features/warehouses/components/StockCorrectionPage'
 import { StockTransferPage } from '../../features/warehouses/components/StockTransferPage'
 import { MassStockTransferPage } from '../../features/warehouses/components/MassStockTransferPage'
@@ -32,6 +33,9 @@ export function StockTransferModule() {
 }
 export function MassStockTransferModule() {
   return <MassStockTransferPage />
+}
+export function ReplenishmentOrdersModule() {
+  return <ReplenishmentOrdersPage />
 }
 export function ReplenishmentModule() {
   return <ReplenishmentPage />

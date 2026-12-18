@@ -1,204 +1,138 @@
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Hourglass, UserPlus } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ProjectTabs } from './ProjectTabs'
+import { StatsBarChart } from './StatsBarChart'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { useAuth } from '../../auth/AuthContext'
 import { useTimeSpentSummary } from '../timeSpent.queries'
-import { useTimeSpentGrid, type TimeSpentMode } from '../timeSpentGrid.data'
+import { useTimesheetWeek } from '../timeSpentGrid.data'
 
-const MODES: { id: TimeSpentMode; label: string }[] = [
-  { id: 'month', label: 'Input per month' },
-  { id: 'week', label: 'Input per week' },
-  { id: 'day', label: 'Input per day' },
-]
+const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const control = 'h-9 rounded-md border border-input-border bg-input-bg px-2 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30'
+const step = 'grid h-9 w-9 place-items-center rounded-md border border-input-border text-text-muted hover:bg-surface-hover'
+const NO_SAVE = 'No API saves time yet'
 
-function addDays(d: Date, days: number) {
-  const next = new Date(d)
-  next.setDate(next.getDate() + days)
-  return next
-}
-function addMonths(d: Date, months: number) {
-  const next = new Date(d)
-  next.setMonth(next.getMonth() + months)
-  return next
+const money = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const pad = (n: number) => String(n).padStart(2, '0')
+const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+// The Monday of the week a date falls in, moved by whole weeks.
+function mondayOf(iso: string, weeks = 0): string {
+  const d = new Date(`${iso}T00:00:00`)
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + weeks * 7)
+  return isoOf(d)
 }
 
-function formatNavDate(mode: TimeSpentMode, d: Date) {
-  if (mode === 'month') return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long' })
-  return d.toLocaleDateString('en-US', { weekday: 'long', month: '2-digit', day: '2-digit', year: 'numeric' })
-}
-
-// The Time Spent grids (the classic projet/activity/per{month,week,day}.php tabs) from userprofile/fapi/time_spent.php
-// (timeSpentGrid.data.ts), navigated with the date the API takes. "Assign task to me" stays inert: the action
-// (Task::add_contact via action=addtime&assigntask=1) exists, but its
-// task-role ("type") dropdown is sourced from c_type_contact, which isn't
-// verified anywhere in this app yet.
+// The live Timesheet tab (projet/app.php#timesheet): one week of the user's tasks, then the time recorded in a year. Saving time, the user
+// picker and "Show all tasks of open projects" have no key-authenticated API (BUG-227).
 export function TimeSpentPage() {
-  const { user } = useAuth()
-  const [mode, setMode] = useState<TimeSpentMode>('week')
-  const [refDate, setRefDate] = useState(() => new Date())
-  const { data, isLoading, isError, error } = useTimeSpentGrid(mode, refDate)
-  const summary = useTimeSpentSummary(mode, refDate.getFullYear())
-
-  function step(direction: 1 | -1) {
-    setRefDate((d) => (mode === 'month' ? addMonths(d, direction) : addDays(d, direction * (mode === 'week' ? 7 : 1))))
-  }
+  const [monday, setMonday] = useState(() => mondayOf(isoOf(new Date())))
+  const [mode, setMode] = useState<'month' | 'week'>('month')
+  const thisYear = new Date().getFullYear()
+  const [year, setYear] = useState(thisYear)
+  const { data, isLoading, isError, error } = useTimesheetWeek(monday)
+  const summary = useTimeSpentSummary(mode, year)
 
   return (
-    <div className="space-y-4">
-      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-        <Hourglass size={20} className="text-brand" /> Time Spent Details
-      </h2>
+    <div className="space-y-3">
+      <ProjectTabs view="timesheet" />
 
-      <div className="flex gap-2 border-b border-border">
-        {MODES.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => setMode(m.id)}
-            className={`px-4 py-2 text-sm font-semibold uppercase tracking-wide border-b-2 -mb-px ${
-              mode === m.id ? 'border-brand text-brand' : 'border-transparent text-text-faint hover:text-text'
-            }`}
-          >
-            {m.label}
+      <Card className="!h-auto !p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={step} aria-label="Previous week" onClick={() => setMonday(mondayOf(monday, -1))}>
+            <ChevronLeft size={16} />
           </button>
-        ))}
-      </div>
+          <input type="date" className={control} aria-label="Week of" value={monday} onChange={(e) => e.target.value && setMonday(mondayOf(e.target.value))} />
+          <button type="button" className={step} aria-label="Next week" onClick={() => setMonday(mondayOf(monday, 1))}>
+            <ChevronRight size={16} />
+          </button>
+          <button type="button" className="h-9 rounded-md px-3 text-sm font-medium text-text-muted hover:bg-surface-hover" onClick={() => setMonday(mondayOf(isoOf(new Date())))}>
+            This week
+          </button>
+          <label className="flex cursor-not-allowed items-center gap-2 text-sm text-text-faint" title="The API lists your assigned tasks only">
+            <input type="checkbox" disabled /> Show all tasks of open projects
+          </label>
+          <button type="button" disabled title={NO_SAVE} className="ml-auto h-9 cursor-not-allowed rounded-lg bg-brand px-4 text-sm font-medium text-white opacity-60">
+            Save time
+          </button>
+        </div>
+      </Card>
 
-      {isError && <Card className="!h-auto !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{error instanceof Error ? error.message : 'Failed to load Time Spent.'}</Card>}
+      {isError && <Card className="!h-auto !bg-danger-bg border-danger/40 text-sm font-medium text-danger-fg">{error instanceof Error ? error.message : 'Failed to load the timesheet.'}</Card>}
+      {isLoading && <p className="text-sm text-text-muted">Loading…</p>}
 
-      {data?.noticeText && <p className="text-sm text-text-faint">{data.noticeText}</p>}
+      {data && !data.rows.length && (
+        <Card className="!h-auto items-center py-8 text-center">
+          <p data-banner-keep className="font-semibold text-text!">No task to show</p>
+          <p className="mt-1 text-sm text-text-muted">You are not assigned to a task of an open project.</p>
+        </Card>
+      )}
 
-      {summary.data && (
-        <Card className="!h-auto">
-          <h3 className="mb-2 text-sm font-semibold text-text!">
-            Time spent in {summary.data.year}, per {mode} · {summary.data.totals.duration_hours} h in {summary.data.totals.entries} entries
-          </h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm" aria-label="Time spent summary">
-              <thead>
-                <tr className="text-left text-xs uppercase tracking-wide text-text-faint">
-                  {summary.data.buckets.map((b) => (
-                    <th key={b.bucket} className="px-2 py-1.5 text-right font-medium">
-                      {b.label}
-                    </th>
+      {data && data.rows.length > 0 && (
+        <Card className="!h-auto !p-0 overflow-x-auto">
+          <table className="w-full text-sm" aria-label="Timesheet">
+            <thead>
+              <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-text-faint">
+                <th className="px-4 py-2 font-medium">Project / task</th>
+                {data.days.map((day, i) => (
+                  <th key={day} className="px-3 py-2 text-right font-medium">
+                    {DAY_NAMES[i]}
+                    <span className="block font-normal normal-case">{day.slice(5)}</span>
+                  </th>
+                ))}
+                <th className="px-4 py-2 text-right font-medium">Week</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.rows.map((row, i) => (
+                <tr key={i} className="border-b border-border">
+                  <td className="whitespace-nowrap px-4 py-2 text-text">
+                    {[row.project, row.task].filter(Boolean).join(' · ')}
+                    {row.progress && <span className="text-text-faint"> ({row.progress} %)</span>}
+                  </td>
+                  {row.days.map((d, j) => (
+                    <td key={j} className="px-3 py-2 text-right tabular-nums text-text-muted">{d}</td>
                   ))}
+                  <td className="px-4 py-2 text-right font-semibold tabular-nums text-text">{row.week}</td>
                 </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  {summary.data.buckets.map((b) => (
-                    <td key={b.bucket} className="px-2 py-1.5 text-right tabular-nums text-text-muted" title={`${b.entries} entries`}>
-                      {b.duration_hours}
-                    </td>
-                  ))}
-                </tr>
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="font-semibold text-text">
+                <td className="px-4 py-2">Total</td>
+                {data.dayTotals.map((d, i) => (
+                  <td key={i} className="px-3 py-2 text-right tabular-nums">{d}</td>
+                ))}
+                <td className="px-4 py-2 text-right tabular-nums">{data.total}</td>
+              </tr>
+            </tfoot>
+          </table>
         </Card>
       )}
 
       <Card className="!h-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <select disabled title="No real API available on this backend — task-role list not confirmed" className="text-sm rounded-md border border-input-border bg-input-bg text-text-faint px-2 py-1.5 min-w-[220px] cursor-not-allowed">
-              <option>-- Choose a task not yet assigned to you… --</option>
-            </select>
-            <span className="text-sm text-text-muted">Task executive</span>
-            <select disabled title="No real API available on this backend — task-role list not confirmed" className="text-sm rounded-md border border-input-border bg-input-bg text-text-faint px-2 py-1.5 cursor-not-allowed">
-              <option>—</option>
-            </select>
-            <button
-              type="button"
-              disabled
-              title="Real action (Task::add_contact), but its task-role dropdown has no confirmed data source in this app yet"
-              className="flex items-center gap-1.5 rounded-md bg-brand/60 px-3 py-1.5 text-sm font-medium text-white cursor-not-allowed"
-            >
-              <UserPlus size={14} /> Assign task to me
-            </button>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <p data-banner-keep className="font-semibold text-text!">Time recorded in</p>
+          <select className={control} aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+            {[0, 1, 2, 3, 4].map((back) => (
+              <option key={back} value={thisYear - back}>{thisYear - back}</option>
+            ))}
+          </select>
+          <div className="flex items-center gap-0.5 rounded-lg border border-border p-0.5" data-no-banner>
+            {(['month', 'week'] as const).map((m) => (
+              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded-md px-3 py-1 text-sm font-medium ${mode === m ? 'bg-brand text-white' : 'text-text-muted hover:bg-surface-hover'}`}>
+                Per {m}
+              </button>
+            ))}
           </div>
-          <div className="flex items-center gap-2 text-sm text-text-muted">
-            <button type="button" onClick={() => step(-1)} className="p-1 rounded hover:bg-surface-hover" title="Previous">
-              <ChevronLeft size={16} />
-            </button>
-            <span className="font-medium text-text!">{formatNavDate(mode, refDate)}</span>
-            <button type="button" onClick={() => step(1)} className="p-1 rounded hover:bg-surface-hover" title="Next">
-              <ChevronRight size={16} />
-            </button>
-            <button type="button" onClick={() => setRefDate(new Date())} className="ml-1 rounded-md border border-input-border px-2 py-1 text-xs font-medium text-text-muted hover:bg-surface-hover">
-              Now
-            </button>
-          </div>
+          {summary.data && (
+            <p className="ml-auto text-sm text-text-muted">
+              Total <span className="font-semibold text-text">{money(summary.data.totals.duration_hours)} h</span> · {summary.data.totals.entries} entries
+            </p>
+          )}
         </div>
+        {summary.data && (
+          <StatsBarChart chart={{ title: 'Hours', type: 'bar', labels: summary.data.buckets.map((b) => b.label), datasets: [{ label: 'Hours', data: summary.data.buckets.map((b) => b.duration_hours) }] }} />
+        )}
       </Card>
-
-      <Card className="!h-auto !p-0 overflow-hidden overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border">
-              <th className="font-medium py-2 px-4">Task</th>
-              <th className="font-medium py-2 px-4">Planned Workload</th>
-              <th className="font-medium py-2 px-4">Declared Real Progress</th>
-              <th className="font-medium py-2 px-4">Time Spent Everybody</th>
-              <th className="font-medium py-2 px-4">Time Spent {user ? user.firstname : ''}</th>
-              {(data?.extraHeaders ?? []).map((h, i) => (
-                <th key={`${h}-${i}`} className="font-medium py-2 px-4 text-center whitespace-nowrap">
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {isLoading ? (
-              <tr>
-                <td colSpan={12} className="py-4 px-4 text-text-faint italic">
-                  Loading…
-                </td>
-              </tr>
-            ) : (
-              <>
-                {data && (
-                  <tr className="border-b border-border font-medium">
-                    {data.totalCells.map((c, j) => (
-                      <td key={j} className="py-2.5 px-4 text-text!">
-                        {c}
-                      </td>
-                    ))}
-                  </tr>
-                )}
-                {data?.rows.map((row, i) => (
-                  <tr key={i} className="border-b border-border last:border-0">
-                    {row.cells.map((c, j) => (
-                      <td key={j} className="py-2.5 px-4 text-text-muted">
-                        {c || '—'}
-                        {j === 0 && row.project && <div className="text-xs text-text-faint">{row.project}</div>}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                {data?.emptyMessage && (
-                  <tr>
-                    <td colSpan={5 + (data?.extraHeaders.length ?? 0)} className="py-3 px-4 text-text-faint italic">
-                      {data.emptyMessage}
-                    </td>
-                  </tr>
-                )}
-              </>
-            )}
-          </tbody>
-        </table>
-      </Card>
-
-      <div>
-        <button
-          type="button"
-          disabled
-          title="Saving isn't wired up yet — this backend has no task currently assigned to the logged-in user to verify the save request against. Assign yourself a task on the real backend first."
-          className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white opacity-60 cursor-not-allowed"
-        >
-          Save
-        </button>
-      </div>
     </div>
   )
 }

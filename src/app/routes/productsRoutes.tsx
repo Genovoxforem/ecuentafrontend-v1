@@ -26,6 +26,7 @@ const ProductPriceUpdateModule = lazy(() => import('../../modules/products/Produ
 const ProductBulkPriceModule = lazy(() => import('../../modules/products/ProductStubModules').then((m) => ({ default: m.ProductBulkPriceModule })))
 const ProductImportModule = lazy(() => import('../../modules/products/ProductStubModules').then((m) => ({ default: m.ProductImportModule })))
 const ProductVatUpdateModule = lazy(() => import('../../modules/products/ProductStubModules').then((m) => ({ default: m.ProductVatUpdateModule })))
+const ImportToEntityPage = lazy(() => import('../../features/products/components/ImportToEntityPage').then((m) => ({ default: m.ImportToEntityPage })))
 
 // Routes of the products area, rendered inside the app layout (see src/App.tsx).
 export function productsRoutes() {
@@ -220,6 +221,14 @@ export function productsRoutes() {
         element={
           <RouteBoundary>
             <ProductVatUpdateModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.productImportToEntity}
+        element={
+          <RouteBoundary>
+            <ImportToEntityPage />
           </RouteBoundary>
         }
       />

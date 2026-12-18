@@ -175,6 +175,7 @@ export function CompanyOrganizationSetup() {
   // core/fapi/company.php: name, country, TPIN (the ZRA one), branch code, address, town, zip, email, phone, VRN, VAT ID.
   const companyQuery = useCompanyAccountDetails()
   const company = companyQuery.data
+  const zra = company?.zra ?? null
   // admin/fapi/consts.php: every other value of the classic tabs (companySetup.data.ts).
   const constsQuery = useCompanyConstants()
   const consts = constsQuery.data
@@ -495,25 +496,25 @@ export function CompanyOrganizationSetup() {
       ) : (
         <Card className="!h-auto">
           <p className="text-sm text-info-fg bg-info-bg border border-info/30 rounded-md px-3 py-2 mb-4">If you have an external accountant/bookkeeper, you can edit here its information.</p>
-          {/* TPIN and Branch Code come from core/fapi/company.php; no API gives the rest of the ZRA registration the classic tab prints */}
+          {/* the whole ZRA registration comes from core/fapi/company.php `zra` (fapi round 15, 17 Dec 2026); a row the server leaves blank prints blank, as the classic tab does */}
           <table className="w-full text-sm">
             <tbody>
               {(
                 [
-                  ['TPIN', company?.tpin || '—'],
-                  ['Tax Payer Name', NOT_AVAILABLE],
-                  ['Scd ID', NOT_AVAILABLE],
-                  ['Mcr No', NOT_AVAILABLE],
-                  ['Branch Code', company?.branchCode || '—'],
-                  ['Last Invoice No', NOT_AVAILABLE],
-                  ['Last Purchase Invoice No', NOT_AVAILABLE],
-                  ['Last Sales Invoice No', NOT_AVAILABLE],
-                  ['Address', NOT_AVAILABLE],
-                  ['Province', NOT_AVAILABLE],
-                  ['Jurisdiction', NOT_AVAILABLE],
-                  ['Town', NOT_AVAILABLE],
-                  ['Mobile', NOT_AVAILABLE],
-                  ['E-mail', NOT_AVAILABLE],
+                  ['TPIN', zra ? zra.tpin : company?.tpin || '—'],
+                  ['Tax Payer Name', zra ? zra.taxPayerName : NOT_AVAILABLE],
+                  ['Scd ID', zra ? zra.sdcId : NOT_AVAILABLE],
+                  ['Mcr No', zra ? zra.mrcNo : NOT_AVAILABLE],
+                  ['Branch Code', zra ? zra.branchCode : company?.branchCode || '—'],
+                  ['Last Invoice No', zra ? zra.lastInvoiceNo : NOT_AVAILABLE],
+                  ['Last Purchase Invoice No', zra ? zra.lastPurchaseInvoiceNo : NOT_AVAILABLE],
+                  ['Last Sales Invoice No', zra ? zra.lastSalesInvoiceNo : NOT_AVAILABLE],
+                  ['Address', zra ? zra.address : NOT_AVAILABLE],
+                  ['Province', zra ? zra.province : NOT_AVAILABLE],
+                  ['Jurisdiction', zra ? zra.jurisdiction : NOT_AVAILABLE],
+                  ['Town', zra ? zra.town : NOT_AVAILABLE],
+                  ['Mobile', zra ? zra.mobile : NOT_AVAILABLE],
+                  ['E-mail', zra ? zra.email : NOT_AVAILABLE],
                 ] as const
               ).map(([label, value]) => (
                 <tr key={label} className="border-b border-border last:border-0">

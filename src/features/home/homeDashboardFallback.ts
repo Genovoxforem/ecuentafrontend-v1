@@ -188,16 +188,16 @@ function todayKpi(key: 'todaySales' | 'todayPurchase', label: string, rows: Move
 export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined) {
   const salesOrders = useSalesOrderDates()
   // the classic tiles, each one a one-row page read for its total: Quotations on the sales side, Purchase Orders and Proposals on the purchase side
-  const quotations = useQuery({ queryKey: ['home', 'quotationsTotal'], queryFn: async () => (await fetchQuotations({ page: 1, limit: 1 })).pagination.total, staleTime: 1000 * 60, retry: false })
+  const quotations = useQuery({ queryKey: ['home', 'quotationsTotal'], queryFn: async ({ signal }) => (await fetchQuotations({ page: 1, limit: 1 }, signal)).pagination.total, staleTime: 1000 * 60, retry: false })
   const purchaseTiles = useQuery({
     queryKey: ['home', 'purchaseTiles'],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       // Asycuda = the total of the ASYCUDA import list (custom/zra/fapi/zra_import.php); 0 live, like classic. That the classic tile counts
       // exactly these rows is not verified (the table is empty on newecuenta). A failed call shows 0 rather than hiding the other tiles.
       const [orders, proposals, asycuda] = await Promise.all([
-        fapiGet<{ summary?: { count?: number } }>('/fourn/commande/fapi/list.php', { limit: 1 }),
-        fapiGet<{ summary?: { total?: number } }>('/supplier_proposal/fapi/list.php', { limit: 1 }),
-        fapiGet<{ pagination?: { total?: number } }>('/custom/zra/fapi/zra_import.php', { limit: 1 }).catch(() => null),
+        fapiGet<{ summary?: { count?: number } }>('/fourn/commande/fapi/list.php', { limit: 1 }, signal),
+        fapiGet<{ summary?: { total?: number } }>('/supplier_proposal/fapi/list.php', { limit: 1 }, signal),
+        fapiGet<{ pagination?: { total?: number } }>('/custom/zra/fapi/zra_import.php', { limit: 1 }, signal).catch(() => null),
       ])
       return { purchaseOrders: Number(orders.summary?.count) || 0, supplierProposals: Number(proposals.summary?.total) || 0, asycuda: Number(asycuda?.pagination?.total) || 0 }
     },

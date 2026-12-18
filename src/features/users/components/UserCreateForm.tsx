@@ -33,6 +33,7 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { StickyFormShell, WizardStepper } from '../../../shared/components/layout/StickyFormShell'
 import { type FieldSpec, type IconType, inputClasses, StepFields } from '../../../shared/components/forms/StepFormFields'
 import { SocialLinksStep } from '../../../shared/components/forms/SocialLinksStep'
+import { LanguageSelect } from '../../../shared/components/forms/LanguageSelect'
 import { todayIso } from '../../../shared/localCollection'
 import { useCreateUserReal, useUserWizardOptions, useUserStateOptions, useUsersSummary, useLanguageOptions, useUserIdByName } from '../users.queries'
 
@@ -385,6 +386,20 @@ export function UserCreateForm() {
             setValues={setValues}
             renderField={(field) => {
               switch (field.key) {
+                // The wizard keeps the language by its name; the dropdown picks it by code.
+                case 'languageDefault':
+                  return (
+                    <div key={field.key} className="flex flex-col gap-0.5">
+                      <span className="text-xs font-medium text-text-muted">{field.label}</span>
+                      <LanguageSelect
+                        ariaLabel={field.label}
+                        value={languageOptions?.find((l) => l.label === values.languageDefault)?.code ?? ''}
+                        onChange={(code) => setValues((prev) => ({ ...prev, languageDefault: languageOptions?.find((l) => l.code === code)?.label ?? '' }))}
+                        first={{ value: '', label: 'Select a language' }}
+                        languages={(languageOptions ?? []).map((l) => ({ value: l.code, label: l.label }))}
+                      />
+                    </div>
+                  )
                 case 'posKotToken':
                   return (
                     <PosKotField

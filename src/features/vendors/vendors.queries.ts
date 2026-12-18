@@ -59,7 +59,7 @@ export function toThirdPartyRow(item: FapiThirdPartyRow): ThirdPartyRow {
 // makes one request. It sits under the ['vendors', 'summary'] prefix, so creating a vendor refreshes it, and keeps the
 // 1-minute window useVendorsSummary always had.
 export function fetchVendorSummary(queryClient: QueryClient) {
-  return queryClient.fetchQuery({ queryKey: ['vendors', 'summary', 'raw'], queryFn: () => fetchThirdPartySummary('vendor'), staleTime: 1000 * 60 })
+  return queryClient.query({ queryKey: ['vendors', 'summary', 'raw'], queryFn: () => fetchThirdPartySummary('vendor'), staleTime: 1000 * 60 })
 }
 
 export function useVendorsSummary(countryFilter?: 'default' | 'other') {

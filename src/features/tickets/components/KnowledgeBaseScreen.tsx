@@ -1,19 +1,23 @@
 import { useState } from 'react'
-import { BookOpen, FilePlus2, LoaderCircle, Search, Tags, Check } from 'lucide-react'
+import { BookOpen, FilePlus2, LoaderCircle, Check, Languages, Info, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
 import { ListPagination } from '../../../shared/components/ListPagination'
-import { Field, inputClasses } from '../../../shared/components/forms/FormField'
+import { inputClasses } from '../../../shared/components/forms/FormField'
 import { ROUTES } from '../../../routes'
-import { useCreateKnowledgeArticle, useKnowledgeArticles, useKnowledgeForm, useKnowledgeTags, type KnowledgeListQuery } from '../knowledgeBase.data'
+import { useCreateKnowledgeArticle, useKnowledgeArticles, useKnowledgeForm, type KnowledgeListQuery } from '../knowledgeBase.data'
+import { LanguageSelect } from '../../../shared/components/forms/LanguageSelect'
 
-export type KnowledgeBaseScreenKind = 'articles' | 'new' | 'categories'
+export type KnowledgeBaseScreenKind = 'articles' | 'new'
 
-// The three Knowledge Base screens of the classic Ticket menu (List Of Articles, New Article, Tags/Categories), on knowledgemanagement/fapi list.php and card.php
-// and on categories/fapi/list.php?type=knowledgemanagement (T-1, 5 Dec 2026; see knowledgeBase.data.ts).
+// The List Of Articles and New Article screens of the Ticket menu, on knowledgemanagement/fapi list.php and card.php (see knowledgeBase.data.ts).
+// Tags/Categories is the shared categories area (modules/tickets/KnowledgeBaseModule).
 export function KnowledgeBaseScreen({ kind }: { kind: KnowledgeBaseScreenKind }) {
-  const title = kind === 'articles' ? 'Articles' : kind === 'new' ? 'New article' : 'Tags/Categories'
-  const Icon = kind === 'articles' ? BookOpen : kind === 'new' ? FilePlus2 : Tags
+  // the form sits in the shared sticky shell (title bar on top, Cancel / Create in the footer) like the app's other create forms
+  if (kind === 'new') return <NewArticleForm />
+  const title = kind === 'articles' ? 'Articles' : 'New article'
+  const Icon = kind === 'articles' ? BookOpen : FilePlus2
   return (
     <div className="space-y-4">
       <div>
@@ -22,9 +26,7 @@ export function KnowledgeBaseScreen({ kind }: { kind: KnowledgeBaseScreenKind })
           <Icon size={20} className="text-brand" /> {title}
         </h2>
       </div>
-      {kind === 'articles' && <ArticlesList />}
-      {kind === 'new' && <NewArticleForm />}
-      {kind === 'categories' && <TagsTree />}
+      <ArticlesList />
     </div>
   )
 }
@@ -32,80 +34,25 @@ export function KnowledgeBaseScreen({ kind }: { kind: KnowledgeBaseScreenKind })
 const NOTE_MODULE_OFF = 'The Knowledge Base module is not enabled on this server.'
 const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback)
 
-// The sort fields the list endpoint accepts that the classic list shows as columns.
+// The live list's columns (knowledgerecord_list.php, 17 Dec 2026) with the sort field list.php takes for each. Live shows no filter bar: its
+// filter row is hidden by the classic theme on every list, so none is drawn here either.
 const COLUMNS: Array<{ label: string; field: string }> = [
   { label: 'Ref.', field: 't.ref' },
   { label: 'Question', field: 't.question' },
   { label: 'Language', field: 't.lang' },
-  { label: 'Modification date', field: 't.tms' },
+  { label: 'Modification Date', field: 't.tms' },
   { label: 'Status', field: 't.status' },
 ]
-const PER_PAGE = [25, 50, 100, 200]
 
 function ArticlesList() {
   const [q, setQ] = useState<KnowledgeListQuery>({ search: '', status: '', lang: '', sortField: 't.rowid', sortOrder: 'ASC', page: 1, limit: 50 })
-  const [typed, setTyped] = useState('')
   const { data, isLoading, isError, error } = useKnowledgeArticles(q)
-  const set = (patch: Partial<KnowledgeListQuery>) => setQ((prev) => ({ ...prev, page: 1, ...patch }))
-  const sortBy = (field: string) => set({ sortField: field, sortOrder: q.sortField === field && q.sortOrder === 'ASC' ? 'DESC' : 'ASC' })
+  const sortBy = (field: string) => setQ((prev) => ({ ...prev, page: 1, sortField: field, sortOrder: prev.sortField === field && prev.sortOrder === 'ASC' ? 'DESC' : 'ASC' }))
 
   if (data && !data.moduleEnabled) return <Card className="!h-auto text-sm text-text-muted">{NOTE_MODULE_OFF}</Card>
 
   return (
     <>
-      <Card className="!h-auto !p-4">
-        <form
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            set({ search: typed.trim() })
-          }}
-        >
-          <label className="flex flex-col gap-1 text-sm text-text">
-            Search
-            <span className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Ref, question or solution" className={`${inputClasses} pl-8 w-64`} />
-            </span>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-text">
-            Status
-            <select value={q.status} onChange={(e) => set({ status: e.target.value })} className={inputClasses}>
-              <option value="">All</option>
-              {(data?.statusOptions ?? []).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-text">
-            Language
-            <select value={q.lang} onChange={(e) => set({ lang: e.target.value })} className={inputClasses}>
-              <option value="">All</option>
-              {(data?.languageOptions ?? []).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-text">
-            Per page
-            <select value={q.limit} onChange={(e) => set({ limit: Number(e.target.value) })} className={inputClasses}>
-              {PER_PAGE.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="submit" className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-            Search
-          </button>
-        </form>
-      </Card>
-
       {isError && <Card className="!h-auto !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{errorText(error, "Couldn't load the articles.")}</Card>}
 
       <Card className="!h-auto !p-0 overflow-hidden">
@@ -133,8 +80,8 @@ function ArticlesList() {
               )}
               {data && data.rows.length === 0 && (
                 <tr>
-                  <td colSpan={COLUMNS.length} className="px-4 py-4 text-text-faint italic">
-                    No articles found.
+                  <td colSpan={COLUMNS.length} className="px-4 py-4 text-text-faint">
+                    No Record Found
                   </td>
                 </tr>
               )}
@@ -151,11 +98,17 @@ function ArticlesList() {
           </table>
         </div>
       </Card>
-      <ListPagination page={q.page} perPage={q.limit} total={data?.total ?? 0} onPageChange={(page) => setQ((prev) => ({ ...prev, page }))} />
+      {(data?.total ?? 0) > q.limit && <ListPagination page={q.page} perPage={q.limit} total={data?.total ?? 0} onPageChange={(page) => setQ((prev) => ({ ...prev, page }))} />}
     </>
   )
 }
 
+const labelCls = 'mb-1 flex items-center gap-1 text-sm font-medium text-text'
+const Req = () => <span className="text-danger">*</span>
+
+// The live form (knowledgerecord_card.php?action=create, 17 Dec 2026): Question / Language / Suggested on ticket creation side by side,
+// Solution under them, Create and Cancel. The ticket-group help is a tooltip there, not a line of text. The buttons sit in the shared
+// sticky footer like the app's other create forms (Cancel left, Create right).
 function NewArticleForm() {
   const { data: form, isLoading, isError, error } = useKnowledgeForm()
   const create = useCreateKnowledgeArticle()
@@ -167,10 +120,7 @@ function NewArticleForm() {
   const [message, setMessage] = useState<string | null>(null)
   const [created, setCreated] = useState<string | null>(null)
 
-  if (isLoading) return <p className="text-sm text-text-faint italic">Loading…</p>
-  if (isError || !form) return <Card className="!h-auto !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{errorText(error, "Couldn't load the form.")}</Card>
-  if (!form.moduleEnabled) return <Card className="!h-auto text-sm text-text-muted">{NOTE_MODULE_OFF}</Card>
-  if (!form.canCreate) return <Card className="!h-auto text-sm text-text-muted">You do not have the right to create articles.</Card>
+  const ready = !!form && form.moduleEnabled && form.canCreate
 
   async function handleSubmit() {
     if (!question.trim()) return setMessage('Question is required.')
@@ -191,104 +141,100 @@ function NewArticleForm() {
   }
 
   return (
-    <Card className="!h-auto">
-      <div className="space-y-4 max-w-3xl">
-        <Field label="Question" required>
-          <input value={question} onChange={(e) => setQuestion(e.target.value)} className={inputClasses} />
-        </Field>
-        <Field label="Language">
-          <select value={lang} onChange={(e) => setLang(e.target.value)} className={inputClasses}>
-            <option value=""></option>
-            {form.languages.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Suggested on ticket creation">
-          <select value={group} onChange={(e) => setGroup(e.target.value)} className={inputClasses}>
-            <option value=""></option>
-            {form.ticketGroups.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          <span className="text-xs text-text-faint">You can link the article to a ticket group (so the article will be highlighted on any tickets in this group)</span>
-        </Field>
-        <Field label="Solution" required>
-          <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={8} className={inputClasses} />
-        </Field>
-        {form.tagsAvailable && form.tags.length > 0 && (
-          <fieldset className="space-y-1">
-            <legend className="text-sm text-text">Tags/categories</legend>
-            <div className="flex flex-wrap gap-3">
-              {form.tags.map((t) => (
-                <label key={t.id} className="flex items-center gap-1.5 text-sm text-text">
-                  <input type="checkbox" checked={tags.includes(t.id)} onChange={(e) => setTags((prev) => (e.target.checked ? [...prev, t.id] : prev.filter((x) => x !== t.id)))} />
-                  {t.label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )}
-        {message && <p className="text-sm text-danger-fg">{message}</p>}
-        {created !== null && (
-          <p className="flex items-center gap-1.5 text-sm text-success">
-            <Check size={14} /> Article created{created ? ` (${created})` : ''}.{' '}
-            <Link to={ROUTES.ticketKnowledgeList} className="text-brand hover:underline">
-              List of articles
-            </Link>
-          </p>
-        )}
-        <div className="flex justify-end">
-          <button type="button" disabled={create.isPending} onClick={handleSubmit} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60">
-            {create.isPending && <LoaderCircle size={14} className="animate-spin" />} Create
+    <StickyFormShell
+      header={
+        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
+          <FilePlus2 size={20} className="text-brand" /> New article
+        </h2>
+      }
+      footerLeft={
+        <Link to={ROUTES.ticketKnowledgeList} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
+          <X size={14} /> Cancel
+        </Link>
+      }
+      footerRight={
+        ready ? (
+          <button
+            type="button"
+            disabled={create.isPending}
+            onClick={handleSubmit}
+            className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
+          >
+            {create.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Create
           </button>
-        </div>
-      </div>
-    </Card>
-  )
-}
-
-function TagsTree() {
-  const { data, isLoading, isError, error } = useKnowledgeTags()
-  return (
-    <Card className="!h-auto !p-0 overflow-hidden">
-      {isError && <p className="px-4 py-3 text-sm text-danger">{errorText(error, "Couldn't load the tags.")}</p>}
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
-            <th className="font-medium px-4 py-2.5">Tag/category</th>
-            <th className="font-medium px-4 py-2.5">Parent tag/category</th>
-          </tr>
-        </thead>
-        <tbody>
-          {isLoading && (
-            <tr>
-              <td colSpan={2} className="px-4 py-4 text-text-faint italic">
-                Loading…
-              </td>
-            </tr>
-          )}
-          {data && data.length === 0 && (
-            <tr>
-              <td colSpan={2} className="px-4 py-4 text-text-faint italic">
-                No tags/categories found.
-              </td>
-            </tr>
-          )}
-          {data?.map((t) => (
-            <tr key={t.id} className="border-b border-border last:border-0">
-              <td className="px-4 py-2.5 text-text!" style={{ paddingLeft: 16 + t.level * 20 }}>
-                {t.label}
-              </td>
-              <td className="px-4 py-2.5 text-text-muted">{t.parentLabel}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
+        ) : undefined
+      }
+    >
+      {isLoading && <p className="text-sm text-text-faint italic">Loading…</p>}
+      {!isLoading && (isError || !form) && <Card className="!h-auto !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{errorText(error, "Couldn't load the form.")}</Card>}
+      {form && !form.moduleEnabled && <Card className="!h-auto text-sm text-text-muted">{NOTE_MODULE_OFF}</Card>}
+      {form && form.moduleEnabled && !form.canCreate && <Card className="!h-auto text-sm text-text-muted">You do not have the right to create articles.</Card>}
+      {ready && (
+        <Card className="!h-auto">
+          <div className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-3">
+              <div>
+                <label htmlFor="kb-question" className={labelCls}>
+                  Question
+                  <Req />
+                </label>
+                <textarea id="kb-question" value={question} onChange={(e) => setQuestion(e.target.value)} rows={1} className={`${inputClasses} resize-y !min-h-[38px]`} />
+              </div>
+              <div>
+                <span className={labelCls}>
+                  Language <Languages size={14} className="text-text-muted" aria-hidden />
+                </span>
+                <LanguageSelect value={lang} onChange={setLang} first={{ value: '', label: 'Select a language' }} languages={form.languages} />
+              </div>
+              <div>
+                <label htmlFor="kb-group" className={labelCls}>
+                  Suggested on ticket creation
+                  <span title="You can link the article to a ticket group (so the article will be highlighted on any tickets in this group)" className="cursor-help text-text-muted">
+                    <Info size={13} aria-hidden />
+                  </span>
+                </label>
+                <select id="kb-group" value={group} onChange={(e) => setGroup(e.target.value)} className={inputClasses}>
+                  <option value=""></option>
+                  {form.ticketGroups.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="kb-answer" className={labelCls}>
+                Solution
+                <Req />
+              </label>
+              <textarea id="kb-answer" value={answer} onChange={(e) => setAnswer(e.target.value)} rows={3} className={`${inputClasses} resize-y md:w-2/3`} />
+            </div>
+            {form.tagsAvailable && form.tags.length > 0 && (
+              <fieldset className="space-y-1">
+                <legend className="text-sm text-text">Tags/categories</legend>
+                <div className="flex flex-wrap gap-3">
+                  {form.tags.map((t) => (
+                    <label key={t.id} className="flex items-center gap-1.5 text-sm text-text">
+                      <input type="checkbox" checked={tags.includes(t.id)} onChange={(e) => setTags((prev) => (e.target.checked ? [...prev, t.id] : prev.filter((x) => x !== t.id)))} />
+                      {t.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {message && <p className="text-sm text-danger-fg">{message}</p>}
+            {created !== null && (
+              <p className="flex items-center gap-1.5 text-sm text-success">
+                <Check size={14} /> Article created{created ? ` (${created})` : ''}.{' '}
+                <Link to={ROUTES.ticketKnowledgeList} className="text-brand hover:underline">
+                  List of articles
+                </Link>
+              </p>
+            )}
+          </div>
+        </Card>
+      )}
+    </StickyFormShell>
   )
 }

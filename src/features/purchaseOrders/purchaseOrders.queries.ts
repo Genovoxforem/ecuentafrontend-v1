@@ -15,6 +15,8 @@ export interface PurchaseOrderRow {
   orderDate: string
   plannedDelivery: string
   amountExclTax: number
+  // total_ttc of the list row: the live "Total TTC" card. NOT VERIFIED on real rows (newecuenta has no purchase order, 18 Dec 2026).
+  amountInclTax: number
   status: string
   statusCode: number | null
   billed: boolean
@@ -65,6 +67,7 @@ async function fetchFromFapi(): Promise<PurchaseOrdersSummary> {
     orderDate: usDate(o.date_order) || usDate(o.date_creation),
     plannedDelivery: usDate(o.date_delivery),
     amountExclTax: Number(o.total_ht) || 0,
+    amountInclTax: Number(o.total_ttc) || 0,
     status: o.status_label ?? '',
     statusCode: o.status == null ? null : Number(o.status),
     billed: Boolean(Number(o.billed)),

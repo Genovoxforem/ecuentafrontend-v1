@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOptionalAuth } from '../../features/auth/AuthContext'
 import { establishLegacySession } from '../../features/auth/legacySession'
@@ -16,7 +16,7 @@ export function LegacyReconnectForm() {
   const login = auth?.user?.login
   if (!login) return null
 
-  async function submit(e: FormEvent) {
+  async function submit(e: SubmitEvent) {
     e.preventDefault()
     if (!login || !password) return
     setBusy(true)

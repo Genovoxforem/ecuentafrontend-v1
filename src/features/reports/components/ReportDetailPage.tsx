@@ -1,3 +1,4 @@
+import { TurnoverReportView } from './TurnoverReportView'
 import { useParams, Link, Navigate } from 'react-router-dom'
 import { FileBarChart, ChevronLeft } from 'lucide-react'
 import { findReport } from '../reportsStructure'
@@ -12,15 +13,15 @@ import { EntitywiseDailyView } from './EntitywiseDailyView'
 import {
   AgingDetailsClassicView,
   AgingSummaryClassicView,
-  CommissionDetailView,
-  CommissionView,
   CreditNoteAgingView,
   CustomerReportClassicView,
   DueCustomersView,
   ProposalListView,
   SalesOrderListClassicView,
 } from './ReceivablesReportViews'
+import { CommissionDetailView, CommissionView } from './CommissionViews'
 import { ProfitPerProductView } from './ProfitPerProductView'
+import { BestSellingProductsView, ProfitPerProductListView } from './ProductSalesViews'
 import { PayablesListView,PurchaseOrderListView, VendorBalanceView, VendorReportClassicView } from './PayablesReportViews'
 import { ClassicReportView } from './ClassicReportRoute'
 import { ReportScreenView } from './ReportScreenView'
@@ -28,15 +29,20 @@ import { ReportNotAvailable } from './ReportNotAvailable'
 import { REPORT_SCREENS } from '../reportScreens'
 import { ActivityLogView } from './ActivityLogView'
 import { BankEntriesReportView, BankSummaryReportView } from './BankReportViews'
+import { AgingReportsView, PurchaseListReportView, SalesPaymentsReportView } from './ServerReportViews'
 import { LoansReportView } from './LoansReportView'
-import { CreditNoteListView, RefundHistoryView } from './RefundReportViews'
+import { RefundHistoryView } from './RefundReportViews'
 import { TrialBalanceView } from './TrialBalanceView'
 import { TillSalesReportView, TillSessionsReportView } from './TillClassicViews'
 import { TerminalStockReportView } from './TerminalStockReportView'
+import { NonMovingProductsView, StockByLotView, StockMovementsView } from './StockReportViews'
+import { GeneralLedgerByAccountView, JournalReportView } from './LedgerReportViews'
 import { AccountBalancePage } from '../../generalLedger/components/AccountBalancePage'
 import { ReportingAreaPage } from '../../generalLedger/components/ReportingAreaPage'
 import { hasInlinePage, InlineModulePage } from './InlineModulePages'
 import { ROUTES } from '../../../routes'
+import { ExportFormatsContext } from '../../../shared/components/TableExportButtons'
+import { reportExportFormats } from '../reportExportFormats'
 
 // Single generic entry point for every report in the real Reports Center
 // (custom/reports/reportsindex.php) — see reportsStructure.ts for the full
@@ -46,6 +52,16 @@ import { ROUTES } from '../../../routes'
 // existence (title + real PHP path) without fabricating fields for pages
 // this pass didn't investigate field-by-field.
 export function ReportDetailPage() {
+  const { report } = useParams<{ category: string; report: string }>()
+  // the export buttons of the live report (reportExportFormats.ts) for every table of the page
+  return (
+    <ExportFormatsContext.Provider value={reportExportFormats(report ?? '')}>
+      <ReportBody />
+    </ExportFormatsContext.Provider>
+  )
+}
+
+function ReportBody() {
   const { category, report } = useParams<{ category: string; report: string }>()
   const found = category && report ? findReport(category, report) : undefined
 
@@ -91,7 +107,8 @@ export function ReportDetailPage() {
   }
   if (found.report.real === 'sales-orders') return <SalesOrderListClassicView />
   // the refunds of the credit notes: the payments with a negative amount (compta/paiement/fapi/list.php) and credit_notes.php
-  if (found.report.real === 'credit-note-list') return <CreditNoteListView />
+  // live opens custom/reports/aging.php?side=sales&view=creditnotes: the key API aging.php answers it (view=creditnotes), so the page reads it, not the derived list
+  if (found.report.real === 'credit-note-list') return <AgingReportsView side="sales" initialView="creditnotes" />
   if (found.report.real === 'refund-history') return <RefundHistoryView />
   if (found.report.real === 'trial-balance') return <TrialBalanceView />
   // activity_log.php (#391), party_report.php (#390), vendor_aging.php (#388)
@@ -102,7 +119,9 @@ export function ReportDetailPage() {
   if (found.report.real === 'purchase-orders') return <PurchaseOrderListView />
   if (found.report.real === 'vendor-report-classic') return <VendorReportClassicView />
   if (found.report.real === 'vendor-balance') return <VendorBalanceView />
-  if (found.report.real === 'profit-per-product') return <ProfitPerProductView />
+  // the redesigned live pages list every product (16 Dec 2026); Profit per service still picks one service
+  if (found.report.real === 'profit-per-product') return <ProfitPerProductListView />
+  if (found.report.real === 'best-selling-products') return <BestSellingProductsView />
   if (found.report.real === 'profit-per-service') return <ProfitPerProductView kind="service" />
   if (found.report.real === 'vendor-credit-notes') return <PayablesListView kind="creditNotes" title={found.report.label} />
   if (found.report.real === 'vendor-credit-note-aging') return <PayablesListView kind="creditNoteAging" title={found.report.label} />
@@ -110,10 +129,30 @@ export function ReportDetailPage() {
   // compta/bank/fapi/entries.php, loan/fapi/list.php; the takeposnew till pages are read from the classic page (classic session)
   if (found.report.real === 'bank-entries') return <BankEntriesReportView />
   if (found.report.real === 'bank-summary') return <BankSummaryReportView />
+  if (found.report.real === 'server-aging-sales') return <AgingReportsView side="sales" />
+  if (found.report.real === 'server-aging-purchases') return <AgingReportsView side="purchases" />
+  if (found.report.real === 'server-sales-payments') return <SalesPaymentsReportView />
+  if (found.report.real === 'server-sales-turnover') return <TurnoverReportView source="sales" />
+  if (found.report.real === 'server-purchase-turnover') return <TurnoverReportView source="purchases" />
+  // the five "Turnover - Sale/Purchase Invoices" entries open the same live page on a view and a basis (custom/reports/*_turnover.php?view=&modecompta=)
+  if (found.report.turnover) return <TurnoverReportView source={found.report.turnover.source} initial={found.report.turnover} />
+  if (found.report.real === 'server-purchase-expenses') return <PurchaseListReportView kind="expenses" />
+  if (found.report.real === 'server-zra-purchases') return <PurchaseListReportView kind="zra" />
+  if (found.report.real === 'server-asycuda-purchases') return <PurchaseListReportView kind="asycuda" />
   if (found.report.real === 'loans-report') return <LoansReportView />
   if (found.report.real === 'till-sales') return <TillSalesReportView />
   if (found.report.real === 'till-sessions') return <TillSessionsReportView />
   if (found.report.real === 'classic:terminal-stock') return <TerminalStockReportView />
+  // the redesigned live journals and general ledger by account (16 Dec 2026, ledgerReports.data.ts)
+  if (found.report.real === 'classic:general-ledger') return <GeneralLedgerByAccountView />
+  if (found.report.real === 'classic:journal-purchase') return <JournalReportView kind="purchase" />
+  if (found.report.real === 'classic:journal-sales') return <JournalReportView kind="sales" />
+  if (found.report.real === 'classic:journal-expense') return <JournalReportView kind="expense" />
+  if (found.report.real === 'classic:journal-finance') return <JournalReportView kind="finance" />
+  // the redesigned live Stock reports (16 Dec 2026, stockReports.data.ts)
+  if (found.report.real === 'classic:stock-movement') return <StockMovementsView />
+  if (found.report.real === 'classic:non-movement-stock') return <NonMovingProductsView />
+  if (found.report.real === 'classic:batchwise-stock') return <StockByLotView />
   // the pages read from the classic page (classicReports.data.ts)
   if (found.report.real?.startsWith('classic:')) return <ClassicReportView reportKey={found.report.real.slice('classic:'.length)} />
   // the same data as a page this app already has

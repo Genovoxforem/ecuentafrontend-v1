@@ -209,8 +209,8 @@ const headersOf = (l: { columns: Array<{ label: string }> }) => l.columns.map((c
 
 export function mapTillPage(kind: TillKind, d: FapiTill): TillPage {
   const tables: TillTable[] = []
-  if (kind === 'sessions' && d.sessions) tables.push({ heading: '', headers: headersOf(d.sessions), rows: d.sessions.items.map(sessionRow), emptyNote: '' })
-  if (kind === 'sales' && d.orders) tables.push({ heading: '', headers: headersOf(d.orders), rows: d.orders.items.map(orderRow), emptyNote: 'No till orders found for the selected period/filters.' })
+  if (kind === 'sessions' && d.sessions) tables.push({ heading: 'Sessions', headers: headersOf(d.sessions), rows: d.sessions.items.map(sessionRow), emptyNote: '' })
+  if (kind === 'sales' && d.orders) tables.push({ heading: 'Orders', headers: headersOf(d.orders), rows: d.orders.items.map(orderRow), emptyNote: 'No till orders found for the selected period/filters.' })
   if (kind === 'sales' && d.tables) tables.push({ heading: '', headers: headersOf(d.tables), rows: d.tables.items.map(tableRow), emptyNote: '' })
   if (kind === 'sales' && d.products_by_category) {
     const cols = headersOf(d.products_by_category)

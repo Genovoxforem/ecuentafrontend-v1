@@ -99,6 +99,33 @@ export function useLandedCostList(productId: string) {
   }
 }
 
+export interface InvoiceGoodsLine {
+  id: number
+  product: string
+  qty: number
+  amount: number
+}
+
+// GET ?invoice=: the chosen vendor invoice's lines, shown in the table of the create form.
+export function useInvoiceGoodsLines(invoiceId: string) {
+  return useQuery({
+    queryKey: ['warehouses', 'landedCosts', 'lines', invoiceId],
+    enabled: Boolean(invoiceId),
+    queryFn: async () => {
+      const d = await fapiGet<any>(LC, { invoice: invoiceId })
+      return {
+        invoiceRef: pickStr(d, 'invoice.ref'),
+        lines: ((d.lines ?? []) as any[]).map((l, i): InvoiceGoodsLine => ({
+          id: pickNum(l, 'line_id') || i,
+          product: [pickStr(l, 'product.ref'), pickStr(l, 'product.label')].filter(Boolean).join(' — ') || pickStr(l, 'description'),
+          qty: pickNum(l, 'qty'),
+          amount: pickNum(l, 'total_ht'),
+        })),
+      }
+    },
+  })
+}
+
 export interface LandedCostInput {
   invoiceId: number
   method: 'value' | 'quantity'

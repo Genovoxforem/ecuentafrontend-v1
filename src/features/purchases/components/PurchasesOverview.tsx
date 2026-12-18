@@ -18,7 +18,7 @@ import {
   fmtZMW,
 } from '../../../shared/components/dashboard/DashboardKit'
 import { formatNumber } from '../../../utils/format'
-import { usePurchaseTopProducts, type PurchasesSummary } from '../purchases.queries'
+import { usePurchaseTodayCredits, usePurchaseTopProducts, type PurchasesSummary } from '../purchases.queries'
 
 // "Wed, 09 Dec 2026", the date chip of the classic page header.
 const fmtChipDate = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })
@@ -36,6 +36,7 @@ export function PurchasesOverview({ summary }: { summary: PurchasesSummary }) {
   const noMonths = [...perMonth.previous, ...perMonth.current].every((n) => n === 0)
   const [topYear, setTopYear] = useState(summary.topProductsYear)
   const top = usePurchaseTopProducts(topYear)
+  const credits = usePurchaseTodayCredits().data
 
   return (
     <DashboardFrame
@@ -61,9 +62,8 @@ export function PurchasesOverview({ summary }: { summary: PurchasesSummary }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <TodayStatCard label="Today's purchases" value={fmtZMW(summary.todaysPurchaseAmount)} caption={`${summary.todaysInvoiceCount} invoice(s) today`} icon={Banknote} color="violet" />
-            {/* the server gives no vendor credit notes (the vendor invoice list has no credit-note filter), so this card says so instead of showing 0.00 */}
-            <TodayStatCard label="Today's credit notes" value="Not available" caption="No credit-note data from the server" icon={Receipt} color="amber" />
-            <TodayStatCard label="Net expense today" value={fmtZMW(summary.todaysPurchaseAmount)} caption="Purchases only (credit notes not available)" icon={Calculator} color="blue" />
+            <TodayStatCard label="Today's credit notes" value={credits ? fmtZMW(credits.amount) : '—'} caption={credits ? `${credits.count} credit note(s) today` : 'Loading…'} icon={Receipt} color="amber" />
+            <TodayStatCard label="Net expense today" value={credits ? fmtZMW(summary.todaysPurchaseAmount - credits.amount) : '—'} caption="Purchases minus credit notes" icon={Calculator} color="blue" />
             <TodayStatCard label="Unpaid supplier invoices" value={fmtZMW(summary.unpaidAmount)} caption={`${summary.unpaidCount} awaiting payment`} icon={Hourglass} color="rose" />
           </div>
 

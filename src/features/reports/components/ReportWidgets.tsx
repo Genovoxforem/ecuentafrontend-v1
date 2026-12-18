@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { ChevronDown, Search } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { DateRangePicker } from '../../../shared/components/DateRangePicker'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 
 // Small building blocks shared by the custom/reports screens (Monthly Statement, Customer Report): the coloured KPI card, the label/value box,
@@ -189,6 +190,7 @@ export function RangeBar({
   start,
   end,
   onApply,
+  presets = false,
   buttonLabel = 'Generate',
   label = 'Date Range',
   children,
@@ -202,6 +204,8 @@ export function RangeBar({
   label?: string
   children?: ReactNode
   right?: ReactNode
+  // show the live period field (one "MM/DD/YYYY - MM/DD/YYYY" field with presets and two calendars, shared DateRangePicker) in place of the two dates
+  presets?: boolean
 }) {
   const [from, setFrom] = useState(start)
   const [to, setTo] = useState(end)
@@ -209,6 +213,20 @@ export function RangeBar({
   return (
     <Card className="!h-auto">
       <div className="flex flex-wrap items-end gap-3">
+        {presets ? (
+          <div className="text-sm font-medium text-text">
+            <span className="mb-1 block">{label}</span>
+            <DateRangePicker
+              label={label}
+              start={from}
+              end={to}
+              onChange={(a, b) => {
+                setFrom(a)
+                setTo(b)
+              }}
+            />
+          </div>
+        ) : (
         <label className="text-sm font-medium text-text">
           <span className="mb-1 block">{label}</span>
           <span className="flex items-center gap-2">
@@ -217,6 +235,7 @@ export function RangeBar({
             <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputCls} aria-label="To" />
           </span>
         </label>
+        )}
         {children}
         <button type="button" disabled={bad} onClick={() => onApply(from, to)} className={primaryBtn}>
           <Search size={14} /> {buttonLabel}

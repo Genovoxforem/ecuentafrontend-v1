@@ -3,6 +3,7 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
 import { formatDate } from '../../../utils/format'
 import { useTasksPage, type TaskRow } from '../tasks.queries'
+import { ProjectTabs } from './ProjectTabs'
 import { useProjectsList } from '../projects.queries'
 
 // seconds -> hours:minutes
@@ -68,6 +69,7 @@ export function TasksListPage() {
   return (
     <div className="-m-6 flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 py-4">
+        <ProjectTabs view="tasks" />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Kpi label="Tasks" value={String(data?.total ?? 0)} hint="in this view" />
           <Kpi label="Time spent (this page)" value={`${hoursMinutes(spent) || '0:00'} h`} />

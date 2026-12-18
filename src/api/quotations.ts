@@ -130,11 +130,11 @@ export interface QuotationListParams {
   direction?: 'asc' | 'desc'
 }
 
-export async function fetchQuotations(params: QuotationListParams = {}): Promise<{
+export async function fetchQuotations(params: QuotationListParams = {}, signal?: AbortSignal): Promise<{
   items: QuotationRow[]
   pagination: Pagination
 }> {
-  const res = await fapi.get<FapiListResponse<QuotationRow>>('/comm/propal/fapi/list.php', { params })
+  const res = await fapi.get<FapiListResponse<QuotationRow>>('/comm/propal/fapi/list.php', { params, signal })
   return unwrap(res.data)
 }
 

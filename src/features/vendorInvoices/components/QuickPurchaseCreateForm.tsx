@@ -1,77 +1,96 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Lock, Check, X, Plus, Trash2, LoaderCircle } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Calculator, FileText, Layers, LoaderCircle, PlusCircle, ShoppingCart, SlidersHorizontal, Truck, Lock } from 'lucide-react'
 import { ROUTES } from '../../../routes'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { StickyFormShell, WizardStep } from '../../../shared/components/layout/StickyFormShell'
-import { Field, Select, inputClasses } from '../../../shared/components/forms/FormField'
+import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
+import { InBanner } from '../../../shared/components/layout/bannerSlot'
+import { Field, inputClasses } from '../../../shared/components/forms/FormField'
+import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import { useVendorOptions } from '../../customers/customerOptions'
-import { useProductOptions } from '../../products/products.queries'
-import { useBankAccountOptions, useCreateVendorInvoice, useWarehouseOptionsForPurchaseInvoice, type NewVendorInvoiceLine } from '../vendorInvoices.queries'
 import { usePurchaseOrderFormOptions } from '../../purchaseOrders/purchaseOrderFapi'
-import { formatMoney } from '../../../utils/format'
+import { useCreateVendorInvoice } from '../vendorInvoices.queries'
+import { DateNow, ItemTable, NotSaved, NotSavedNote, ScanBox, SectionCard, SumRow, TotalsTiles, lineTotals, today, useBarcodeScan, type ItemLine } from '../../purchases/components/purchaseOnePage'
 
-interface LineState extends NewVendorInvoiceLine {
-  key: number
-}
+const API = 'fourn/facture/fapi/create.php'
+const WHY = `Not saved: ${API} has no field for it yet.`
+const fmt4 = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
 
-let lineKeySeq = 0
-function newLine(): LineState {
-  return { key: lineKeySeq++, productId: '', supplierRef: '', label: '', qty: 1, unitPriceHt: 0, vatRate: 0, discPercent: 0 }
-}
-
-// Quick purchase invoice: Save posts to fourn/facture/fapi/create.php (header, lines and the optional
-// validation in one transaction). The payment mode, terms and bank default from the chosen vendor.
+// Create Quick Purchase as the live one page (fourn/facture/purchase.php?action=create, newecuenta 18 Dec 2026): Vendor & Invoice
+// Details, Item Table and Additional Information on the left; Invoice Summary, Totals and Notes on the right; Save as Draft / Save as
+// Invoice in the footer. Save posts fourn/facture/fapi/create.php (header, lines and the optional validation in one transaction).
 export function QuickPurchaseCreateForm() {
+  const navigate = useNavigate()
+  const create = useCreateVendorInvoice()
   const { data: vendors, isLoading: vendorsLoading } = useVendorOptions()
-  const { data: products } = useProductOptions()
-  const { data: bankAccounts } = useBankAccountOptions()
-  const { data: warehouses } = useWarehouseOptionsForPurchaseInvoice()
-
-  const today = new Date().toISOString().slice(0, 10)
   const [vendorId, setVendorId] = useState('')
+  const { data: opts } = usePurchaseOrderFormOptions(vendorId || undefined)
+
   const [refSupplier, setRefSupplier] = useState('')
-  const [date, setDate] = useState(today)
+  const [date, setDate] = useState(today())
+  const [dueDate, setDueDate] = useState(today())
+  const [lines, setLines] = useState<ItemLine[]>([])
   const [warehouseId, setWarehouseId] = useState('')
   const [fkAccount, setFkAccount] = useState('')
-  const [paymentModeCode, setPaymentModeCode] = useState('')
-  const [notePrivate, setNotePrivate] = useState('')
-  const [lines, setLines] = useState<LineState[]>([newLine()])
-  const [dueDate, setDueDate] = useState('')
-  const [paymentTermId, setPaymentTermId] = useState('')
+  const [paymentDate, setPaymentDate] = useState(today())
+  const [modeId, setModeId] = useState('')
+  const [termId, setTermId] = useState('')
+  const [incotermId, setIncotermId] = useState('')
+  const [incotermLocation, setIncotermLocation] = useState('')
   const [formError, setFormError] = useState('')
-  const create = useCreateVendorInvoice()
-  const navigate = useNavigate()
-  const { data: formOptions } = usePurchaseOrderFormOptions(vendorId || undefined)
+  const scan = useBarcodeScan(setLines)
+
+  // The vendor's own terms, payment type and bank (form_options.php?socid), into fields still blank; terms default to "Due Upon Receipt" as live.
   useEffect(() => {
-    if (!vendorId || !formOptions?.defaults) return
-    const d = formOptions.defaults
-    setPaymentTermId((prev) => prev || (d.payment_term_id ? String(d.payment_term_id) : ''))
-    setPaymentModeCode((prev) => prev || (d.payment_mode_id ? String(d.payment_mode_id) : ''))
-    setFkAccount((prev) => prev || (d.bank_account_id ? String(d.bank_account_id) : ''))
-  }, [vendorId, formOptions])
+    const d = opts?.defaults
+    if (!d) return
+    setTermId((p) => p || (d.payment_term_id ? String(d.payment_term_id) : String(opts.payment_terms.find((t) => /due upon receipt/i.test(t.label))?.value ?? '')))
+    if (vendorId) {
+      setModeId((p) => p || (d.payment_mode_id ? String(d.payment_mode_id) : ''))
+      setFkAccount((p) => p || (d.bank_account_id ? String(d.bank_account_id) : ''))
+    }
+    setWarehouseId((p) => p || (d.warehouse_id ? String(d.warehouse_id) : ''))
+  }, [opts, vendorId])
 
-  function updateLine(key: number, patch: Partial<LineState>) {
-    setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+  const t = lineTotals(lines)
+  const cur = opts?.defaults.currency_code || 'ZMW'
+  const choices = (list?: { value: string | number; label: string }[]) => (list ?? []).map((o) => ({ value: String(o.value), label: o.label }))
+
+  function reset() {
+    setVendorId('')
+    setRefSupplier('')
+    setDate(today())
+    setDueDate(today())
+    setLines([])
+    setFkAccount('')
+    setModeId('')
+    setIncotermId('')
+    setIncotermLocation('')
+    setFormError('')
   }
-
-  function pickProduct(key: number, productId: string) {
-    const product = products?.find((p) => p.id === productId)
-    updateLine(key, { productId, label: product?.label ?? '', unitPriceHt: product ? product.priceExclTax : 0 })
-  }
-
-  const validLines = lines.filter((l) => l.label.trim() && l.qty > 0)
-  const totalHt = validLines.reduce((sum, l) => sum + l.qty * l.unitPriceHt * (1 - (l.discPercent ?? 0) / 100), 0)
-  const totalVat = validLines.reduce((sum, l) => sum + l.qty * l.unitPriceHt * (1 - (l.discPercent ?? 0) / 100) * (l.vatRate / 100), 0)
 
   function submit(validate: boolean) {
     setFormError('')
-    if (!vendorId) return setFormError('Select a vendor.')
+    if (!vendorId) return setFormError('Vendor is required.')
     if (!refSupplier.trim()) return setFormError('Supplier Invoice No is required.')
-    if (validLines.length === 0) return setFormError('Add at least one line with a description and a quantity.')
-    if (validate && !warehouseId) return setFormError('Select a warehouse to save as an invoice.')
+    if (!lines.length) return setFormError('Add at least one line.')
+    if (!warehouseId) return setFormError('Warehouse is required.')
+    if (!fkAccount) return setFormError('Bank account is required.')
+    if (!modeId) return setFormError('Payment Type is required.')
     create.mutate(
-      { vendorId, refSupplier: refSupplier.trim(), date, dueDate, paymentTermId, fkAccount, modeReglementId: paymentModeCode, warehouseId, validate, lines: validLines },
+      {
+        vendorId,
+        refSupplier: refSupplier.trim(),
+        date,
+        dueDate,
+        paymentTermId: termId,
+        incotermId,
+        incotermLocation,
+        fkAccount,
+        modeReglementId: modeId,
+        warehouseId,
+        validate,
+        lines: lines.map((l) => ({ productId: l.productId, supplierRef: l.supplierRef, label: l.label, qty: l.qty, unitPriceHt: l.unitPriceHt, vatRate: l.vatRate, discPercent: l.discPercent, productType: l.productType })),
+      },
       {
         onSuccess: (res) => navigate(res.id ? ROUTES.vendorInvoiceDetail.replace(':id', String(res.id)) : ROUTES.vendorInvoiceList),
         onError: (e) => setFormError(e instanceof Error ? e.message : 'The invoice could not be created.'),
@@ -79,250 +98,166 @@ export function QuickPurchaseCreateForm() {
     )
   }
 
+  const btn = 'flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-60'
   return (
     <StickyFormShell
-      wizard={[
-        { title: 'Vendor & Details', subtitle: 'Vendor, invoice no. & type' },
-        { title: 'Items', subtitle: 'Add products/services' },
-        { title: 'Payment & Totals', subtitle: 'Warehouse, bank & totals' },
-      ]}
+      scrollsInternally={false}
       header={
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <Lock size={20} className="text-brand" /> New purchase invoice
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
+            <Lock size={20} className="text-brand" /> New purchase invoice <span className="text-sm font-normal text-text-muted">Create a new invoice for your supplier</span>
+          </h2>
+          <InBanner>
+            <button type="button" onClick={reset} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
+              <PlusCircle size={14} /> New Purchase
+            </button>
+          </InBanner>
+        </div>
       }
       footerLeft={
-        <div className="flex items-center gap-4">
-          <Link to={ROUTES.vendorInvoiceList} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-            <X size={14} /> Cancel
-          </Link>
-          {formError && <p role="alert" className="text-sm font-medium text-danger">{formError}</p>}
+        <div className="text-sm leading-tight text-text!">
+          <p>Total Amount: {fmt4(t.ttc)}</p>
+          <p>Total Quantity: {t.qty.toFixed(2)}</p>
+          {formError && <p role="alert" className="mt-1 font-medium text-danger">{formError}</p>}
         </div>
       }
       footerRight={
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={create.isPending}
-            onClick={() => submit(false)}
-            className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-60"
-          >
+          <button type="button" disabled={create.isPending} onClick={() => submit(false)} className={`${btn} border border-border bg-surface-alt text-text hover:bg-surface-hover`}>
             Save as Draft
           </button>
-          <button
-            type="button"
-            disabled={create.isPending}
-            onClick={() => submit(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-          >
-            {create.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Save as Invoice
+          <button type="button" disabled={create.isPending} onClick={() => submit(true)} className={`${btn} bg-brand text-white hover:bg-brand-hover`}>
+            {create.isPending && <LoaderCircle size={14} className="animate-spin" />} Save as Invoice
+          </button>
+          <button type="button" onClick={reset} title="Clears this form (nothing is saved yet)" className={`${btn} bg-danger text-white hover:opacity-90`}>
+            Delete
           </button>
         </div>
       }
     >
-      <WizardStep n={0}>
-      <Card className="bg-surface-hover! !h-auto grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Field label="Vendor" required>
-          <select value={vendorId} onChange={(e) => setVendorId(e.target.value)} className={inputClasses}>
-            <option value="">{vendorsLoading ? 'Loading…' : 'Select a third party'}</option>
-            {vendors?.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Supplier Invoice No" required>
-          <input type="text" value={refSupplier} onChange={(e) => setRefSupplier(e.target.value)} className={inputClasses} />
-        </Field>
-        <Field label="Invoice date" required>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClasses} />
-        </Field>
-      </Card>
-
-      <Card className="!h-auto">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-4">
-          <Field label="Type" required>
-            <Select defaultValue="Standard invoice" options={['Standard invoice']} />
-          </Field>
-          <Field label="Currency">
-            <Select defaultValue="Zambian Kwacha (ZMW)" options={['Zambian Kwacha (ZMW)']} />
-          </Field>
-          <Field label="Payment due on">
-            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputClasses} />
-          </Field>
-        </div>
-      </Card>
-      </WizardStep>
-
-      <WizardStep n={1}>
-      <Card className="!h-auto !p-0 overflow-hidden">
-        <div className="flex items-center justify-between p-4 border-b border-border">
-          <h3 className="font-semibold text-text!">Item Table</h3>
-          <button
-            type="button"
-            onClick={() => setLines((prev) => [...prev, newLine()])}
-            className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-text hover:bg-surface-hover"
-          >
-            <Plus size={13} /> Add line
-          </button>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
-                <th className="font-medium px-4 py-2.5">Product/Service</th>
-                <th className="font-medium px-4 py-2.5 w-32">Supplier Ref</th>
-                <th className="font-medium px-4 py-2.5 w-20">VAT %</th>
-                <th className="font-medium px-4 py-2.5 w-28">Unit Price (Excl.)</th>
-                <th className="font-medium px-4 py-2.5 w-16">Qty</th>
-                <th className="font-medium px-4 py-2.5 w-16">Disc. %</th>
-                <th className="font-medium px-4 py-2.5 w-28 text-right">Total (Incl.)</th>
-                <th className="w-10" />
-              </tr>
-            </thead>
-            <tbody>
-              {lines.map((line) => {
-                const lineHt = line.qty * line.unitPriceHt * (1 - (line.discPercent ?? 0) / 100)
-                const lineTtc = lineHt * (1 + line.vatRate / 100)
-                return (
-                  <tr key={line.key} className="border-b border-border align-top">
-                    <td className="px-4 py-2 space-y-1">
-                      <select value={line.productId} onChange={(e) => pickProduct(line.key, e.target.value)} className={inputClasses}>
-                        <option value="">Select Predefined Product/Services</option>
-                        {products?.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.label}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="text"
-                        value={line.label}
-                        onChange={(e) => updateLine(line.key, { label: e.target.value })}
-                        placeholder="Description"
-                        className={inputClasses}
-                      />
-                    </td>
-                    <td className="px-4 py-2">
-                      <input type="text" value={line.supplierRef} onChange={(e) => updateLine(line.key, { supplierRef: e.target.value })} className={inputClasses} />
-                    </td>
-                    <td className="px-4 py-2">
-                      <input type="number" min={0} max={100} value={line.vatRate} onChange={(e) => updateLine(line.key, { vatRate: Number(e.target.value) })} className={inputClasses} />
-                    </td>
-                    <td className="px-4 py-2">
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={line.unitPriceHt}
-                        onChange={(e) => updateLine(line.key, { unitPriceHt: Number(e.target.value) })}
-                        className={inputClasses}
-                      />
-                    </td>
-                    <td className="px-4 py-2">
-                      <input type="number" min={0} value={line.qty} onChange={(e) => updateLine(line.key, { qty: Number(e.target.value) })} className={inputClasses} />
-                    </td>
-                    <td className="px-4 py-2">
-                      <input type="number" min={0} max={100} value={line.discPercent} onChange={(e) => updateLine(line.key, { discPercent: Number(e.target.value) })} className={inputClasses} />
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-text!">{formatMoney(lineTtc)}</td>
-                    <td className="px-2 py-2 text-center">
-                      <button
-                        type="button"
-                        title="Remove line"
-                        disabled={lines.length === 1}
-                        onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
-                        className="p-1.5 rounded-md text-text-faint hover:bg-surface-hover hover:text-danger disabled:opacity-30 disabled:cursor-not-allowed"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      </WizardStep>
-
-      <WizardStep n={2}>
-      <Card className="!h-auto !p-0 overflow-hidden">
-        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-6">
-          <div>
-            <Field label="Warehouse" required>
-              <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} className={inputClasses}>
-                <option value="">Select a warehouse</option>
-                {warehouses?.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Bank account" required>
-                <select value={fkAccount} onChange={(e) => setFkAccount(e.target.value)} className={inputClasses}>
-                  <option value="">Select a bank account</option>
-                  {bankAccounts?.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.label}
-                    </option>
-                  ))}
+      <div className="grid flex-1 shrink-0 grid-cols-1 gap-4 lg:grid-cols-[1fr_400px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <SectionCard icon={Truck} title="Vendor & Invoice Details" subtitle="Supplier, reference, dates, currency & project">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-4 md:grid-cols-3">
+              <Field label="Vendor" required>
+                <SearchableSelect value={vendorId} onChange={setVendorId} options={(vendors ?? []).map((v) => ({ value: v.id, label: v.name }))} placeholder={vendorsLoading ? 'Loading…' : 'Search third party'} />
+              </Field>
+              <Field label="Supplier Invoice No" required>
+                <input value={refSupplier} onChange={(e) => setRefSupplier(e.target.value)} className={inputClasses} />
+              </Field>
+              <Field label="Invoice date" required>
+                <DateNow value={date} onChange={setDate} />
+              </Field>
+              <NotSaved label="Project" why={WHY}>
+                <select disabled className={inputClasses}>
+                  <option>Select a project</option>
+                </select>
+              </NotSaved>
+              <Field label="Type" required>
+                <select className={inputClasses} value="0" onChange={() => undefined}>
+                  <option value="0">Standard invoice</option>
                 </select>
               </Field>
-              <Field label="Payment Type" required>
-                <select value={paymentModeCode} onChange={(e) => setPaymentModeCode(e.target.value)} className={inputClasses}>
-                  <option value="">Select a payment type</option>
-                  {formOptions?.payment_modes.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
+              <NotSaved label="Currency" why={WHY}>
+                <select disabled className={inputClasses}>
+                  {choices(opts?.currencies).filter((c) => c.value === cur).map((c) => <option key={c.value}>{c.label}</option>)}
+                  {!opts?.currencies?.some((c) => String(c.value) === cur) && <option>{cur}</option>}
                 </select>
+              </NotSaved>
+              <Field label="Payment due on">
+                <DateNow value={dueDate} onChange={setDueDate} />
               </Field>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <NotSavedNote api={API} fields={['Project', 'Currency']} />
+          </SectionCard>
+
+          <SectionCard icon={ShoppingCart} title="Item Table" subtitle="Add products or services to this invoice" right={<ScanBox onScan={scan} disabled={!vendorId} />}>
+            <ItemTable lines={lines} setLines={setLines} vendorChosen={!!vendorId} noVendorText="Select a supplier first." defaultVat={16} />
+          </SectionCard>
+
+          <SectionCard icon={SlidersHorizontal} title="Additional Information" subtitle="Warehouse, payment & shipment">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-4 md:grid-cols-3">
+              <Field label="Warehouse" required>
+                <SearchableSelect value={warehouseId} onChange={setWarehouseId} options={choices(opts?.warehouses)} placeholder="Warehouse" />
+              </Field>
+              <Field label="Bank account" required>
+                <SearchableSelect value={fkAccount} onChange={setFkAccount} options={choices(opts?.bank_accounts)} placeholder="Select a bank account" />
+              </Field>
+              <NotSaved label="Date" why={WHY}>
+                <DateNow value={paymentDate} onChange={setPaymentDate} disabled />
+              </NotSaved>
+              <Field label="Payment Type" required>
+                <SearchableSelect value={modeId} onChange={setModeId} options={choices(opts?.payment_modes)} placeholder="Select a payment type" />
+              </Field>
               <Field label="Payment Terms">
-                <select value={paymentTermId} onChange={(e) => setPaymentTermId(e.target.value)} className={inputClasses}>
-                  <option value="">Select a payment terms</option>
-                  {formOptions?.payment_terms.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
+                <SearchableSelect value={termId} onChange={setTermId} options={choices(opts?.payment_terms)} placeholder="Select a payment terms" />
               </Field>
               <Field label="Incoterms">
-                <Select options={[]} />
+                <div className="flex gap-2">
+                  <SearchableSelect value={incotermId} onChange={setIncotermId} options={choices(opts?.incoterms)} placeholder="Select a incoterms" />
+                  <input value={incotermLocation} onChange={(e) => setIncotermLocation(e.target.value)} aria-label="Incoterms location" className={inputClasses} />
+                </div>
               </Field>
+              <NotSaved label="Upload Documents" why={WHY}>
+                <input type="file" disabled className={inputClasses} />
+              </NotSaved>
+              <div className="md:col-span-2">
+                <NotSaved label="Payment Note" why={WHY}>
+                  <input disabled placeholder="Note" className={inputClasses} />
+                </NotSaved>
+              </div>
             </div>
-            <Field label="Payment Note">
-              <input type="text" value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} className={inputClasses} />
-            </Field>
-          </div>
+            <div className="mt-3 flex justify-end">
+              <button type="button" disabled title={WHY} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium text-brand opacity-50">
+                + Add Shipment Details
+              </button>
+            </div>
+            <NotSavedNote api={API} fields={['Date', 'Upload Documents', 'Payment Note', 'Shipment Details']} />
+          </SectionCard>
         </div>
-        <div className="p-4 border-t border-border flex justify-end">
-          <div className="w-full max-w-xs space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-text-muted">Sub Total:</span>
-              <span className="font-medium text-text! tabular-nums">{formatMoney(totalHt)} ZMW</span>
+
+        <div className="flex flex-col gap-4">
+          <SectionCard icon={Calculator} title="Invoice Summary" subtitle="Totals, VAT & balance">
+            <div className="space-y-2 text-sm">
+              <SumRow label="Sub Total :" value={`${fmt4(t.ht)} ${cur}`} />
+              <SumRow label="VAT :" value={fmt4(t.vat)} />
+              <SumRow label="Total (excl. tax) :" value={fmt4(t.ht)} />
+              <SumRow label="Items :" value={`${t.qty.toFixed(2)} (${t.items})`} />
+              <SumRow label="Total (inc. tax) :" value={fmt4(t.ttc)} />
+              <div title={WHY} className="flex items-center justify-between gap-3 opacity-50">
+                <span className="text-text-muted">Discount :</span>
+                <span className="flex gap-1.5">
+                  <input disabled defaultValue="0.00" className={`${inputClasses} !w-24 text-right`} />
+                  <select disabled className={`${inputClasses} !w-20`}>
+                    <option>%</option>
+                    <option>{cur}</option>
+                  </select>
+                </span>
+              </div>
+              <SumRow label="Paid Amount :" value={`${fmt4(0)} ${cur}`} />
+              <label title={WHY} className="flex items-center gap-2 text-text-muted opacity-50">
+                <input type="checkbox" disabled /> UseAdvancePayment : 0.00
+              </label>
+              <SumRow label={`Total(${cur})`} value={fmt4(t.ttc)} strong />
+              <div title={WHY} className="flex items-center justify-between gap-3 opacity-50">
+                <span className="font-semibold text-text!">Received Amount ({cur})</span>
+                <input disabled defaultValue="0.0000" className={`${inputClasses} !w-32 text-right`} />
+              </div>
+              <SumRow label={`Balance Amount (${cur})`} value={fmt4(t.ttc)} />
             </div>
-            <div className="flex justify-between">
-              <span className="text-text-muted">VAT:</span>
-              <span className="font-medium text-text! tabular-nums">{formatMoney(totalVat)}</span>
+            <NotSavedNote api={API} fields={['Discount', 'UseAdvancePayment', 'Received Amount']} />
+          </SectionCard>
+          <SectionCard icon={Layers} title="Totals">
+            <TotalsTiles qty={t.qty.toFixed(2)} items={t.items} />
+          </SectionCard>
+          <SectionCard icon={FileText} title="Notes">
+            <div title={WHY} className="opacity-50">
+              <textarea disabled rows={2} placeholder="Add any additional notes here..." className={`${inputClasses} resize-none`} />
             </div>
-            <div className="flex justify-between pt-2 border-t border-border">
-              <span className="font-semibold text-text!">Total (ZMW):</span>
-              <span className="font-bold text-text! tabular-nums">{formatMoney(totalHt + totalVat)}</span>
-            </div>
-          </div>
+            <NotSavedNote api={API} fields={['Notes']} />
+          </SectionCard>
         </div>
-      </Card>
-      </WizardStep>
+      </div>
     </StickyFormShell>
   )
 }

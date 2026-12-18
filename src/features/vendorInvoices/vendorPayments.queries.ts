@@ -19,12 +19,13 @@ const BASE = '/fourn/facture/fapi'
 
 function rowFromFapi(p: any): PurchasePaymentRow {
   return {
-    id: Number(p.id) || 0,
+    id: Number(p.id ?? p.payment_id) || 0,
     ref: p.ref ?? '',
     paymentReference: p.number ?? p.num_payment ?? p.payment_number ?? null,
     thirdPartyName: p.supplier?.name ?? p.supplier_name ?? null,
     paymentDate: String(p.date ?? p.date_payment ?? p.datep ?? ''),
-    paymentTypeLabel: p.payment_mode_label ?? p.payment_mode ?? p.type_label ?? null,
+    // payment_mode is an object { id, code, label } (payments_list.php and payments_report.php, 16 Dec 2026); a string is kept for older answers
+    paymentTypeLabel: p.payment_mode_label ?? (p.payment_mode && typeof p.payment_mode === 'object' ? p.payment_mode.label : p.payment_mode) ?? p.type_label ?? null,
     accountLabel: p.bank_account?.label ?? p.bank_account_label ?? (typeof p.bank_account === 'string' ? p.bank_account : null),
     amount: Number(p.amount) || 0,
     statusCode: Number(p.status ?? 1),

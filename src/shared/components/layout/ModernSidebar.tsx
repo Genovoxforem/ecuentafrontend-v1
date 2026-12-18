@@ -2,35 +2,36 @@ import { useContext, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useLocation, type NavigateFunction, type Location } from 'react-router-dom'
 import { LayoutGrid, Loader2 } from 'lucide-react'
 import { EMPTY_SECTION_HOME_PATH, MENU_UNAVAILABLE_SECTIONS, emptySectionHolds } from '../../nav/pathSourceSections'
+import { ROUTES } from '../../../routes'
 import { detailParentLocation } from './Breadcrumb'
 import { CurrentNavItem, NavSectionKey, navContains, pickCurrentItem, pickCurrentSection, rememberNavClick, reportsMenuHolds } from './sidebarCurrent'
 import {
-  House,
-  Shield,
-  ShoppingCart,
-  ShoppingBag,
-  Package,
-  Warehouse,
-  Briefcase,
-  Bank,
-  CurrencyCircleDollar,
-  Users,
-  Wallet,
-  ForkKnife,
-  Buildings,
-  BookOpenText,
-  Ticket,
-  Gear,
-  UsersThree,
-  UserFocus,
-  FileText,
-  ChatCircle,
-  Bed,
-  CaretDown,
-  CaretRight,
-  SignOut,
+  HouseIcon as House,
+  ShieldIcon as Shield,
+  ShoppingCartIcon as ShoppingCart,
+  ShoppingBagIcon as ShoppingBag,
+  PackageIcon as Package,
+  WarehouseIcon as Warehouse,
+  BriefcaseIcon as Briefcase,
+  BankIcon as Bank,
+  CurrencyCircleDollarIcon as CurrencyCircleDollar,
+  UsersIcon as Users,
+  WalletIcon as Wallet,
+  ForkKnifeIcon as ForkKnife,
+  BuildingsIcon as Buildings,
+  BookOpenTextIcon as BookOpenText,
+  TicketIcon as Ticket,
+  GearIcon as Gear,
+  UsersThreeIcon as UsersThree,
+  UserFocusIcon as UserFocus,
+  FileTextIcon as FileText,
+  ChatCircleIcon as ChatCircle,
+  BedIcon as Bed,
+  CaretDownIcon as CaretDown,
+  CaretRightIcon as CaretRight,
+  SignOutIcon as SignOut,
   type Icon as PhosphorIcon,
-} from '@phosphor-icons/react'
+} from '@phosphor-icons/react' // the *Icon names: the short names are deprecated in @phosphor-icons/react
 import { nav as homeNav } from '../../../features/home/home.nav'
 import { nav as zraNav } from '../../../features/zra/zra.nav'
 import { nav as billingNav } from '../../../features/billing/billing.nav'
@@ -153,6 +154,12 @@ function sectionContainsCurrent(section: NavSection, location: Location): boolea
   if (section.key === 'installment' && location.pathname.startsWith('/installments/')) return true
   // A lead or deal record (/lead-management/leads|deals/:id) opens from the lead lists.
   if (section.key === 'leads' && location.pathname.startsWith('/lead-management/')) return true
+  // The Projects dashboard, Gantt and Settings tabs have no menu row.
+  if (section.key === 'projects' && location.pathname.startsWith('/projects/')) return true
+  // The job card form (/interventions/create) is a tab of Ticket > Intervention.
+  if (section.key === 'ticket' && location.pathname.startsWith('/interventions/')) return true
+  // The Warehouse Workspace tabs that have no menu row of their own (stock lists, replenishment orders, the tabs not built yet).
+  if (section.key === 'warehouses' && (location.pathname.startsWith('/warehouses/workspace') || location.pathname === ROUTES.replenishOrders)) return true
   if (reportsMenuHolds(section.key, location.pathname)) return true
   if (emptySectionHolds(section, location.pathname)) return true
   return section.items.some((item) => itemContainsCurrent(item, location.pathname, location.search))
@@ -476,7 +483,7 @@ export function ModernSidebar({ open = true, onLogout, onOpen }: { open?: boolea
       onMouseLeave={() => setHovering(false)}
     >
       <aside
-        className={`${lightMode ? 'modern-sb-light' : ''} h-full flex flex-col overflow-hidden border-r border-white/10 transition-[width] duration-300 ease-in-out ${
+        className={`app-msb ${lightMode ? 'modern-sb-light' : ''} h-full flex flex-col overflow-hidden border-r border-white/10 transition-[width] duration-300 ease-in-out ${
           open ? 'relative w-[230px]' : `absolute left-0 top-0 z-30 shadow-2xl ${expanded ? 'w-[230px]' : 'w-[58px]'}`
         }`}
       >
@@ -486,7 +493,7 @@ export function ModernSidebar({ open = true, onLogout, onOpen }: { open?: boolea
             of the "always dark" panel the design calls for. This base layer makes
             the sidebar actually dark regardless of theme, while the glass tint and
             sheen layered on top still give the glossy-glass reading. */}
-        <div className={`absolute inset-0 ${theme === 'blue-metal' ? 'bg-[#06111d]' : lightMode ? 'bg-slate-50' : 'bg-gray-900'}`} />
+        <div className={`app-msb-base absolute inset-0 ${theme === 'blue-metal' ? 'bg-[#06111d]' : lightMode ? 'bg-slate-50' : 'bg-gray-900'}`} />
         {/* Flat translucent tint, no blur — plain glass rather than frosted glass. Kept on its own childless layer,
             separate from the content below, purely so the drop-shadow on the content layer never touches this tint. */}
         {!lightMode && <div

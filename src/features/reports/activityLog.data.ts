@@ -32,6 +32,10 @@ export interface ActivitySession {
   browser: string | null
   description: string | null
   created: ActivityCreated
+  // since fapi round 15 (17 Dec 2026): the login name, the entity and the live per-user "Docs Created" totals
+  login_name?: string | null
+  entity?: number | null
+  created_by_user?: { users?: number; customers?: number; supplier_invoices?: number; orders?: number; invoices?: number } | null
 }
 
 export interface ActivityLog {
@@ -87,28 +91,32 @@ export function createdSummary(c: ActivityCreated): string {
 }
 
 // The live Activity Log (custom/reports/log_report.php, redesigned, read 14 Dec 2026) shows Date | User | Login | IP | Details | Docs Created, Details being
-// "Entity: 1 · Browser: {...}" and Docs Created "Users 4, Customers 4, Orders 1, Invoices 130". The answer has no login name and no entity, so those are left out
-// (BUG-243); Docs Created is the counts of the session (the live figures look like totals per user: NOT VERIFIED), with the live words where the live page shows them.
-const DOCS_LABEL: Array<[keyof ActivityCreated, string]> = [
-  ['employees', 'Users'],
-  ['third_parties', 'Customers'],
-  ['sales_orders', 'Orders'],
-  ['sales_invoices', 'Invoices'],
-  ['purchase_orders', 'Purchase orders'],
-  ['purchase_invoices', 'Purchase invoices'],
-  ['contracts', 'Contracts'],
-  ['expense_reports', 'Expense reports'],
+// "Entity: 1 · Browser: {...}" and Docs Created "Users 4, Customers 4, Orders 1, Invoices 130" (per user, the same on every row of that user). Since fapi round 15
+// (17 Dec 2026) the answer has login_name, entity and created_by_user {users, customers, supplier_invoices, orders, invoices} (BUG-243). Supplier invoices has no word
+// on the live row I saw (it showed none), so it is printed only when above 0 and its label is NOT verified.
+const DOCS_BY_USER: Array<[keyof NonNullable<ActivitySession['created_by_user']>, string]> = [
+  ['users', 'Users'],
+  ['customers', 'Customers'],
+  ['supplier_invoices', 'Supplier invoices'],
+  ['orders', 'Orders'],
+  ['invoices', 'Invoices'],
 ]
-export function docsCreated(c: ActivityCreated): string {
-  return DOCS_LABEL.filter(([k]) => (c[k] ?? 0) > 0)
+export function docsCreated(s: ActivitySession): string {
+  const c = s.created_by_user
+  if (!c) return ''
+  return DOCS_BY_USER.filter(([k]) => (c[k] ?? 0) > 0)
     .map(([k, label]) => `${label} ${c[k]}`)
     .join(', ')
 }
 
+export function sessionDetails(s: ActivitySession): string {
+  return [s.entity != null ? `Entity: ${s.entity}` : '', s.browser ? `Browser: ${s.browser}` : ''].filter(Boolean).join(' · ')
+}
+
 export function activityTable(items: ActivitySession[]): ReportTable {
   return {
-    headers: ['Date', 'User', 'IP', 'Details', 'Docs Created'],
-    rows: items.map((s) => [utcDateTime(s.login), s.user?.name ?? '', s.ip ?? '', s.browser ? `Browser: ${s.browser}` : '', docsCreated(s.created)]),
+    headers: ['Date', 'User', 'Login', 'IP', 'Details', 'Docs Created'],
+    rows: items.map((s) => [utcDateTime(s.login), s.user?.name ?? '', s.login_name ?? '', s.ip ?? '', sessionDetails(s), docsCreated(s)]),
   }
 }
 

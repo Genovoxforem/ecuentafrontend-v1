@@ -46,6 +46,72 @@ export async function loadNotifications(type: string, signal?: AbortSignal): Pro
   return (d.items ?? []).map(mapNotificationItem)
 }
 
+// The newest unread item with the fields the live pop-up shows (ecnotif-v1.js _notifFireBrowser asks notification_api.php the same:
+// action=list unread_only=1 limit=1). Checked on core/fapi/notifications.php, 17 Dec 2026: these fields are on its rows.
+export interface UnreadAlertItem {
+  id: string
+  title: string
+  message: string
+  eventLabel: string
+  reference: string
+  action: string
+  actorName: string
+  subjectLabel: string
+  subjectName: string
+  details: string[]
+  moduleLabel: string
+  tone: string
+  href: string | null
+}
+
+interface RawAlertItem extends RawNotification {
+  event_label?: string | null
+  object_ref?: string | null
+  ref?: string | null
+  reference?: string | null
+  action?: string | null
+  actor_name?: string | null
+  subject_label?: string | null
+  subject_name?: string | null
+  details?: unknown
+  module?: string | null
+  module_label?: string | null
+  module_tone?: string | null
+  module_meta?: { label?: string | null; tone?: string | null } | null
+}
+
+const str = (v: unknown) => (v == null ? '' : String(v).trim())
+
+export function mapUnreadAlertItem(n: RawAlertItem): UnreadAlertItem {
+  return {
+    id: String(n.id),
+    title: str(n.title),
+    message: str(n.message),
+    eventLabel: str(n.event_label),
+    reference: str(n.object_ref) || str(n.ref) || str(n.reference),
+    action: str(n.action),
+    actorName: str(n.actor_name),
+    subjectLabel: str(n.subject_label),
+    subjectName: str(n.subject_name),
+    details: Array.isArray(n.details) ? n.details.map(str) : [],
+    moduleLabel: str(n.module_label) || str(n.module_meta?.label) || str(n.module) || 'Notifications',
+    tone: (str(n.module_tone) || str(n.module_meta?.tone) || 'slate').replace(/[^a-z0-9-]/gi, '').toLowerCase() || 'slate',
+    href: n.url ? n.url : null,
+  }
+}
+
+export async function loadNewestUnread(): Promise<UnreadAlertItem | null> {
+  const d = await fapiGet<{ items?: RawAlertItem[] }>('/core/fapi/notifications.php', { unread_only: 1, limit: 1 })
+  const first = d.items?.[0]
+  return first ? mapUnreadAlertItem(first) : null
+}
+
+export async function loadUnreadCount(): Promise<number> {
+  const d = await fapiGet<{ count: number | string }>('/core/fapi/notification_count.php')
+  const n = Number(d.count)
+  return Number.isFinite(n) ? n : 0
+}
+
 export async function dismissNotification(item: Pick<NotificationItem, 'id' | 'type'>): Promise<void> {
   await fapiPost('/core/fapi/notifications.php', { action: 'dismiss', id: Number(item.id) || item.id, ...(item.type ? { type: item.type } : {}) })
 }

@@ -63,6 +63,22 @@ export interface PurchaseReport {
   periodLabel: string
   summary: PurchaseSummary
   invoices: PurchaseInvoice[]
+  // the live Vendor / Payment type / Author selects (purchase_report.php options, 16 Dec 2026)
+  options: { vendors: Array<{ value: string; label: string }>; modes: Array<{ value: string; label: string }>; authors: Array<{ value: string; label: string }> }
+}
+
+// the live Payment status pills (purchase_report.php options.pay_status) and the other filters the endpoint takes (vendorid, modeid, userid)
+export const PURCHASE_PAY_STATUS_OPTIONS = [
+  { value: '', label: 'All' },
+  { value: 'unpaid', label: 'Unpaid' },
+  { value: 'partial', label: 'Partially Paid' },
+  { value: 'paid', label: 'Paid' },
+] as const
+export interface PurchaseExtraFilters {
+  vendorid?: string
+  modeid?: string
+  userid?: string
+  pay_status?: string
 }
 
 interface FapiInvoice {
@@ -91,6 +107,11 @@ interface FapiAnswer {
   period?: { from?: string; to?: string }
   summary?: { invoice_count?: number; total_purchase?: number; total_paid?: number; total_unpaid?: number; by_source?: { Manual?: number; Automatic?: number; Asycuda?: number } }
   items?: FapiInvoice[]
+  options?: {
+    vendors?: Array<{ id: number; name: string; code?: string }>
+    payment_modes?: Array<{ id: number; label: string }>
+    authors?: Array<{ id: number; name: string }>
+  }
 }
 
 export function mapPurchaseReport(d: FapiAnswer, from: string, to: string): PurchaseReport {
@@ -128,19 +149,25 @@ export function mapPurchaseReport(d: FapiAnswer, from: string, to: string): Purc
       author: r.author ?? '',
       status: r.status_label ?? '',
     })),
+    options: {
+      vendors: (d.options?.vendors ?? []).map((v) => ({ value: String(v.id), label: v.name })),
+      modes: (d.options?.payment_modes ?? []).map((m) => ({ value: String(m.id), label: m.label })),
+      authors: (d.options?.authors ?? []).map((u) => ({ value: String(u.id), label: u.name })),
+    },
   }
 }
 
 // One page of 1000 rows: the classic page lists the whole period at once.
-export async function loadPurchaseReport(from: string, to: string, type: PurchaseTypeFilter, source: PurchaseSourceFilter, signal?: AbortSignal): Promise<PurchaseReport> {
-  const d = await fapiGet<FapiAnswer>('/compta/resultat/fapi/purchase_report.php', { date_from: from, date_to: to, type, ...(source ? { source } : {}), limit: 1000 }, signal)
+export async function loadPurchaseReport(from: string, to: string, type: PurchaseTypeFilter, source: PurchaseSourceFilter, signal?: AbortSignal, extra: PurchaseExtraFilters = {}): Promise<PurchaseReport> {
+  const more = Object.fromEntries(Object.entries(extra).filter(([, v]) => v))
+  const d = await fapiGet<FapiAnswer>('/compta/resultat/fapi/purchase_report.php', { date_from: from, date_to: to, type, ...(source ? { source } : {}), ...more, limit: 1000 }, signal)
   return mapPurchaseReport(d, from, to)
 }
 
-export function usePurchaseReport(from: string, to: string, type: PurchaseTypeFilter, source: PurchaseSourceFilter) {
+export function usePurchaseReport(from: string, to: string, type: PurchaseTypeFilter, source: PurchaseSourceFilter, extra: PurchaseExtraFilters = {}) {
   return useQuery({
-    queryKey: ['reports', 'purchaseInvoices', from, to, type, source],
-    queryFn: ({ signal }) => loadPurchaseReport(from, to, type, source, signal),
+    queryKey: ['reports', 'purchaseInvoices', from, to, type, source, extra],
+    queryFn: ({ signal }) => loadPurchaseReport(from, to, type, source, signal, extra),
     enabled: Boolean(from && to),
     staleTime: 30_000,
   })

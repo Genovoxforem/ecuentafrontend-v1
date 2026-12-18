@@ -214,7 +214,7 @@ function ContractCardTab({ id }: { id: string | undefined }) {
     setEditing(true)
   }
 
-  async function handleUpdate(event: React.FormEvent<HTMLFormElement>) {
+  async function handleUpdate(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     setOperationError('')
     try {

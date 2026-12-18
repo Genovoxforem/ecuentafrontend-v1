@@ -17,11 +17,38 @@ const ProjectTimeSpentModule = lazy(() => import('../../modules/projects/Project
 const ProjectCategoryListModule = lazy(() => import('../../modules/projects/ProjectsModules').then((m) => ({ default: m.ProjectCategoryListModule })))
 const ProjectCategoryCreateModule = lazy(() => import('../../modules/projects/ProjectsModules').then((m) => ({ default: m.ProjectCategoryCreateModule })))
 const SupplierProposalStatsModule = lazy(() => import('../../modules/projects/ProjectsModules').then((m) => ({ default: m.SupplierProposalStatsModule })))
+const ProjectDashboardModule = lazy(() => import('../../modules/projects/ProjectsModules').then((m) => ({ default: m.ProjectDashboardModule })))
+const ProjectGanttModule = lazy(() => import('../../modules/projects/ProjectsModules').then((m) => ({ default: m.ProjectGanttModule })))
+const ProjectSettingsModule = lazy(() => import('../../modules/projects/ProjectsModules').then((m) => ({ default: m.ProjectSettingsModule })))
 
 // Routes of the projects area, rendered inside the app layout (see src/App.tsx).
 export function projectsRoutes() {
   return (
     <>
+      <Route
+        path={ROUTES.projectDashboard}
+        element={
+          <RouteBoundary>
+            <ProjectDashboardModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.projectGantt}
+        element={
+          <RouteBoundary>
+            <ProjectGanttModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.projectSettings}
+        element={
+          <RouteBoundary>
+            <ProjectSettingsModule />
+          </RouteBoundary>
+        }
+      />
       <Route
         path={ROUTES.projectCreate}
         element={

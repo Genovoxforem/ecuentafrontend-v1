@@ -11,11 +11,6 @@ import {
   Save,
   ArrowLeft,
   X,
-  Boxes,
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  PieChart,
-  CircleSlash,
 } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ListPagination } from '../../../shared/components/ListPagination'
@@ -23,6 +18,7 @@ import { TableExportButtons, type ExportTableData } from '../../../shared/compon
 import { formatMoney } from '../../../utils/format'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { ROUTES } from '../../../routes'
+import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
 import {
   useMinMaxStockPage,
   useBulkUpdateMinMaxStock,
@@ -31,7 +27,10 @@ import {
   useImportMinMaxCsv,
   type MinMaxStockRow,
   type MinMaxStatusKey,
+  type MinMaxStockFilters,
 } from '../minmaxStock.queries'
+import { useWarehousePickerOptions } from '../warehouseExtras.queries'
+import { KpiStrip } from './workspace/KpiStrip'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 const selectCls = inputCls + ' appearance-none'
@@ -59,40 +58,35 @@ function EoqCell({ productId }: { productId: number }) {
   )
 }
 
-function StatTile({ label, value, sub, icon: Icon }: { label: string; value: string; sub: string; icon: typeof Boxes }) {
-  return (
-    <Card className="!p-3 !flex-row items-center justify-between gap-3">
-      <div>
-        <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">{label}</p>
-        <p className="text-xl font-bold text-text! mt-1">{value}</p>
-        <p className="text-xs text-text-faint mt-0.5">{sub}</p>
-      </div>
-      <span className="shrink-0 w-9 h-9 rounded-lg flex items-center justify-center bg-brand/10 text-brand">
-        <Icon size={18} />
-      </span>
-    </Card>
-  )
-}
-
-const STATUS_DOT: Record<MinMaxStatusKey, string> = {
-  ok: 'bg-success',
-  out_of_stock: 'bg-danger',
-  below_min: 'bg-warning',
-  above_max: 'bg-purple-500',
-}
-const STATUS_TEXT: Record<MinMaxStatusKey, string> = {
-  ok: 'OK',
-  out_of_stock: 'Out of Stock',
-  below_min: 'Below Min',
-  above_max: 'Above Max',
-}
 const STATUS_BADGE: Record<MinMaxStatusKey, string> = {
   ok: 'bg-success-bg text-success-fg',
   out_of_stock: 'bg-danger-bg text-danger-fg',
   below_min: 'bg-warning-bg text-warning-fg',
   above_max: 'bg-purple-500/10 text-purple-600 dark:text-purple-400',
 }
-const STOCK_STATUS_ORDER: MinMaxStatusKey[] = ['ok', 'out_of_stock', 'below_min', 'above_max']
+
+type SortKey = 'ref' | 'currentStock' | 'minStock' | 'maxStock' | 'suggestedMin' | 'suggestedMax' | 'avgDailyUsage' | 'leadTimeDays' | 'toOrder' | 'stockValue' | 'statusLabel' | 'sellingPrice' | 'eoq'
+
+const COLUMNS: { key: SortKey; label: string; align?: 'right' | 'center' }[] = [
+  { key: 'ref', label: 'Product' },
+  { key: 'currentStock', label: 'Stock', align: 'right' },
+  { key: 'minStock', label: 'Min', align: 'right' },
+  { key: 'maxStock', label: 'Max', align: 'right' },
+  { key: 'suggestedMin', label: 'Suggested Min', align: 'right' },
+  { key: 'suggestedMax', label: 'Suggested Max', align: 'right' },
+  { key: 'avgDailyUsage', label: 'Daily Usage', align: 'right' },
+  { key: 'leadTimeDays', label: 'Lead (d)', align: 'right' },
+  { key: 'toOrder', label: 'To order', align: 'right' },
+  { key: 'stockValue', label: 'Value', align: 'right' },
+  { key: 'statusLabel', label: 'Status', align: 'center' },
+  { key: 'sellingPrice', label: 'Selling Price', align: 'right' },
+  { key: 'eoq', label: 'EOQ', align: 'right' }, // fetched per row, not sortable
+]
+
+const sortValue = (row: object, key: SortKey): string | number => {
+  const value = (row as Record<string, unknown>)[key]
+  return typeof value === 'number' ? value : String(value ?? '')
+}
 
 interface PendingEdit {
   minStock: number
@@ -108,8 +102,10 @@ interface PendingEdit {
 // never persist edits to it — see the queries file for the exact reasoning.
 export function MinMaxStockPage() {
   const [searchDraft, setSearchDraft] = useState('')
-  const [statusDraft, setStatusDraft] = useState<'' | 'no_min' | 'has_min'>('')
-  const [applied, setApplied] = useState<{ search?: string; filterStatus?: 'no_min' | 'has_min' | '' }>({})
+  const [statusDraft, setStatusDraft] = useState<NonNullable<MinMaxStockFilters['filterStatus']>>('')
+  const [warehouse, setWarehouse] = useState('')
+  const [applied, setApplied] = useState<MinMaxStockFilters>({})
+  const { data: warehouses = [] } = useWarehousePickerOptions()
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(25)
   const [pendingEdits, setPendingEdits] = useState<Map<number, PendingEdit>>(new Map())
@@ -140,15 +136,19 @@ export function MinMaxStockPage() {
     })
   }
 
-  const pageRows = useMemo(() => (data?.rows ?? []).slice((page - 1) * perPage, page * perPage), [data, page, perPage])
+  // Sorted before paging, so a header click orders every product, not only the 25 on screen.
+  const { sorted, sort, toggleSort } = useSortableRows(data?.rows ?? [], sortValue)
+  const pageRows = useMemo(() => sorted.slice((page - 1) * perPage, page * perPage), [sorted, page, perPage])
 
-  function handleSearch() {
-    setApplied({ search: searchDraft || undefined, filterStatus: statusDraft || undefined })
+  // The selects apply at once, the search box on Enter or Search.
+  function run(patch: MinMaxStockFilters = {}) {
+    setApplied({ search: searchDraft || undefined, filterStatus: statusDraft || undefined, warehouse: warehouse || undefined, ...patch })
     setPage(1)
   }
   function handleClear() {
     setSearchDraft('')
     setStatusDraft('')
+    setWarehouse('')
     setApplied({})
     setPage(1)
   }
@@ -222,56 +222,55 @@ export function MinMaxStockPage() {
           </Card>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-          <StatTile label="Total Products" value={String(stats?.totalProducts ?? 0)} sub="items tracked" icon={Boxes} />
-          <StatTile label="With Min Level" value={String(stats?.withMin ?? 0)} sub="minimum set" icon={ArrowDownToLine} />
-          <StatTile label="With Max Level" value={String(stats?.withMax ?? 0)} sub="maximum set" icon={ArrowUpFromLine} />
-          <StatTile label="Coverage" value={`${stats?.coveragePct ?? 0}%`} sub="of products configured" icon={PieChart} />
-          <StatTile label="No Levels Set" value={String(stats?.withNone ?? 0)} sub="need configuration" icon={CircleSlash} />
-        </div>
-
-        <Card className="!h-auto flex-row flex-wrap items-center gap-4">
-          <span className="flex items-center gap-2 text-sm font-semibold text-text!">Stock Status:</span>
-          {STOCK_STATUS_ORDER.map((key) => (
-            <span key={key} className="inline-flex items-center gap-2 text-sm">
-              <span className={`w-3 h-3 rounded-full ${STATUS_DOT[key]}`} />
-              {STATUS_TEXT[key]}: <b className="text-text!">{stats?.statusCounts[key] ?? 0}</b>
-            </span>
-          ))}
-          <button
-            type="button"
-            onClick={handleApplySuggested}
-            disabled={applySuggested.isPending}
-            className="ml-auto flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50"
-          >
-            {applySuggested.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Wand2 size={14} />} Apply Suggested Levels
-          </button>
-        </Card>
+        {stats && (
+          <KpiStrip
+            tiles={[
+              { label: 'Products in scope', value: stats.totalProducts, note: 'tobuy products' },
+              { label: 'With min', value: stats.withMin },
+              { label: 'With max', value: stats.withMax },
+              { label: 'No levels', value: stats.withNone, warn: stats.withNone > 0 },
+              { label: 'Coverage', value: `${stats.coveragePct}%`, note: 'have a minimum' },
+              { label: 'OK', value: stats.statusCounts.ok },
+              { label: 'Out of stock', value: stats.statusCounts.out_of_stock },
+              { label: 'Below min', value: stats.statusCounts.below_min },
+              { label: 'Above max', value: stats.statusCounts.above_max },
+            ]}
+          />
+        )}
 
         <Card className="!h-auto">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="flex items-center gap-2 text-sm font-semibold text-text! shrink-0">Filters:</span>
+            <TableExportButtons title="Min-Max Stock Levels" getExportData={getExportData} />
             <input
               type="text"
+              aria-label="Search"
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-              placeholder="Search product..."
+              onKeyDown={(e) => e.key === 'Enter' && run()}
+              placeholder="Ref, label, barcode…"
               className={inputCls + ' w-56'}
             />
-            <select value={statusDraft} onChange={(e) => setStatusDraft(e.target.value as typeof statusDraft)} className={selectCls + ' w-52'}>
-              <option value="">All Products</option>
-              <option value="no_min">No Min Level Set</option>
-              <option value="has_min">Has Min Level</option>
+            <select aria-label="Warehouse" title="Levels are per product; this narrows the list" value={warehouse} onChange={(e) => { setWarehouse(e.target.value); run({ warehouse: e.target.value }) }} className={selectCls + ' w-48'}>
+              <option value="">— All warehouses —</option>
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.label}
+                </option>
+              ))}
             </select>
-            <button type="button" onClick={handleSearch} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+            <select aria-label="Show" value={statusDraft} onChange={(e) => { const v = e.target.value as typeof statusDraft; setStatusDraft(v); run({ filterStatus: v }) }} className={selectCls + ' w-48'}>
+              <option value="">All products</option>
+              <option value="below_min">At or below min</option>
+              <option value="has_min">Has a minimum</option>
+              <option value="no_min">No minimum</option>
+              <option value="no_levels">No levels at all</option>
+            </select>
+            <button type="button" onClick={() => run()} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
               <Search size={14} /> Search
             </button>
             <button type="button" onClick={handleClear} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-muted hover:bg-surface-hover">
-              <RotateCcw size={14} /> Clear
+              <RotateCcw size={14} /> Reset
             </button>
-            <span className="text-xs text-text-faint">Showing {rows.length} products</span>
-            {/* The table's own controls share this row: entries per page, exports and the CSV import. */}
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <select
                 value={perPage}
@@ -288,12 +287,15 @@ export function MinMaxStockPage() {
                   </option>
                 ))}
               </select>
-              <TableExportButtons title="Min-Max Stock Levels" getExportData={getExportData} />
               <button
                 type="button"
-                onClick={() => setShowImportModal(true)}
-                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium bg-info-bg text-info-fg hover:brightness-95"
+                onClick={handleApplySuggested}
+                disabled={applySuggested.isPending}
+                className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-50"
               >
+                {applySuggested.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Wand2 size={14} />} Apply suggested
+              </button>
+              <button type="button" onClick={() => setShowImportModal(true)} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover">
                 <Upload size={14} /> Import CSV
               </button>
             </div>
@@ -323,31 +325,33 @@ export function MinMaxStockPage() {
           <div className="flex-1 min-h-0 overflow-auto">
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-10 bg-surface-alt">
-                <tr className="text-left text-xs font-semibold text-text-muted uppercase tracking-wide">
-                  <th className="px-4 py-2.5 whitespace-nowrap">Product</th>
-                  <th className="px-4 py-2.5 text-center whitespace-nowrap">Status</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Current Stock</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Min (Reorder Point)</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Max (Desired Stock)</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Suggested Min</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Suggested Max</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Daily Usage</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Lead Time</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">EOQ</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Selling Price</th>
-                  <th className="px-4 py-2.5 text-right whitespace-nowrap">Stock Value</th>
-                </tr>
+                <TheadRow>
+                  {COLUMNS.map((c) => (
+                    <Th
+                      key={c.key}
+                      sortKey={c.key === 'eoq' ? undefined : c.key}
+                      sort={sort}
+                      align={c.align}
+                      onSort={(key) => {
+                        toggleSort(key)
+                        setPage(1)
+                      }}
+                    >
+                      {c.label}
+                    </Th>
+                  ))}
+                </TheadRow>
               </thead>
               <tbody>
                 {isLoading ? (
                   <tr>
-                    <td colSpan={12} className="px-4 py-6 text-center text-text-faint">
+                    <td colSpan={COLUMNS.length} className="px-4 py-6 text-center text-text-faint">
                       <LoaderCircle size={16} className="inline animate-spin mr-2" /> Loading products…
                     </td>
                   </tr>
                 ) : pageRows.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="px-4 py-4 text-text-faint italic">
+                    <td colSpan={COLUMNS.length} className="px-4 py-4 text-text-faint italic">
                       No Data Available In Table
                     </td>
                   </tr>
@@ -364,9 +368,6 @@ export function MinMaxStockPage() {
                           </Link>
                           <p className="text-xs text-text-muted">{r.label}</p>
                           {r.barcode && <p className="text-xs text-text-faint">Barcode: {r.barcode}</p>}
-                        </td>
-                        <td className="px-4 py-2.5 text-center">
-                          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[r.status]}`}>{r.statusLabel}</span>
                         </td>
                         <td className={`px-4 py-2.5 text-right font-semibold tabular-nums ${r.currentStock <= 0 ? 'text-danger' : r.currentStock <= r.minStock ? 'text-warning' : 'text-text!'}`}>
                           {r.currentStock.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -428,13 +429,17 @@ export function MinMaxStockPage() {
                         </td>
                         <td className="px-4 py-2.5 text-right text-xs text-text-muted whitespace-nowrap">{r.avgDailyUsage > 0 ? `${r.avgDailyUsage.toFixed(2)}/d` : '—'}</td>
                         <td className="px-4 py-2.5 text-right text-xs text-text-muted whitespace-nowrap">{r.leadTimeDays}d</td>
-                        <td className="px-4 py-2.5 text-right text-xs">
-                          <EoqCell productId={r.id} />
+                        <td className="px-4 py-2.5 text-right text-xs tabular-nums">{r.toOrder > 0 ? <b>{r.toOrder}</b> : '0'}</td>
+                        <td className="px-4 py-2.5 text-right text-xs text-text-muted whitespace-nowrap">{formatMoney(r.stockValue)}</td>
+                        <td className="px-4 py-2.5 text-center">
+                          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[r.status]}`}>{r.statusLabel}</span>
                         </td>
                         <td className="px-4 py-2.5 text-right text-xs text-text-muted whitespace-nowrap" title="Read-only — the reference app's own bulk save never persists edits to this field.">
                           {r.sellingPrice > 0 ? formatMoney(r.sellingPrice) : '—'}
                         </td>
-                        <td className="px-4 py-2.5 text-right text-xs text-text-muted whitespace-nowrap">{formatMoney(r.stockValue)}</td>
+                        <td className="px-4 py-2.5 text-right text-xs">
+                          <EoqCell productId={r.id} />
+                        </td>
                       </tr>
                     )
                   })

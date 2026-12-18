@@ -10,10 +10,10 @@ import { ROUTES } from '../../../routes'
 import { AssetKpi, Cur, EmptyState, KpiRow, NoticeStrip, Segmented } from '../../fixedAsset/components/AssetUi'
 import { GHOST_BTN, PRIMARY_BTN, TD, TDR, TH, THR, useDebounced, useNotice } from '../../fixedAsset/assetUiHelpers'
 import { fmtDate, int, money } from '../../fixedAsset/assetModels'
-import { useInstallmentTemplates, usePlanList, type PlanQuery } from '../installments.data'
+import { useInstallmentTemplates, useLaybyZraEnabled, usePlanList, type PlanQuery } from '../installments.data'
 import { downloadInstallmentFile } from '../installmentService'
 import { apiFailure, payPath, planPath, invoicePath } from '../installmentHelpers'
-import { FILTER_INPUT, InstallmentHeading, InstallmentSubNav, Meter, QueryStates, StatusBadge } from './InstallmentUi'
+import { FILTER_INPUT, FilterField, InstallmentHeading, InstallmentSubNav, Meter, QueryStates, StatusBadge, ZraBadge } from './InstallmentUi'
 
 const PAGE_SIZE = 25
 const STATUSES: Array<[string, string]> = [
@@ -50,6 +50,7 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
   const [dir, setDir] = useState<'asc' | 'desc'>('desc')
   const { notice, show } = useNotice()
   const templates = useInstallmentTemplates()
+  const zra = useLaybyZraEnabled().data === true
 
   const query: PlanQuery = { q, status, ...f, page, limit: PAGE_SIZE, sort, dir }
   const list = usePlanList(query)
@@ -100,7 +101,12 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
             <AssetKpi label="Plans" value={int(data.pagination.total)} note="in this view" />
             <AssetKpi label="Layby amount" value={<Cur value={t.amount} currency="ZMW" />} note="active + completed" />
             <AssetKpi label="Collected" value={<Cur value={t.paid} currency="ZMW" />} note={t.amount ? `${Math.round((t.paid / t.amount) * 100)}% of scheduled` : ''} tone="ok" />
-            <AssetKpi label="Outstanding" value={<Cur value={t.outstanding} currency="ZMW" />} tone={t.outstanding ? 'warn' : 'ok'} />
+            <AssetKpi
+              label="Outstanding"
+              value={<Cur value={t.outstanding} currency="ZMW" />}
+              note={(t.overdue_amount ?? 0) > 0 ? `Overdue: ${money(t.overdue_amount ?? 0)} ZMW (${int(t.overdue_plans ?? 0)} plan${t.overdue_plans === 1 ? '' : 's'})` : 'No overdue'}
+              tone={t.outstanding ? 'warn' : 'ok'}
+            />
           </KpiRow>
 
           <Card className="!h-auto !p-0 shrink-0">
@@ -124,10 +130,18 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
                 aria-label="Search plans"
                 className={`${inputClasses} !w-52`}
               />
-              <input type="date" aria-label="Due from" title="Due from" value={f.due_from} onChange={(e) => setFilter('due_from', e.target.value)} className={FILTER_INPUT} />
-              <input type="date" aria-label="Due to" title="Due to" value={f.due_to} onChange={(e) => setFilter('due_to', e.target.value)} className={FILTER_INPUT} />
-              <input type="date" aria-label="Created from" title="Created from" value={f.from} onChange={(e) => setFilter('from', e.target.value)} className={FILTER_INPUT} />
-              <input type="date" aria-label="Created to" title="Created to" value={f.to} onChange={(e) => setFilter('to', e.target.value)} className={FILTER_INPUT} />
+              <FilterField label="Next due from">
+                <input type="date" aria-label="Next due from" value={f.due_from} onChange={(e) => setFilter('due_from', e.target.value)} className={FILTER_INPUT} />
+              </FilterField>
+              <FilterField label="Next due to">
+                <input type="date" aria-label="Next due to" value={f.due_to} onChange={(e) => setFilter('due_to', e.target.value)} className={FILTER_INPUT} />
+              </FilterField>
+              <FilterField label="Created from">
+                <input type="date" aria-label="Created from" value={f.from} onChange={(e) => setFilter('from', e.target.value)} className={FILTER_INPUT} />
+              </FilterField>
+              <FilterField label="Created to">
+                <input type="date" aria-label="Created to" value={f.to} onChange={(e) => setFilter('to', e.target.value)} className={FILTER_INPUT} />
+              </FilterField>
               <select aria-label="Plan" value={f.template} onChange={(e) => setFilter('template', e.target.value)} className={FILTER_INPUT}>
                 <option value="">All plans</option>
                 {(templates.data?.items ?? []).map((tp) => (
@@ -137,6 +151,17 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
                 ))}
               </select>
               <input aria-label="Currency" placeholder="Currency" value={f.currency} onChange={(e) => setFilter('currency', e.target.value.toUpperCase())} className={`${FILTER_INPUT} !w-28`} />
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('')
+                  setF({ due_from: '', due_to: '', from: '', to: '', template: '', currency: '' })
+                  setPage(1)
+                }}
+                className={GHOST_BTN}
+              >
+                Clear filters
+              </button>
               {data.rights.export && (
                 <button type="button" onClick={exportCsv} className={`${GHOST_BTN} ml-auto`}>
                   <Download size={14} /> CSV
@@ -164,12 +189,19 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
                   <thead className={STICKY_THEAD}>
                     <tr className="border-b border-border bg-surface">
                       <SortTh label="Plan" sortKey="ref" sort={sort} dir={dir} onSort={onSort} />
-                      <th className={TH}>Invoice</th>
+                      <th className={TH}>
+                        Invoice
+                        {zra && <span className="block text-[11px] font-normal normal-case tracking-normal">Invoice No</span>}
+                      </th>
+                      {zra && <th className={TH}>ZRA Status</th>}
                       <SortTh label="Customer" sortKey="customer" sort={sort} dir={dir} onSort={onSort} />
-                      <th className={THR}>Invoice amount</th>
-                      <th className={THR}>Inst.</th>
+                      <th className={THR}>
+                        Invoice amount
+                        <span className="block text-[11px] font-normal normal-case tracking-normal">Inst.</span>
+                      </th>
                       <th className={THR}>Paid</th>
                       <SortTh label="Outstanding" sortKey="outstanding" sort={sort} dir={dir} onSort={onSort} right />
+                      <th className={THR}>Stock held</th>
                       <SortTh label="Next due" sortKey="next_due" sort={sort} dir={dir} onSort={onSort} />
                       <th className={TH}>Progress</th>
                       <th className={TH}>Status</th>
@@ -181,23 +213,40 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
                     {data.items.map((p) => (
                       <tr key={p.id} className="border-b border-border last:border-0">
                         <td className={TD}>
-                          <Link to={planPath(p.id)} className="font-semibold text-brand hover:underline">
+                          <Link to={p.invoice_draft ? `${ROUTES.installmentNew}?invoice=${p.invoice_id}` : planPath(p.id)} className="font-semibold text-brand hover:underline">
                             {p.ref}
                           </Link>
-                          {p.template && <div className="text-xs text-text-muted">{p.template}</div>}
+                          {p.invoice_draft ? <div className="text-xs text-text-muted">Draft invoice — no plan yet</div> : p.template && <div className="text-xs text-text-muted">{p.template}</div>}
                         </td>
                         <td className={TD}>
                           <Link to={invoicePath(p.invoice_id)} className="text-brand hover:underline">
                             {p.invoice_ref}
                           </Link>
+                          {zra && <div className="text-xs text-text-muted">{p.zra_no || '—'}</div>}
                         </td>
+                        {zra && (
+                          <td className={TD}>
+                            <ZraBadge state={p.zra_state} label={p.zra_label} qr={p.zra_qr} />
+                          </td>
+                        )}
                         <td className={TD}>{p.customer}</td>
                         <td className={TDR}>
                           <Cur value={p.invoice_total} currency={p.currency} />
+                          <div className="text-xs text-text-muted">{p.count} inst.</div>
                         </td>
-                        <td className={TDR}>{p.count}</td>
                         <td className={TDR}>{money(p.paid)}</td>
                         <td className={`${TDR} font-bold`}>{money(p.outstanding)}</td>
+                        <td className={TDR}>
+                          {(p.reserved ?? 0) > 0 ? (
+                            <Link to={planPath(p.id)} title="Stock reserved for this plan" className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium text-brand">
+                              {money(p.reserved ?? 0)} held
+                            </Link>
+                          ) : p.delivered ? (
+                            <span className="text-text-muted">—</span>
+                          ) : (
+                            <span className="text-text-muted">0</span>
+                          )}
+                        </td>
                         <td className={`${TD} whitespace-nowrap`}>{fmtDate(p.next_due)}</td>
                         <td className={TD}>
                           <Meter pct={p.progress} />
@@ -213,10 +262,16 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
                         </td>
                         <td className={`${TD} whitespace-nowrap`}>{fmtDate(p.created)}</td>
                         <td className={`${TD} whitespace-nowrap text-right`}>
-                          <Link to={planPath(p.id)} className={GHOST_BTN}>
-                            View
-                          </Link>
-                          {p.status === 'active' && data.rights.pay && (
+                          {p.invoice_draft ? (
+                            <Link to={`${ROUTES.installmentNew}?invoice=${p.invoice_id}`} className={PRIMARY_BTN}>
+                              Resume
+                            </Link>
+                          ) : (
+                            <Link to={planPath(p.id)} className={GHOST_BTN}>
+                              View
+                            </Link>
+                          )}
+                          {!p.invoice_draft && p.status === 'active' && data.rights.pay && (
                             <Link to={payPath(p.id)} className={`${PRIMARY_BTN} ml-1 !px-3 !py-1.5`}>
                               Pay
                             </Link>

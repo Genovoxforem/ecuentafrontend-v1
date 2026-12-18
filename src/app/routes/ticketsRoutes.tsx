@@ -9,6 +9,8 @@ const TicketDeskModule = lazy(() => import('../../modules/tickets/TicketDeskModu
 const TicketStatisticsModule = lazy(() => import('../../modules/tickets/TicketStatisticsModule').then((m) => ({ default: m.TicketStatisticsModule })))
 const TicketCreateModule = lazy(() => import('../../modules/tickets/TicketCreateModule').then((m) => ({ default: m.TicketCreateModule })))
 const TicketDetailModule = lazy(() => import('../../modules/tickets/TicketDetailModule').then((m) => ({ default: m.TicketDetailModule })))
+const AllTicketsModule = lazy(() => import('../../modules/tickets/AllTicketsModule').then((m) => ({ default: m.AllTicketsModule })))
+const TicketSettingsModule = lazy(() => import('../../modules/tickets/TicketSettingsModule').then((m) => ({ default: m.TicketSettingsModule })))
 
 const KnowledgeBaseModule = lazy(() => import('../../modules/tickets/KnowledgeBaseModule').then((m) => ({ default: m.KnowledgeBaseModule })))
 
@@ -45,6 +47,22 @@ export function ticketsRoutes() {
         element={
           <RouteBoundary>
             <TicketsListModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.ticketAll}
+        element={
+          <RouteBoundary>
+            <AllTicketsModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.ticketSettings}
+        element={
+          <RouteBoundary>
+            <TicketSettingsModule />
           </RouteBoundary>
         }
       />

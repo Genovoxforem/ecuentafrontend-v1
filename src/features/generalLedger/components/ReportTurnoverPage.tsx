@@ -6,6 +6,7 @@ import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/Le
 import { TURNOVER_BASIS_OPTIONS, useTurnoverInvoiced, type TurnoverFilters } from '../turnoverInvoiced.queries'
 import type { TurnoverReport } from '../turnoverInvoiced.types'
 import { toIso, toUs } from '../../../utils/dates'
+import { SalesTurnoverLive } from './SalesTurnoverLive'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 const btn = 'flex items-center justify-center h-9 w-9 rounded-md bg-brand text-white hover:bg-brand-hover'
@@ -50,6 +51,24 @@ export function ReportTurnoverPage({ basis }: { basis?: string } = {}) {
   const form = draft ?? { start: data.start, end: data.end, basis: applied.basis, purchases: applied.purchases }
   const patch = (p: Partial<TurnoverFilters>) => setDraft({ ...form, ...p })
   const cols = data.groups.reduce((n, g) => n + g.labels.length, 0)
+
+  // the sales / purchase turnover in Invoiced / Collected (Paid) mode is the redesigned live custom/reports/sales_turnover.php and purchase_turnover.php (16 Dec 2026)
+  if (applied.basis === 'CREANCES-DETTES' || applied.basis === 'RECETTES-DEPENSES')
+    return (
+      <SalesTurnoverLive
+        data={data}
+        form={form}
+        onChange={patch}
+        onApply={(p) => {
+          const next = { ...form, ...p }
+          setDraft(next)
+          setApplied(next)
+        }}
+        busy={isFetching}
+        purchases={applied.purchases}
+        initialView={search.get('view') === 'thirdparty' ? 'party' : 'month'}
+      />
+    )
 
   return (
     <div className="space-y-4">

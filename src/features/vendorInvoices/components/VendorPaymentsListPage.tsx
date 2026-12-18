@@ -7,6 +7,8 @@ import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/
 import { formatMoney, formatDateTimeAmPm } from '../../../utils/format'
 import { usePurchasePayments, type PurchasePaymentRow } from '../vendorPayments.queries'
 import { todayIso } from '../../../utils/dates'
+import { KpiCard } from '../../reports/components/ReportWidgets'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
@@ -16,7 +18,7 @@ type SortKey = 'ref' | 'paymentDate' | 'thirdPartyName' | 'paymentTypeLabel' | '
 const COLUMNS: { label: string; key: SortKey }[] = [
   { label: 'Ref. payment', key: 'ref' },
   { label: 'Date', key: 'paymentDate' },
-  { label: 'Third-Party', key: 'thirdPartyName' },
+  { label: 'Third-party', key: 'thirdPartyName' },
   { label: 'Type', key: 'paymentTypeLabel' },
   { label: 'Number', key: 'paymentReference' },
   { label: 'Account', key: 'accountLabel' },
@@ -76,6 +78,9 @@ export function VendorPaymentsListPage() {
   const { sorted, sort, toggleSort } = useSortableRows<PurchasePaymentRow, SortKey>(filtered, sortValue)
   const pageRows = sorted.slice((page - 1) * perPage, page * perPage)
 
+  const usDate = (iso: string) => iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$2/$3/$1')
+  const amountPaid = filtered.reduce((n, r) => n + Number(r.amount || 0), 0)
+
   function handleSearchChange(value: string) {
     setSearch(value)
     setPage(1)
@@ -95,7 +100,7 @@ export function VendorPaymentsListPage() {
     <div className="-m-6 flex-1 flex flex-col min-h-0">
       <div className="sticky -top-6 z-10 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-6 py-3 dark:bg-gray-950">
         <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <Flag size={20} className="text-brand" /> Vendor Payments
+          <Flag size={20} className="text-brand" /> Vendor payments
         </h2>
       </div>
 
@@ -116,7 +121,21 @@ export function VendorPaymentsListPage() {
           </div>
         </Card>
 
+        <BannerNote>Payments made to suppliers for invoices dated in the period. Open a payment, a supplier or a bank account from the table.</BannerNote>
+
+        {/* the live cards (16 Dec 2026) */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <KpiCard label="Payments" value={filtered.length} sub="in the period" tone="blue" />
+          <KpiCard label="Amount paid" value={formatMoney(amountPaid)} sub="all listed payments" tone="green" />
+        </div>
+
         <Card className="!p-0 overflow-hidden flex-1 min-h-0">
+          <div className="flex items-center justify-between gap-3 px-4 pt-3 text-sm">
+            <span className="font-medium text-text!">
+              Payments from {usDate(applied.from)} to {usDate(applied.to)}
+            </span>
+            <span className="text-text-faint">{filtered.length} rows</span>
+          </div>
           <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
             <select
               value={perPage}
@@ -136,10 +155,10 @@ export function VendorPaymentsListPage() {
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
+                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text !pl-8 pr-3 py-1.5"
               />
             </div>
-            <TableExportButtons title="Vendor Payments" getExportData={getExportData} />
+            <TableExportButtons title="Vendor payments" getExportData={getExportData} />
           </div>
           <div className="flex-1 min-h-0 overflow-auto">
             <table className="w-full text-sm">
@@ -167,8 +186,13 @@ export function VendorPaymentsListPage() {
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={COLUMN_LABELS.length} className="px-4 py-4 text-text-faint italic">
-                      {dateFiltered.length === 0 ? 'No Data Available In Table' : `No vendor payments match "${search}".`}
+                    <td colSpan={COLUMN_LABELS.length} className="px-4 py-6 text-center text-text-faint italic normal-case">
+                      {dateFiltered.length === 0 ? (
+                        <>
+                          <span className="block font-medium not-italic text-text">No vendor payments for this period</span>
+                          Pick a wider period above.
+                        </>
+                      ) : `No vendor payments match "${search}".`}
                     </td>
                   </tr>
                 ) : (

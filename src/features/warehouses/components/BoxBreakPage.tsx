@@ -1,6 +1,5 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import {
-  Box,
   Wrench,
   Layers,
   Loader2,
@@ -12,16 +11,15 @@ import {
   PackageSearch,
   Star,
   Trash2,
-  Download,
   Printer,
   Tag,
   ChevronLeft,
   ChevronRight,
-  Filter,
+  Plus,
   RotateCcw,
 } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { Th, TheadRow } from '../../../shared/components/table/SortableTh'
+import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import {
   useBoxBreakProducts,
@@ -41,9 +39,12 @@ import {
   useRejectBoxBreak,
   useSaveBoxBreakTemplate,
   useDeleteBoxBreakTemplate,
-  boxBreakExportUrl,
+  fetchBoxBreakHistoryRows,
+  type BoxBreakHistoryRow,
   boxBreakLabelsUrl,
 } from '../boxBreak.queries'
+import { TableExportButtons } from '../../../shared/components/TableExportButtons'
+import { KpiStrip } from './workspace/KpiStrip'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 
@@ -82,24 +83,18 @@ function ErrorBanner({ message }: { message: string }) {
 }
 
 function KpiCards() {
-  const { data: history, isLoading } = useBoxBreakHistory({})
+  const { data: history } = useBoxBreakHistory({})
   const kpi = history?.kpi
-  const tiles: [string, number | undefined][] = [
-    ['Breaks (30 days)', kpi?.total_breaks],
-    ['Boxes broken (30d)', kpi?.total_boxes],
-    ['Units created (30d)', kpi?.total_units],
-  ]
+  if (!history || !kpi) return null
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-      {tiles.map(([label, value]) => (
-        <Card key={label} className="!h-auto !px-4 !py-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold text-text-muted uppercase tracking-wide">{label}</p>
-            <p className="text-base leading-tight font-bold text-text!">{isLoading ? <Loader2 size={18} className="animate-spin" /> : (value ?? 0)}</p>
-          </div>
-        </Card>
-      ))}
-    </div>
+    <KpiStrip
+      tiles={[
+        { label: 'Breaks (30 d)', value: kpi.total_breaks },
+        { label: 'Packs broken', value: kpi.total_boxes },
+        { label: 'Units produced', value: kpi.total_units },
+        { label: 'Approval threshold', value: history.approval_threshold ?? '-', note: 'packs per break' },
+      ]}
+    />
   )
 }
 
@@ -495,69 +490,111 @@ function PerformBreakForm({ prefill, onDone }: { prefill: { productId: number; w
   )
 }
 
-const HISTORY_COLUMNS = ['Ref', 'Date', 'Product', 'Warehouse', 'From', 'Qty', 'Into', 'Produced', 'Qty/Box', 'Lot', 'Eat-By', 'Sell-By', 'By', 'Note', 'Actions']
+const HISTORY_COLUMNS = ['Ref', 'Date', 'Product', 'Warehouse', 'From', 'Qty', 'Into', 'Produced', 'Qty/Box', 'Lot', 'Eat-By', 'Sell-By', 'Status', 'By', 'Note', 'Actions']
 
-function HistoryTable() {
-  const [page, setPage] = useState(1)
-  const [fkProduct, setFkProduct] = useState('')
-  const [fkEntrepot, setFkEntrepot] = useState('')
-  const [dateFrom, setDateFrom] = useState('')
-  const [dateTo, setDateTo] = useState('')
-  const filters = { page, fkProduct: fkProduct ? Number(fkProduct) : undefined, fkEntrepot: fkEntrepot ? Number(fkEntrepot) : undefined, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined }
-  const { data, isLoading, isError, error, refetch } = useBoxBreakHistory(filters)
+const HISTORY_FIELDS: Record<string, string> = {
+  Ref: 'ref', Date: 'date', Product: 'product_ref', Warehouse: 'warehouse_ref', From: 'uom_from', Qty: 'qty_broken', Into: 'uom_to',
+  Produced: 'qty_produced', 'Qty/Box': 'qty_per', Lot: 'lot_number', 'Eat-By': 'lot_eatby', 'Sell-By': 'lot_sellby', Status: 'approval_status', By: 'author', Note: 'note',
+}
+const historyValue = (row: object, column: string): string | number => {
+  const value = (row as Record<string, unknown>)[HISTORY_FIELDS[column]]
+  return typeof value === 'number' ? value : String(value ?? '')
+}
+
+interface HistoryFilterState {
+  product: string
+  warehouse: string
+  status: string
+  from: string
+  to: string
+}
+const NO_FILTERS: HistoryFilterState = { product: '', warehouse: '', status: '', from: '', to: '' }
+const STATUS_BADGE: Record<string, [string, string]> = {
+  done: ['Done', 'bg-success-bg text-success-fg'],
+  pending: ['Pending', 'bg-warning-bg text-warning-fg'],
+  rejected: ['Rejected', 'bg-danger-bg text-danger-fg'],
+}
+const toQuery = (f: HistoryFilterState) => ({
+  fkProduct: f.product ? Number(f.product) : undefined,
+  fkEntrepot: f.warehouse ? Number(f.warehouse) : undefined,
+  dateFrom: f.from || undefined,
+  dateTo: f.to || undefined,
+  approvalStatus: f.status || undefined,
+})
+const EXPORT_HEADERS = ['Ref', 'Date', 'Product', 'Warehouse', 'From', 'Qty', 'Into', 'Produced', 'Qty/Box', 'Lot', 'Eat-By', 'Sell-By', 'Status', 'By', 'Note']
+const exportRow = (r: BoxBreakHistoryRow) => [
+  r.ref, r.date, `${r.product_ref} ${r.product_label}`, r.warehouse_ref, r.uom_from, String(r.qty_broken), r.uom_to, String(r.qty_produced), String(r.qty_per),
+  r.lot_number ?? '', r.lot_eatby ?? '', r.lot_sellby ?? '', r.reversed ? 'Reversed' : (r.approval_status ?? ''), r.author ?? '', r.note ?? '',
+]
+
+// The filter row of the live tab: it drives the history below it.
+function FilterBar({ value, onChange, onNew }: { value: HistoryFilterState; onChange: (f: HistoryFilterState) => void; onNew: () => void }) {
   const { data: products } = useBoxBreakProducts()
   const { data: warehouses } = useBoxBreakWarehouses()
-  const reverse = useReverseBoxBreak()
-  const [reversingId, setReversingId] = useState<number | null>(null)
-
-  const rows = data?.rows ?? []
-
-  function handleClear() {
-    setFkProduct('')
-    setFkEntrepot('')
-    setDateFrom('')
-    setDateTo('')
-    setPage(1)
-  }
-
+  const { data } = useBoxBreakHistory({})
+  const set = (patch: Partial<HistoryFilterState>) => onChange({ ...value, ...patch })
+  const getExportData = async () => ({ headers: EXPORT_HEADERS, rows: (await fetchBoxBreakHistoryRows(toQuery(value))).map(exportRow) })
   return (
-    <Card className="!h-auto !p-0 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-border">
-        <h3 className="flex items-center gap-2 text-base font-semibold text-text!">
-          <Layers size={16} className="text-brand" /> Box Break History
-        </h3>
-        <a
-          href={boxBreakExportUrl({ fkProduct: filters.fkProduct, fkEntrepot: filters.fkEntrepot, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined })}
-          className="flex items-center gap-1.5 rounded-lg bg-success-bg px-3 py-2 text-xs font-medium text-success-fg hover:opacity-80"
-        >
-          <Download size={13} /> Export CSV
-        </a>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
-        <select value={fkProduct} onChange={(e) => { setFkProduct(e.target.value); setPage(1) }} className={inputCls + ' appearance-none min-w-40 max-w-52'}>
-          <option value="">All Products</option>
+    <Card className="!h-auto !py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <TableExportButtons title="Box break history" getExportData={getExportData} />
+        <select aria-label="Product" value={value.product} onChange={(e) => set({ product: e.target.value })} className={inputCls + ' appearance-none min-w-40 max-w-52'}>
+          <option value="">All products</option>
           {(products ?? []).map((p) => (
             <option key={p.id} value={p.id}>
               {p.ref} — {p.label}
             </option>
           ))}
         </select>
-        <select value={fkEntrepot} onChange={(e) => { setFkEntrepot(e.target.value); setPage(1) }} className={inputCls + ' appearance-none min-w-32 max-w-44'}>
-          <option value="">All Warehouses</option>
+        <select aria-label="Warehouse" value={value.warehouse} onChange={(e) => set({ warehouse: e.target.value })} className={inputCls + ' appearance-none min-w-36 max-w-44'}>
+          <option value="">All warehouses</option>
           {(warehouses ?? []).map((w) => (
             <option key={w.id} value={w.id}>
               {w.ref}
             </option>
           ))}
         </select>
-        <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1) }} className={inputCls} />
-        <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1) }} className={inputCls} />
-        <button type="button" onClick={() => { setPage(1); refetch() }} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-medium text-white hover:bg-brand-hover">
-          <Filter size={13} /> Filter
-        </button>
-        <button type="button" onClick={handleClear} className="flex items-center gap-1.5 rounded-lg border border-input-border px-3 py-2 text-xs font-medium text-text-muted hover:bg-surface-hover">
+        <select aria-label="Status" value={value.status} onChange={(e) => set({ status: e.target.value })} className={inputCls + ' appearance-none min-w-28'}>
+          <option value="">All statuses</option>
+          <option value="done">Done</option>
+          <option value="pending">Pending</option>
+          <option value="rejected">Rejected</option>
+        </select>
+        <input type="date" aria-label="From date" value={value.from} onChange={(e) => set({ from: e.target.value })} className={inputCls} />
+        <input type="date" aria-label="To date" value={value.to} onChange={(e) => set({ to: e.target.value })} className={inputCls} />
+        <button type="button" onClick={() => onChange(NO_FILTERS)} className="flex items-center gap-1.5 rounded-lg border border-input-border px-3 py-2 text-xs font-medium text-text-muted hover:bg-surface-hover">
           <RotateCcw size={13} /> Clear
         </button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {data && (
+            <button type="button" onClick={onNew} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+              <Plus size={14} /> New box break
+            </button>
+          )}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function HistoryTable({ filters }: { filters: HistoryFilterState }) {
+  // The page number belongs to one set of filters: a changed filter starts at page 1 again.
+  const key = JSON.stringify(filters)
+  const [paged, setPaged] = useState({ key, page: 1 })
+  const page = paged.key === key ? paged.page : 1
+  const setPage = (next: number) => setPaged({ key, page: next })
+  const { data, isLoading, isError, error } = useBoxBreakHistory({ ...toQuery(filters), page })
+  const reverse = useReverseBoxBreak()
+  const [reversingId, setReversingId] = useState<number | null>(null)
+
+  const { sorted: rows, sort, toggleSort } = useSortableRows((data?.rows ?? []).filter((r) => !filters.status || !r.approval_status || r.approval_status === filters.status), historyValue)
+
+  return (
+    <Card className="!h-auto !p-0 overflow-hidden">
+      <div className="p-4 border-b border-border">
+        <h3 className="flex items-center gap-2 text-base font-semibold text-text!">
+          <Layers size={16} className="text-brand" /> Box Break History
+        </h3>
       </div>
 
       {isError && (
@@ -567,11 +604,13 @@ function HistoryTable() {
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table data-no-sort className="w-full text-sm">
           <thead className="sticky top-0 z-10">
             <TheadRow>
               {HISTORY_COLUMNS.map((c) => (
-                <Th key={c} className="whitespace-nowrap">{c}</Th>
+                <Th key={c} className="whitespace-nowrap" sortKey={HISTORY_FIELDS[c] ? c : undefined} sort={sort} onSort={toggleSort}>
+                  {c}
+                </Th>
               ))}
             </TheadRow>
           </thead>
@@ -585,13 +624,13 @@ function HistoryTable() {
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={HISTORY_COLUMNS.length} className="px-4 py-4 text-text-faint italic">
-                  No box breaks recorded yet.
+                  No box breaks yet. Break packs of a product into smaller units.
                 </td>
               </tr>
             ) : (
               rows.map((r) => (
-                <>
-                  <tr key={r.id} className={`border-b border-border hover:bg-surface-hover ${r.reversed ? 'opacity-60' : ''}`}>
+                <Fragment key={r.id}>
+                  <tr className={`border-b border-border hover:bg-surface-hover ${r.reversed ? 'opacity-60' : ''}`}>
                     <td className="px-3 py-2 whitespace-nowrap">
                       <span className={`font-semibold ${r.reversed ? 'text-danger' : 'text-warning-fg'}`}>{r.ref}</span>
                       {r.reversed && <span className="ml-1.5 inline-flex items-center rounded-full bg-danger-bg text-danger-fg px-1.5 py-0.5 text-xs font-medium">REVERSED</span>}
@@ -613,6 +652,13 @@ function HistoryTable() {
                     <td className="px-3 py-2 text-text-muted">{r.lot_number ?? '—'}</td>
                     <td className="px-3 py-2 text-center text-xs text-purple-600 dark:text-purple-400">{r.lot_eatby ?? '—'}</td>
                     <td className="px-3 py-2 text-center text-xs text-info-fg">{r.lot_sellby ?? '—'}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {r.approval_status ? (
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[r.approval_status]?.[1] ?? 'bg-surface-hover text-text-muted'}`}>{STATUS_BADGE[r.approval_status]?.[0] ?? r.approval_status}</span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-text-muted">{r.author ?? '—'}</td>
                     <td className="px-3 py-2 text-text-muted max-w-[140px] truncate" title={r.note ?? ''}>{r.note ?? '—'}</td>
                     <td className="px-3 py-2">
@@ -642,7 +688,7 @@ function HistoryTable() {
                       </td>
                     </tr>
                   )}
-                </>
+                </Fragment>
               ))
             )}
           </tbody>
@@ -661,10 +707,10 @@ function HistoryTable() {
             Page {data.page} of {data.pages} — {data.total} total
           </span>
           <div className="flex gap-2">
-            <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="flex items-center gap-1 rounded-md border border-input-border px-2.5 py-1.5 text-xs disabled:opacity-40">
+            <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="flex items-center gap-1 rounded-md border border-input-border px-2.5 py-1.5 text-xs disabled:opacity-40">
               <ChevronLeft size={13} /> Prev
             </button>
-            <button type="button" disabled={page >= data.pages} onClick={() => setPage((p) => p + 1)} className="flex items-center gap-1 rounded-md border border-input-border px-2.5 py-1.5 text-xs disabled:opacity-40">
+            <button type="button" disabled={page >= data.pages} onClick={() => setPage(page + 1)} className="flex items-center gap-1 rounded-md border border-input-border px-2.5 py-1.5 text-xs disabled:opacity-40">
               Next <ChevronRight size={13} />
             </button>
           </div>
@@ -718,22 +764,25 @@ function TrendCard() {
 
 export function BoxBreakPage() {
   const [prefill, setPrefill] = useState<{ productId: number; warehouseId: number } | null>(null)
+  const [open, setOpen] = useState(false)
+  const [filters, setFilters] = useState<HistoryFilterState>(NO_FILTERS)
+  const apply = (s: { productId: number; warehouseId: number }) => {
+    setPrefill(s)
+    setOpen(true)
+  }
 
   return (
     <div className="space-y-3">
-      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-        <Box size={20} className="text-brand" /> Box Break
-      </h2>
-
       <KpiCards />
+      <FilterBar value={filters} onChange={setFilters} onNew={() => setOpen((o) => !o)} />
       <PendingApprovalsCard />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <SuggestionsCard onApply={setPrefill} />
-        <GrnPendingCard onApply={setPrefill} />
+        <SuggestionsCard onApply={apply} />
+        <GrnPendingCard onApply={apply} />
       </div>
-      <PerformBreakForm prefill={prefill} onDone={() => setPrefill(null)} />
+      {open && <PerformBreakForm prefill={prefill} onDone={() => setPrefill(null)} />}
+      <HistoryTable filters={filters} />
       <TrendCard />
-      <HistoryTable />
     </div>
   )
 }

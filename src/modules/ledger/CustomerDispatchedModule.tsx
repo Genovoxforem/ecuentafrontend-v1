@@ -1,5 +1,5 @@
-import { CustomerDispatchedList } from '../../features/generalLedger/components/binding/CustomerDispatchedList'
+import { BindingWorkspacePage } from '../../features/generalLedger/components/binding/BindingWorkspacePage'
 
 export function CustomerDispatchedModule() {
-  return <CustomerDispatchedList />
+  return <BindingWorkspacePage key="customer-bound" kind="customer" initialTab="bound" />
 }

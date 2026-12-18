@@ -19,7 +19,7 @@ export function ListKpiCard({ label, value, caption, tone }: { label: string; va
 
 // The row of cards: classic lists spread their cards over the whole width in equal columns (one card = the full row, four = quarters).
 export function ListKpiRow({ count, children }: { count: number; children: ReactNode }) {
-  const cols = count >= 4 ? 'sm:grid-cols-2 xl:grid-cols-4' : count === 3 ? 'sm:grid-cols-3' : count === 2 ? 'sm:grid-cols-2' : ''
+  const cols = count >= 5 ? 'sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5' : count === 4 ? 'sm:grid-cols-2 xl:grid-cols-4' : count === 3 ? 'sm:grid-cols-3' : count === 2 ? 'sm:grid-cols-2' : ''
   return <div className={`grid grid-cols-1 gap-4 ${cols}`}>{children}</div>
 }
 

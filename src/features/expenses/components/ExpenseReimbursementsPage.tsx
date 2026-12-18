@@ -43,7 +43,7 @@ export function ExpenseReimbursementsPage() {
     else if (Number(r.employeeId) > 0) setRecipient(`employee:${r.employeeId}`)
   }
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.SubmitEvent) {
     e.preventDefault()
     if (!reportId || !recipient || !(Number(claim) > 0)) return setProblem('Choose the expense report, who it is for, and a claim amount.')
     setProblem(null)

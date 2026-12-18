@@ -76,6 +76,8 @@ export const nav: NavSection = {
         { label: 'Reporting', path: ROUTES.paymentsReport },
         { label: 'Statistics (Customers invoices statistics)', path: ROUTES.invoiceStats },
         { label: 'Advance Payment List', path: ROUTES.invoiceAdvancePayments },
+        { label: 'New freight invoice', path: ROUTES.freightInvoiceCreate },
+        { label: 'Freight invoices', path: ROUTES.freightInvoiceList },
         { label: 'Create Rebate Invoice', path: ROUTES.rebateInvoiceCreate },
         { label: 'Rebate Invoices', path: ROUTES.rebateInvoiceList },
       ],

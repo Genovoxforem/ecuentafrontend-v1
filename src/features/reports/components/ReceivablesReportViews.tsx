@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { CalendarClock, ClipboardList, Coins, FileMinus, FileText, Hourglass, Users } from 'lucide-react'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { CalendarClock, ClipboardList, FileMinus, FileText, Hourglass, Users } from 'lucide-react'
 import { LegacyReportTable } from '../../../shared/components/table/LegacyReportTable'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { monthEnd, monthStart, today, usDate } from '../reportFormat'
 import {
   choices,
@@ -9,10 +9,8 @@ import {
   useProposalList,
   useSalesOrderListClassic,
   type ClassicTable,
-  type CommissionBlock,
   type ListingFilters,
 } from '../receivablesClassic.data'
-import { COMMISSION_PAYMENT_TYPES, useCommission, useCommissionDetail } from '../commissionReports.data'
 import { useReportUsers } from '../classicInvoices.data'
 import { useCustomerPartyReport } from '../partyReports.data'
 import { useAgingCustomers, useAgingDetails, useAgingSummary } from '../agingReports.data'
@@ -87,88 +85,6 @@ export function CreditNoteAgingView() {
   )
 }
 
-// ---- Combined Commission Report (compta/resultat/fapi/commissionreport.php) -------------------------------------------------------------------------------
-
-export function CommissionView() {
-  const [range, setRange] = useState({ start: monthStart(), end: monthEnd() })
-  const q = useCommission(range.start, range.end)
-  return (
-    <div className="space-y-4">
-      <Title icon={Coins}>Combined Commission Report</Title>
-      <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })} />
-      <div className="text-center">
-        <p className="text-base font-bold uppercase text-text!">Combined Commission Report</p>
-        <p className="text-sm text-text-muted">
-          For the period of {usDate(range.start)}-{usDate(range.end)}
-        </p>
-      </div>
-      <Status q={q} label="Loading the commission report…" />
-      {q.data && <TableWithTotals title="Combined Commission Report" table={q.data.table} />}
-    </div>
-  )
-}
-
-// ---- Combined Commission Detailed Report (compta/resultat/fapi/commission_det_report.php) ---------------------------------------------------------------
-
-function DetailBlocks({ blocks }: { blocks: CommissionBlock[] }) {
-  const columns = Math.max(4, ...blocks.map((b) => ('cells' in b ? b.cells.length : 0)))
-  return (
-    <Card className="!h-auto overflow-x-auto !p-0">
-      <table className="w-full text-sm">
-        <tbody>
-          {blocks.map((b, i) => {
-            if (b.kind === 'title') return (
-              <tr key={i} className="border-b border-border bg-surface">
-                <td colSpan={columns} className="px-3 py-2 text-center text-base font-bold uppercase text-text!">{b.text}</td>
-              </tr>
-            )
-            if (b.kind === 'section') return (
-              <tr key={i} className="border-b border-border">
-                <td colSpan={columns} className="px-3 py-2 text-center text-sm font-bold uppercase text-text!">{b.text}</td>
-              </tr>
-            )
-            const header = b.kind === 'header'
-            const strong = b.kind === 'total' || b.kind === 'grand'
-            return (
-              <tr key={i} className={`border-b border-border ${header ? 'bg-surface text-xs uppercase tracking-wide text-text-faint' : strong ? 'bg-surface-hover font-semibold text-text' : 'text-text-muted'}`}>
-                {b.cells.map((c, ci) => (
-                  <td key={ci} className={`px-3 py-2 ${ci === b.cells.length - 1 && !header ? 'text-right' : ''} ${header ? 'font-medium' : ''}`}>
-                    {c}
-                  </td>
-                ))}
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </Card>
-  )
-}
-
-export function CommissionDetailView() {
-  const [range, setRange] = useState({ start: monthStart(), end: monthEnd() })
-  const [entity, setEntity] = useState('')
-  const [paymentType, setPaymentType] = useState('')
-  const q = useCommissionDetail(range.start, range.end, entity, paymentType)
-  // the entities the report has answered so far: a filtered answer lists only the chosen entity, but the select must keep offering the others
-  const [entities, setEntities] = useState<Array<{ value: string; label: string }>>([])
-  if (q.data && q.data.entities.some((e) => !entities.some((k) => k.value === e.value))) setEntities([...entities, ...q.data.entities.filter((e) => !entities.some((k) => k.value === e.value))])
-  return (
-    <div className="space-y-4">
-      <Title icon={Coins}>Combined Commission Detailed Report</Title>
-      <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
-        <SelectField label="Entity" value={entity} onChange={setEntity} options={entities} blank="Select All" />
-        <SelectField label="Payment Type" value={paymentType} onChange={setPaymentType} options={COMMISSION_PAYMENT_TYPES} blank="Select All" />
-      </RangeBar>
-      <p className="text-center text-sm text-text-muted">
-        For the period of {usDate(range.start)}-{usDate(range.end)}
-      </p>
-      <Status q={q} label="Loading the detailed commission report…" />
-      {q.data && <DetailBlocks blocks={q.data.blocks} />}
-    </div>
-  )
-}
-
 // ---- Due Customers (compta/facture/customerduelist.php) -------------------------------------------------------------------------------------------------
 
 export function DueCustomersView() {
@@ -218,7 +134,8 @@ export function CustomerReportClassicView() {
   const users = useReportUsers().data ?? []
   return (
     <div className="space-y-4">
-      <Title icon={Users}>Customer Report</Title>
+      <BannerNote>Customers with their codes, contact details and accounting account.</BannerNote>
+      <Title icon={Users}>Customer report</Title>
       <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Date" buttonLabel="Search" onApply={(start, end) => setApplied({ start, end })}>
         <SelectField label="Creator" value={creator} onChange={setCreator} options={users.map((u) => ({ value: u.id, label: u.name }))} blank="" />
       </RangeBar>
@@ -320,16 +237,45 @@ export function ProposalListView() {
 }
 
 // The classic report opens on the whole current year (For the period of 2026-01-01 To 2026-12-31).
+// The status buttons of the live Sales Order List (16 Dec 2026); Billed / Not Billed go to billed=, the others to status=.
+const ORDER_STATUS_PILLS = [
+  { value: '', label: 'All' },
+  { value: '1', label: 'Validated' },
+  { value: '2', label: 'In Process' },
+  { value: '-3', label: 'To Bill' },
+  { value: 'b1', label: 'Billed' },
+  { value: 'b0', label: 'Not Billed' },
+]
+
 export function SalesOrderListClassicView() {
   const year = new Date().getFullYear()
   const [range, setRange] = useState({ start: `${year}-01-01`, end: `${year}-12-31` })
-  const q = useSalesOrderListClassic({ ...range, salesRep: '', user: '', productCategory: '', customerCategory: '' })
+  const [customer, setCustomer] = useState('')
+  const [author, setAuthor] = useState('')
+  const [pill, setPill] = useState('')
+  const billed = pill.startsWith('b') ? pill.slice(1) : ''
+  const status = pill.startsWith('b') ? '' : pill
+  const q = useSalesOrderListClassic({ ...range, salesRep: '', user: '', productCategory: '', customerCategory: '', customer, author, status, billed })
+  // the options come with the answer; kept from the last one so the selects do not empty while a new answer loads
+  const [opts, setOpts] = useState<{ customers: { value: string; label: string }[]; authors: { value: string; label: string }[] }>({ customers: [], authors: [] })
+  if (q.data && (q.data.options.customers !== opts.customers || q.data.options.authors !== opts.authors) && q.data.options.customers?.length) setOpts({ customers: q.data.options.customers, authors: q.data.options.authors ?? [] })
   return (
     <div className="space-y-4">
+      <BannerNote>Sales orders in the period with amounts, billing and shipment status.</BannerNote>
       <Title icon={ClipboardList}>Sales Order List</Title>
-      <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })} />
+      <RangeBar key={`${range.start}|${range.end}`} start={range.start} end={range.end} label="Report period:" buttonLabel="View Report" onApply={(start, end) => setRange({ start, end })}>
+        <SelectField label="Customer:" value={customer} onChange={setCustomer} blank="" options={opts.customers} />
+        <SelectField label="Author" value={author} onChange={setAuthor} options={opts.authors} minWidth="min-w-36" />
+      </RangeBar>
+      <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="Status">
+        {ORDER_STATUS_PILLS.map((o) => (
+          <button key={o.value || 'all'} type="button" role="radio" aria-checked={pill === o.value} onClick={() => setPill(o.value)} className={`h-9 rounded-md border px-3 text-sm ${pill === o.value ? 'border-brand bg-brand font-semibold text-white' : 'border-border text-text hover:bg-surface-hover'}`}>
+            {o.label}
+          </button>
+        ))}
+      </div>
       <div className="text-center">
-        <p className="text-base font-bold uppercase text-text!">Sales Order List</p>
+        <p className="text-base font-bold uppercase text-text!">Sales order List</p>
         <p className="text-sm text-text-muted">
           For the period of {range.start} To {range.end}
         </p>

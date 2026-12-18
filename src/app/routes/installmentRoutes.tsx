@@ -6,6 +6,7 @@ import { RouteBoundary } from '../RouteBoundary'
 const InstallmentDashboardModule = lazy(() => import('../../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentDashboardModule })))
 const InstallmentListModule = lazy(() => import('../../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentListModule })))
 const InstallmentNewModule = lazy(() => import('../../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentNewModule })))
+const InstallmentExistingModule = lazy(() => import('../../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentExistingModule })))
 const InstallmentDetailModule = lazy(() => import('../../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentDetailModule })))
 const InstallmentPayModule = lazy(() => import('../../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentPayModule })))
 const InstallmentPaymentsModule = lazy(() => import('../../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentPaymentsModule })))
@@ -19,6 +20,7 @@ const PAGES: Array<[string, ComponentType]> = [
   [ROUTES.installmentDashboard, InstallmentDashboardModule],
   [ROUTES.installmentList, InstallmentListModule],
   [ROUTES.installmentNew, InstallmentNewModule],
+  [ROUTES.installmentExisting, InstallmentExistingModule],
   [ROUTES.installmentDetailPattern, InstallmentDetailModule],
   [ROUTES.installmentPay, InstallmentPayModule],
   [ROUTES.installmentPayments, InstallmentPaymentsModule],

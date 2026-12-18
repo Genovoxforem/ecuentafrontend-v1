@@ -968,6 +968,9 @@ export interface StockAtDateParams {
   warehouse?: string
   ref?: string
   label?: string
+  /** p.ref, p.label ... (checked: p.ref DESC is honoured). */
+  sortfield?: string
+  sortorder?: 'ASC' | 'DESC'
   page?: number
   limit?: number
 }

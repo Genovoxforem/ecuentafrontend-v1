@@ -35,13 +35,15 @@ const PENDING_COLUMNS: { label: string; key?: PendingSortKey; align?: 'right' }[
 ]
 const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
 
+// Local dates: toISOString() is UTC and moves the first of the month back a day east of Greenwich.
+const localIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 function firstOfMonthIso() {
   const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10)
+  return localIso(new Date(d.getFullYear(), d.getMonth(), 1))
 }
 function lastOfMonthIso() {
   const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().slice(0, 10)
+  return localIso(new Date(d.getFullYear(), d.getMonth() + 1, 0))
 }
 
 function pendingSortValue(row: PendingShipmentRow, key: PendingSortKey): string | number {
@@ -53,7 +55,7 @@ function pendingSortValue(row: PendingShipmentRow, key: PendingSortKey): string 
     case 'status':
       return row.status
     case 'amount':
-      return row.amountExclTax
+      return row.amountInclTax
     case 'date':
       return row.orderDate
   }
@@ -110,7 +112,7 @@ function PendingShipmentTab() {
   function getExportData() {
     return {
       headers: PENDING_COLUMNS.map((c) => c.label),
-      rows: sorted.map((r) => [r.ref, r.thirdParty, r.status, formatMoney(r.amountExclTax), r.orderDate, '']),
+      rows: sorted.map((r) => [r.ref, r.thirdParty, r.status, formatMoney(r.amountInclTax), r.orderDate, '']),
     }
   }
 
@@ -218,7 +220,7 @@ function PendingShipmentTab() {
                       <td className="px-4 py-3">
                         <span className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-success-bg text-success-fg">{r.status}</span>
                       </td>
-                      <td className="px-4 py-3 text-right text-text-muted tabular-nums">{formatMoney(r.amountExclTax)}</td>
+                      <td className="px-4 py-3 text-right text-text-muted tabular-nums">{formatMoney(r.amountInclTax)}</td>
                       <td className="px-4 py-3 text-text-muted whitespace-nowrap">{r.orderDate}</td>
                       <td className="px-4 py-3">
                         <Link

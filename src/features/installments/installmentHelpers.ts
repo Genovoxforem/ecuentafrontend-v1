@@ -22,6 +22,9 @@ export const STATUS_TONE: Record<string, 'neutral' | 'ok' | 'warn' | 'bad' | 'in
   overdue: 'bad',
   valid: 'ok',
   reversed: 'bad',
+  reserved: 'warn',
+  delivered: 'ok',
+  released: 'neutral',
 }
 
 export const STATUS_LABEL: Record<string, string> = {
@@ -35,6 +38,9 @@ export const STATUS_LABEL: Record<string, string> = {
   overdue: 'Overdue',
   valid: 'Valid',
   reversed: 'Reversed',
+  reserved: 'Reserved',
+  delivered: 'Delivered',
+  released: 'Released',
 }
 
 export const CHART_COLORS = ['#3b5bdb', '#12805c', '#b45309', '#c92a2a', '#7048e8', '#0c8599', '#e8590c', '#5c940d']

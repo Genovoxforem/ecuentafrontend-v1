@@ -58,6 +58,16 @@ export interface PlanRow {
   interest_rate: number
   principal: number
   interest: number
+  // read on newecuenta 18 Dec 2026 (installment/fapi/plans.php?action=list)
+  zra_no?: string
+  zra_state?: string
+  zra_label?: string
+  zra_qr?: string
+  delivered?: boolean
+  release_mode?: string | null
+  reserved?: number
+  invoice_draft?: boolean
+  credit_note?: { id: number; ref: string; count: number } | null
 }
 
 export interface Pagination {
@@ -70,7 +80,7 @@ export interface Pagination {
 export interface PlanList {
   items: PlanRow[]
   pagination: Pagination
-  totals: { plans: number; amount: number; paid: number; outstanding: number }
+  totals: { plans: number; amount: number; paid: number; outstanding: number; overdue_amount?: number; overdue_plans?: number }
   rights: InstallmentRights
 }
 
@@ -96,7 +106,7 @@ export interface PlanTemplate {
 
 export interface TemplateList {
   items: PlanTemplate[]
-  settings: { interest_product: number; max: number; grace_days: number; precision: number }
+  settings: { interest_product: number; max: number; grace_days: number; precision: number; reserve_stock?: number | string }
 }
 
 export interface CustomerHit {
@@ -117,6 +127,16 @@ export interface OpenInvoice {
   remain: number
   paid: number
   currency: string
+  // plans.php?action=invoices (read 18 Dec 2026): the draft flag, credit note links, the plan the invoice already has and the ZRA answer
+  draft?: boolean
+  is_credit_note?: boolean
+  credit_note?: { id: number; ref: string; count: number } | null
+  source_invoice?: { id: number; ref: string } | null
+  plan?: { id: number; ref: string; status: string; paid: number; pending: number; delivered: boolean; reserved: number } | null
+  zra_no?: string
+  zra_state?: string
+  zra_qr?: string
+  zra_label?: string
 }
 
 export interface InvoiceState {
@@ -160,8 +180,12 @@ export interface InvoiceForPlan {
   lines: InvoiceLine[]
   payments: Array<{ ref: string; date: string; amount: number }>
   interest: number
-  live_plan: { id: number; ref: string } | null
+  live_plan: { id: number; ref: string; delivered?: boolean; date_delivery?: string | null } | null
   can_plan: boolean
+  zra?: { zra_no: string; zra_state: string; zra_qr: string; zra_label: string }
+  credit_notes?: Array<{ id: number; ref: string }>
+  stock_reserved?: boolean
+  reservations?: Array<{ status: number; status_label: string; product: string; qty: number; warehouse?: string }>
   url: string
 }
 
@@ -274,12 +298,21 @@ export interface PlanDetail {
     interest_rate: number
     principal: number
     interest: number
+    delivered?: boolean
+    date_delivery?: string | null
+    release_mode?: string | null
+    credit_note_ref?: string | null
+    cancel_reason?: string
   }
-  invoice: { id: number; ref: string; date: string; customer: string; tpin?: string; url: string; state: InvoiceState; unallocated_payments: number }
+  invoice: { id: number; ref: string; date: string; customer: string; tpin?: string; url: string; state: InvoiceState; unallocated_payments: number; has_credit_note?: boolean; credit_notes?: Array<{ id: number; ref: string }> }
+  // stock held for the plan (status 0 = still reserved); plans.php?action=get
+  reservations?: Array<{ id: number; status: number; product: string; label?: string; warehouse?: string; batch?: string; qty: number; released?: string | null; released_by?: string | null }>
   schedule: ScheduleRow[]
   payments: PlanPayment[]
   ledger: Array<{ date: string; piece_num: number; journal: string; type: string; account: string; account_label: string; label: string; debit: number; credit: number }> | null
   history: Array<{ date: string; action: string; label: string; user: string | null; previous?: unknown }>
+  // ZRA refund reasons for the cancel dialog (plans.php?action=get; empty when ZRA is off)
+  cn_reasons?: Array<{ id: string; label: string }>
   rights: InstallmentRights
 }
 
@@ -404,5 +437,6 @@ export const REPORTS: Array<[key: string, label: string]> = [
   ['monthly', 'Monthly collection'],
   ['allocation', 'Payment allocation'],
   ['aging', 'Customer aging'],
+  ['reserved', 'Reserved stock'],
   ['ledger', 'Accounting ledger'],
 ]

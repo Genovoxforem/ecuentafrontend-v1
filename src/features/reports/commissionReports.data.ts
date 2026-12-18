@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
-import type { ClassicOption, CommissionBlock, TablePage } from './receivablesClassic.data'
+import type { ClassicOption } from './receivablesClassic.data'
 
 // Combined Commission Report and Combined Commission Detailed Report, read from compta/resultat/fapi/commissionreport.php and commission_det_report.php (built by the backend
 // 25 Nov 2026; the classic pages compta/resultat/commissionreport.php and commission_det_report.php are no longer read). Checked live on newecuenta, 25 Nov 2026, GET only,
@@ -11,10 +11,6 @@ import type { ClassicOption, CommissionBlock, TablePage } from './receivablesCla
 // entity filter with more than one entity (newecuenta has one).
 // 30 Nov 2026: each row also carries `datetime` (the creation date and time the report filters on, "2026-11-10 13:19:15" for IN-V-26-0072, the value the classic page prints; all 9
 // November rows have it, checked live), so the Date column prints it; `date` (date only) stays as the fallback for a server that does not send it yet.
-
-interface FapiCommissionSummary {
-  items: Array<{ entity_id: number; label: string; sales_amount: number; expense_amount: number; profit_amount: number }>
-}
 
 interface FapiCommissionDoc {
   entity: string
@@ -31,64 +27,88 @@ interface FapiCommissionDetail {
   totals: { sales: number; expense: number; profit: number }
 }
 
-const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
 // The classic report box asks for the period as two ISO dates here.
 const periodParams = (start: string, end: string) => ({ date_from: start, date_to: end })
-
-export async function loadCommission(start: string, end: string): Promise<TablePage> {
-  const d = await fapiGet<FapiCommissionSummary>('/compta/resultat/fapi/commissionreport.php', periodParams(start, end))
-  return {
-    table: {
-      headers: ['Entity', 'Sales Amount', 'Expense Amount', 'Profit Amount'],
-      rows: d.items.map((e) => [e.label, money(e.sales_amount), money(e.expense_amount), money(e.profit_amount)]),
-      links: d.items.map(() => [null, null, null, null]),
-      footers: [],
-    },
-    options: {},
-  }
-}
-
-export interface CommissionDetailPage {
-  blocks: CommissionBlock[]
-  entities: ClassicOption[]
-}
-
-// payment: '' (both lists), 'expense' or 'sales': the classic page prints only the chosen list, and the endpoint answers both with the other one empty.
-export async function loadCommissionDetail(start: string, end: string, entity: string, payment: string): Promise<CommissionDetailPage> {
-  const d = await fapiGet<FapiCommissionDetail>('/compta/resultat/fapi/commission_det_report.php', { ...periodParams(start, end), entity: entity || undefined, kind: payment || undefined })
-  const header: CommissionBlock = { kind: 'header', cells: ['Entity', 'Invoice Ref', 'Date', 'Amount'] }
-  const docRow = (r: FapiCommissionDoc): CommissionBlock => ({ kind: 'row', cells: [r.entity, r.ref_client ? `${r.ref} (${r.ref_client})` : r.ref, r.datetime || r.date, money(r.amount)] })
-  const blocks: CommissionBlock[] = [{ kind: 'title', text: 'Detailed COMBINED COMMISION REPORT' }]
-  for (const e of d.entities) {
-    blocks.push({ kind: 'title', text: e.label })
-    if (payment !== 'sales') blocks.push({ kind: 'section', text: 'Expense List' }, header, ...e.expense_list.map(docRow), { kind: 'total', cells: ['Total Expense', e.label, '', money(e.expense_total)] })
-    if (payment !== 'expense') blocks.push({ kind: 'section', text: 'Sales List' }, header, ...e.sales_list.map(docRow), { kind: 'total', cells: ['Total Sales', e.label, '', money(e.sales_total)] })
-  }
-  blocks.push({ kind: 'section', text: 'Combined Commision Report' }, { kind: 'grand', cells: ['Total', `Sales : ${money(d.totals.sales)}`, `Expense : ${money(d.totals.expense)}`, `Profit : ${money(d.totals.profit)}`] })
-  return { blocks, entities: d.entities.map((e) => ({ value: String(e.entity_id), label: e.label })) }
-}
-
-export function useCommission(start: string, end: string) {
-  return useQuery({
-    queryKey: ['reports', 'commission', 'summary', start, end],
-    queryFn: () => loadCommission(start, end),
-    staleTime: 30_000,
-    placeholderData: (prev) => prev,
-  })
-}
-
-export function useCommissionDetail(start: string, end: string, entity: string, payment: string) {
-  return useQuery({
-    queryKey: ['reports', 'commission', 'detail', start, end, entity, payment],
-    queryFn: () => loadCommissionDetail(start, end, entity, payment),
-    staleTime: 30_000,
-    placeholderData: (prev) => prev,
-  })
-}
 
 // The two payment types of the classic select (sel_pay).
 export const COMMISSION_PAYMENT_TYPES: ClassicOption[] = [
   { value: 'expense', label: 'Expense' },
   { value: 'sales', label: 'Sales' },
 ]
+
+// ---- 16 Dec 2026: the redesigned live pages (cards, entity rows that open their documents, one list of documents with Type / Sales / Expense) ----------------
+// Both endpoints are read as they answer. Not in the JSON (so not shown): the customer / supplier / user of a document, whether an expense row is a supplier
+// invoice or an expense report (live splits 'Supplier x · Expense Reports y' and prints 'Supplier Invoice'), and a commission rate (commission: [] on newecuenta).
+
+export interface CommissionDoc {
+  entityId: number
+  entity: string
+  kind: 'sales' | 'expense'
+  ref: string
+  refClient: string
+  date: string
+  amount: number
+}
+
+export interface CommissionEntityRow {
+  entityId: number
+  label: string
+  documents: number
+  sales: number
+  expense: number
+  profit: number
+  docs: CommissionDoc[]
+}
+
+export interface CommissionOverview {
+  entities: CommissionEntityRow[]
+  docs: CommissionDoc[]
+  totals: { sales: number; expense: number; profit: number }
+  salesCount: number
+  expenseCount: number
+  commission: unknown[]
+  currency: string
+}
+
+interface FapiCommissionDetailFull extends FapiCommissionDetail {
+  commission?: unknown[]
+  currency?: string
+}
+
+export async function loadCommissionOverview(start: string, end: string, entity = '', kind = ''): Promise<CommissionOverview> {
+  const d = await fapiGet<FapiCommissionDetailFull>('/compta/resultat/fapi/commission_det_report.php', { ...periodParams(start, end), entity: entity || undefined, kind: kind || undefined })
+  const toDoc = (e: { entity_id: number; label: string }, k: 'sales' | 'expense') => (r: FapiCommissionDoc): CommissionDoc => ({
+    entityId: e.entity_id,
+    entity: e.label,
+    kind: k,
+    ref: r.ref,
+    refClient: r.ref_client ?? '',
+    date: r.datetime || r.date,
+    amount: Number(r.amount) || 0,
+  })
+  const entities = d.entities.map((e) => {
+    const docs = [...e.sales_list.map(toDoc(e, 'sales')), ...e.expense_list.map(toDoc(e, 'expense'))].sort((a, b) => a.date.localeCompare(b.date))
+    const sales = Number(e.sales_total) || 0
+    const expense = Number(e.expense_total) || 0
+    return { entityId: e.entity_id, label: e.label, documents: docs.length, sales, expense, profit: sales - expense, docs }
+  })
+  const docs = entities.flatMap((e) => e.docs).sort((a, b) => a.date.localeCompare(b.date))
+  return {
+    entities,
+    docs,
+    totals: { sales: Number(d.totals.sales) || 0, expense: Number(d.totals.expense) || 0, profit: Number(d.totals.profit) || 0 },
+    salesCount: docs.filter((x) => x.kind === 'sales').length,
+    expenseCount: docs.filter((x) => x.kind === 'expense').length,
+    commission: d.commission ?? [],
+    currency: d.currency ?? '',
+  }
+}
+
+export function useCommissionOverview(start: string, end: string, entity = '', kind = '') {
+  return useQuery({
+    queryKey: ['reports', 'commission', 'overview', start, end, entity, kind],
+    queryFn: () => loadCommissionOverview(start, end, entity, kind),
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
+  })
+}

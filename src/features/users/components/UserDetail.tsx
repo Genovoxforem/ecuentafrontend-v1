@@ -270,7 +270,7 @@ export function UserDetail() {
           </nav>
           <div className="mt-4 space-y-4">
             {tab === 'Overview' && <OverviewTab user={user} detail={detail} />}
-            {tab === 'Permissions' && <PermissionsTab userId={id} permModule={permModule} setPermModule={setPermModule} hasGroups={(detail?.groups.length ?? 0) > 0} />}
+            {tab === 'Permissions' && <PermissionsTab userId={id} permModule={permModule} setPermModule={setPermModule} hasGroups={(detail?.groups.length ?? 0) > 0} isAdmin={!!detail?.admin} />}
             {tab === 'HR / Bank' && <HrBankTab userId={id} canEdit={detail?.canEdit ?? false} />}
             {tab === 'Payroll' && <PayrollTab userId={id} detail={detail} />}
             {tab === 'Activities' && <ActivitiesTab userId={id} />}

@@ -27,6 +27,8 @@ export function GroupsList() {
         ),
       },
       { key: 'description', header: 'Description', sort: true, value: (g) => g.note, cell: (g) => <span className="text-text-muted">{g.note || '—'}</span> },
+      { key: 'environment', header: 'Environment', sort: true, value: (g) => g.environment, cell: (g) => <span className="text-text-muted">{g.environment || '—'}</span> },
+      { key: 'author', header: 'Author', sort: true, value: (g) => g.author, cell: (g) => <span className="text-text-muted">{g.author || '—'}</span> },
       { key: 'created', header: 'Creation date', sort: true, value: (g) => (g.createdAt ? new Date(g.createdAt).getTime() : 0), cell: (g) => <span className="text-text-muted">{g.createdAt ? formatDate(g.createdAt) : '—'}</span> },
       { key: 'users', header: 'Users', sort: true, num: true, fit: true, value: (g) => g.memberCount, cell: (g) => <span className="text-text-muted">{g.memberCount}</span> },
     ],

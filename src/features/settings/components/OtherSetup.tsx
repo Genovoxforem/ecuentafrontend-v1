@@ -12,7 +12,7 @@ import { ThemeSetupTab } from './ThemeSetupTab'
 
 // "Available App/Modules" reads admin/fapi/modules.php, "Const" admin/fapi/consts.php and "Menu Setup" the admin/menus list (MenuEntries.tsx).
 // The tab bar is the one the live admin/modules.php, admin/const.php and admin/menus/index.php share (newecuenta, 12 Dec 2026): Available
-// app/modules, Theme, Const, Menu Setup. Theme (admin/modules.php?mode=theme) is ThemeSetupTab, read-only (no API saves it). The
+// app/modules, Theme, Const, Menu Setup. Theme (admin/modules.php?mode=theme) is ThemeSetupTab (colours saved as constants, profiles read-only). The
 // Find External / Deploy / Develop modes are no longer tabs on the live page, so they are not shown (ExternalModulesTabs.tsx is kept unused).
 const TABS = ['Available App/Modules', 'Theme', 'Const', 'Menu Setup'] as const
 type Tab = (typeof TABS)[number]

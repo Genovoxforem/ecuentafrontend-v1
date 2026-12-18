@@ -1,163 +1,140 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Network, X } from 'lucide-react'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { StickyFormShell, WizardStep } from '../../../shared/components/layout/StickyFormShell'
-import { useCustomerOptions, useVendorOptions } from '../../customers/customerOptions'
+import { useQuery } from '@tanstack/react-query'
+import { fapiGet } from '../../../api/fapiEnvelope'
+import { Box } from '../../../shared/components/dashboard/PanelKit'
+import { Field, inputClasses } from '../../../shared/components/forms/FormField'
+import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
+import { useGeneralSettings } from '../../settings/settings.queries'
 import { ROUTES } from '../../../routes'
+import { ProjectTabs } from './ProjectTabs'
 
-const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30 w-full'
-const disabledCls = inputCls + ' bg-surface-hover text-text-faint cursor-not-allowed'
-const selectCls = inputCls + ' appearance-none'
+interface FormOptions {
+  third_parties?: Array<{ id: number; name: string }>
+  opportunity_statuses?: Array<{ id: number; label: string }>
+  categories?: Array<{ id: number; label: string }>
+  visibility?: Array<{ value: number; label: string }>
+}
 
-const LEAD_STATUS_OPTIONS = [
-  { value: '1', label: 'Prospection' },
-  { value: '2', label: 'Qualification' },
-  { value: '3', label: 'Proposal' },
-  { value: '4', label: 'Negotiation' },
-  { value: '6', label: 'Won' },
-  { value: '7', label: 'Lost' },
-]
-
-// projet/card.php has no JSON API (no json_encode anywhere in the file),
-// and the generic Restler REST layer (projet/class/api_projects.class.php)
-// is DOLAPIKEY-gated with no session-cookie bridge, so out of reach without
-// a backend change. There is no way to create or edit a project from the
-// frontend right now, so this form is shown for layout reference only —
-// every field is disabled and the working legacy page is offered as the
-// actual way to do this.
+// The live "New project" (#create): one page, on the option lists of projet/fapi/projects.php?action=form_options. No JSON API creates or
+// updates a project, so the button stays disabled and says why.
 export function ProjectCreateForm({ projectId: projectIdProp }: { projectId?: number } = {}) {
   const { id: idParam } = useParams<{ id: string }>()
-  const projectId = projectIdProp ?? (idParam ? Number(idParam) : undefined)
-  const isEdit = Boolean(projectId)
-  // The classic Third-party select lists customers, prospects and vendors together (64 entries on 5.10; a vendor like the third party of project #2
-  // is in it), so both lists are merged, once per id, in name order.
-  const { data: customers } = useCustomerOptions()
-  const { data: vendors } = useVendorOptions()
-  const thirdParties = useMemo(() => {
-    const byId = new Map<string, { id: string; name: string }>()
-    for (const c of [...(customers ?? []), ...(vendors ?? [])]) if (!byId.has(c.id)) byId.set(c.id, { id: c.id, name: c.name })
-    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name))
-  }, [customers, vendors])
-  const [searchParams] = useSearchParams()
+  const isEdit = Boolean(projectIdProp ?? (idParam ? Number(idParam) : undefined))
+  const [params] = useSearchParams()
+  const options = useQuery({ queryKey: ['projects', 'formOptions'], queryFn: () => fapiGet<FormOptions>('/projet/fapi/projects.php', { action: 'form_options' }) })
+  const currency = useGeneralSettings().data?.currency ?? ''
 
-  const [title, setTitle] = useState('')
-  // Pre-filled when reached from a specific customer's own Projects tab
-  // ("New project" — see CustomerDetail.tsx) — this field isn't disabled
-  // (unlike most below), so the prefill is genuinely visible, even though
-  // nothing on this page actually saves.
-  const [thirdPartyId, setThirdPartyId] = useState(searchParams.get('customerId') ?? '')
-  const [description, setDescription] = useState('')
-  const [followOpportunity, setFollowOpportunity] = useState(true)
-  const [followTask, setFollowTask] = useState(true)
-  const [billTime, setBillTime] = useState(false)
+  // pre-filled when reached from a customer's own Projects tab (CustomerDetail.tsx)
+  const [thirdPartyId, setThirdPartyId] = useState(params.get('customerId') ?? '')
+  const [visibility, setVisibility] = useState('0')
+  const [oppStatus, setOppStatus] = useState('')
+  const [usage, setUsage] = useState({ opportunity: true, task: true, bill: false, event: false })
+
+  const thirdParties = [{ value: '', label: '— None —' }, ...(options.data?.third_parties ?? []).map((t) => ({ value: String(t.id), label: t.name }))]
+  const categories = options.data?.categories ?? []
+  const money = currency ? ` (${currency})` : ''
 
   return (
-    <StickyFormShell
-      wizard={[{title:'Project Details',subtitle:'Label, customer & description'},{title:'Schedule & Budget',subtitle:'Dates, budget and leads'},{title:'Usage',subtitle:'How the project is used'}]}
-      header={
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <Network size={20} className="text-brand" /> {isEdit ? 'Edit project' : 'New lead or project'}
-        </h2>
-      }
-      footerLeft={
-        <Link to={ROUTES.projectList} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-          <X size={14} /> Cancel
-        </Link>
-      }
-      footerRight={
-        <button type="button" disabled title="No real API available on this backend" className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white opacity-60 cursor-not-allowed">
-          {isEdit ? 'Save changes' : 'Create draft'}
-        </button>
-      }
-    >
-      <Card>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
-          <WizardStep n={0}>
-          <div>
-            <label className="block text-xs font-medium text-text-faint mb-1">Project label*</label>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} className={inputCls} />
+    <div className="space-y-4">
+      <ProjectTabs view="create" title={isEdit ? 'Edit project' : undefined} />
+      {options.isError && <p className="text-sm text-danger">Couldn't load the choices of this form.</p>}
+      <form onSubmit={(e) => e.preventDefault()} className="space-y-4">
+        <Box title="Project">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+            <Field label="Ref" required>
+              <input className={inputClasses} placeholder="Given by the numbering module" />
+            </Field>
+            <Field label="Label" required>
+              <input className={inputClasses} />
+            </Field>
+            <Field label="Third party">
+              <SearchableSelect ariaLabel="Third party" value={thirdPartyId} onChange={setThirdPartyId} options={thirdParties} placeholder="— None —" />
+            </Field>
+            <Field label="Visibility">
+              <select value={visibility} onChange={(e) => setVisibility(e.target.value)} className={inputClasses}>
+                {(options.data?.visibility ?? []).map((v) => (
+                  <option key={v.value} value={v.value}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Start date">
+              <input type="date" className={inputClasses} />
+            </Field>
+            <Field label="End date">
+              <input type="date" className={inputClasses} />
+            </Field>
+            <Field label={`Budget${money}`}>
+              <input inputMode="decimal" className={inputClasses} />
+            </Field>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-text-faint mb-1">Third-party</label>
-            <select value={thirdPartyId} onChange={(e) => setThirdPartyId(e.target.value)} className={selectCls}>
-              <option value="">Select a third party</option>
-              {thirdParties.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+        </Box>
+        <Box title="Opportunity">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-3">
+            <Field label="Opportunity status">
+              <select value={oppStatus} onChange={(e) => setOppStatus(e.target.value)} className={inputClasses}>
+                <option value="">—</option>
+                {(options.data?.opportunity_statuses ?? []).map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Opportunity probability (%)">
+              <input inputMode="decimal" className={inputClasses} />
+            </Field>
+            <Field label={`Opportunity amount${money}`}>
+              <input inputMode="decimal" className={inputClasses} />
+              <p className="mt-1 text-xs text-text-faint">An amount needs an opportunity status.</p>
+            </Field>
           </div>
-          <div className="sm:col-span-1">
-            <label className="block text-xs font-medium text-text-faint mb-1">Description</label>
-            <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} />
-          </div>
-          </WizardStep>
-          <WizardStep n={1}>
-          <div>
-            <label className="block text-xs font-medium text-text-faint mb-1">Visibility</label>
-            <select disabled className={disabledCls}>
-              <option>Project contacts</option>
-              <option>Everybody</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-text-faint mb-1">Start date</label>
-            <input type="date" disabled className={disabledCls} />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-text-faint mb-1">End date</label>
-            <input type="date" disabled className={disabledCls} />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-text-faint mb-1">Budget</label>
-            <input disabled className={disabledCls} />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-text-faint mb-1">Lead status</label>
-            <select disabled className={disabledCls}>
-              <option>select option</option>
-              {LEAD_STATUS_OPTIONS.map((o) => (
-                <option key={o.value}>{o.label}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-text-faint mb-1">Lead probability</label>
-            <input disabled className={disabledCls} placeholder="%" />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-text-faint mb-1">Lead amount</label>
-            <input disabled className={disabledCls} />
-          </div>
-          </WizardStep>
-        </div>
-
-        <WizardStep n={2}>
-        <div>
-          <label className="block text-xs font-medium text-text-faint mb-2">Usage</label>
-          <div className="flex flex-wrap gap-2">
-            {[
-              { key: 'opportunity', label: 'Follow opportunity', checked: followOpportunity, set: setFollowOpportunity },
-              { key: 'task', label: 'Follow tasks or time spent', checked: followTask, set: setFollowTask },
-              { key: 'bill', label: 'Bill the time spent', checked: billTime, set: setBillTime },
-            ].map((u) => (
-              <button
-                key={u.key}
-                type="button"
-                onClick={() => u.set((v) => !v)}
-                className={`rounded-lg px-4 py-2 text-sm font-medium border ${
-                  u.checked ? 'border-brand bg-brand/10 text-brand' : 'border-input-border text-text-muted hover:bg-surface-hover'
-                }`}
-              >
-                {u.label}
-              </button>
+        </Box>
+        <Box title="Usage">
+          <div className="flex flex-wrap gap-x-8 gap-y-2">
+            {(
+              [
+                ['opportunity', 'Follow opportunity (lead)'],
+                ['task', 'Follow tasks'],
+                ['bill', 'Bill time spent'],
+                ['event', 'Organize an event'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2 text-sm text-text">
+                <input type="checkbox" checked={usage[key]} onChange={(e) => setUsage((u) => ({ ...u, [key]: e.target.checked }))} /> {label}
+              </label>
             ))}
           </div>
+          <p className="mb-1 mt-4 text-sm font-medium text-text">Tags / categories</p>
+          {categories.length ? (
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              {categories.map((c) => (
+                <label key={c.id} className="flex items-center gap-2 text-sm text-text">
+                  <input type="checkbox" /> {c.label}
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-text-muted">None defined</p>
+          )}
+          <div className="mt-4">
+            <Field label="Description">
+              <textarea rows={3} className={inputClasses} />
+            </Field>
+          </div>
+        </Box>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" disabled title="No JSON API creates a project on this server" className="cursor-not-allowed rounded-md bg-brand px-4 py-2 text-sm font-medium text-white opacity-60">
+            {isEdit ? 'Save changes' : 'Create project'}
+          </button>
+          <Link to={ROUTES.projectList} className="rounded-md border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
+            Cancel
+          </Link>
+          <p className="text-sm text-text-muted">Not available: the server has no JSON API to {isEdit ? 'update' : 'create'} a project.</p>
         </div>
-        </WizardStep>
-      </Card>
-    </StickyFormShell>
+      </form>
+    </div>
   )
 }

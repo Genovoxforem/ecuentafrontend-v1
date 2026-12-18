@@ -54,7 +54,7 @@ export function ExpenseRecurringPage() {
     setProblem(null)
   }
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.SubmitEvent) {
     e.preventDefault()
     if (!editing && !templateId) return setProblem('Choose the template expense report.')
     if (!dateStart) return setProblem('Enter the start date.')

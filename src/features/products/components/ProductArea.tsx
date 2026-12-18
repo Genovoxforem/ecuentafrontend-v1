@@ -57,8 +57,8 @@ const count = (n: number) => n.toLocaleString('en-US')
 
 function Tile({ to, title, value, sub, icon: I, tone }: { to: string; title: string; value: string; sub: string; icon: Icon; tone: keyof typeof TONES }) {
   return (
-    <Link to={to} className="block min-w-0">
-      <Card className="!h-auto !flex-row items-start justify-between gap-3 hover:border-brand/40">
+    <Link to={to} className="block h-full min-w-0">
+      <Card className="!flex-row items-start justify-between gap-3 hover:border-brand/40">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</p>
           <p className={`mt-1 truncate text-2xl font-bold tabular-nums ${TONES[tone].value}`}>{value}</p>
@@ -72,26 +72,29 @@ function Tile({ to, title, value, sub, icon: I, tone }: { to: string; title: str
   )
 }
 
-function Panel({ icon: I, title, action, children, bodyClass = 'p-4' }: { icon: Icon; title: string; action?: ReactNode; children: ReactNode; bodyClass?: string }) {
+// A panel stretches to its grid row / column, and its body takes the height left under the title, so panels side by side end on one line.
+function Panel({ icon: I, title, action, children, bodyClass = 'p-4', className = '' }: { icon: Icon; title: string; action?: ReactNode; children: ReactNode; bodyClass?: string; className?: string }) {
   return (
-    <Card className="!h-auto !p-0 overflow-hidden">
+    <Card className={`!p-0 overflow-hidden ${className}`}>
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3" data-banner-keep>
         <h3 className="flex items-center gap-2 text-sm font-semibold text-text!">
           <I size={16} className="text-brand" /> {title}
         </h3>
         {action}
       </div>
-      <div className={bodyClass}>{children}</div>
+      <div className={`min-h-0 flex-1 ${bodyClass}`}>{children}</div>
     </Card>
   )
 }
 
-function Donut({ data }: { data: { name: string; value: number }[] }) {
+function Donut({ data, loading, legend = 'bottom' }: { data: { name: string; value: number }[]; loading: boolean; legend?: 'bottom' | 'right' }) {
   const total = data.reduce((s, d) => s + d.value, 0)
+  if (loading) return <p className="py-10 text-center text-sm text-text-faint">Loading…</p>
   if (!total) return <p className="py-10 text-center text-sm text-text-faint">No data</p>
+  const side = legend === 'right'
   return (
-    <div>
-      <div className="relative h-56">
+    <div className={side ? 'flex items-center gap-3' : ''}>
+      <div className={`relative h-56 ${side ? 'min-w-0 flex-1' : ''}`}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
@@ -127,11 +130,11 @@ function Donut({ data }: { data: { name: string; value: number }[] }) {
           <span className="text-2xl font-bold text-text!">{count(total)}</span>
         </div>
       </div>
-      <ul className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-text-muted">
+      <ul className={side ? 'flex max-h-56 w-2/5 shrink-0 flex-col gap-1.5 overflow-y-auto text-xs text-text-muted' : 'mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-text-muted'}>
         {data.map((d, i) => (
-          <li key={d.name} className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
-            {d.name}
+          <li key={d.name} className="flex min-w-0 items-center gap-1.5" title={`${d.name}: ${count(d.value)}`}>
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
+            <span className={side ? 'truncate' : ''}>{d.name}</span>
           </li>
         ))}
       </ul>
@@ -144,14 +147,14 @@ function TopStockChart() {
   if (isLoading) return <p className="py-10 text-center text-sm text-text-faint">Loading…</p>
   if (!data?.top.length) return <p className="py-10 text-center text-sm text-text-faint">No data</p>
   return (
-    <div className="h-80">
+    <div className="h-64">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data.top} layout="vertical" margin={{ top: 8, right: 16, left: 8, bottom: 0 }}>
+        <BarChart data={data.top} layout="vertical" margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid horizontal={false} strokeDasharray="4 4" stroke="rgba(33,37,41,.08)" />
-          <XAxis type="number" tick={{ fontSize: 11, fill: '#667085' }} axisLine={false} tickLine={false} />
+          <XAxis type="number" tick={{ fontSize: 11, fill: '#667085' }} tickFormatter={(v: number) => count(v)} axisLine={false} tickLine={false} />
           <YAxis type="category" dataKey="code" width={120} interval={0} tick={{ fontSize: 11, fill: '#667085' }} axisLine={false} tickLine={false} />
           <Tooltip formatter={(v) => count(Number(v))} />
-          <Bar dataKey="value" name="value" fill="#397db9" radius={4} barSize={14} isAnimationActive={false}>
+          <Bar dataKey="value" name="value" fill="#397db9" radius={4} barSize={13} isAnimationActive={false}>
             <LabelList dataKey="value" position="center" formatter={(v: unknown) => count(Number(v))} style={{ fontSize: 11, fontWeight: 600, fill: '#fff' }} />
           </Bar>
         </BarChart>
@@ -248,12 +251,12 @@ function LinkGroup({ title, links }: { title?: string; links: QuickLink[] }) {
   return (
     <div className="mb-3 last:mb-0">
       {title && <p className="mb-1.5 text-[0.68rem] font-bold uppercase tracking-wider text-text-faint">{title}</p>}
-      <ul className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-x-3 sm:grid-cols-3">
         {links.map((l) => (
-          <li key={l.label} className="min-w-0 border-t border-border/60 first:border-t-0 sm:[&:nth-child(2)]:border-t-0">
-            <Link to={l.to} className="flex items-center gap-2.5 px-0.5 py-1.5 text-[0.82rem] text-text-muted hover:text-brand">
-              <l.icon size={13} className="shrink-0 text-text-faint" />
-              <span className="truncate">{l.label}</span>
+          <li key={l.label} className="min-w-0 border-t border-border/60 first:border-t-0 sm:[&:nth-child(-n+3)]:border-t-0">
+            <Link to={l.to} title={l.label} className="flex items-start gap-2 px-0.5 py-1.5 text-[0.8rem] leading-snug text-text-muted hover:text-brand">
+              <l.icon size={13} className="mt-0.5 shrink-0 text-text-faint" />
+              <span className="min-w-0 break-words">{l.label}</span>
             </Link>
           </li>
         ))}
@@ -263,8 +266,8 @@ function LinkGroup({ title, links }: { title?: string; links: QuickLink[] }) {
 }
 
 export function ProductArea({ type = 0 }: { type?: 0 | 1 }) {
-  const { data: summary } = useProductAreaSummary()
-  const { data: categories } = useCategories(0)
+  const { data: summary, isLoading: summaryLoading } = useProductAreaSummary()
+  const { data: categories, isLoading: categoriesLoading } = useCategories(0)
 
   const categoryData = useMemo(
     () =>
@@ -278,8 +281,9 @@ export function ProductArea({ type = 0 }: { type?: 0 | 1 }) {
   const n = (v: number | undefined) => (v === undefined ? '—' : count(v))
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    // the page fills the screen: the second row takes the height left under the charts (at least 400px), so the table's pager stays in view
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
           <Box size={20} className="text-brand" /> {type ? 'Services area' : 'Product area'}
         </h2>
@@ -293,7 +297,7 @@ export function ProductArea({ type = 0 }: { type?: 0 | 1 }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid shrink-0 grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
         <Tile to={ROUTES.productList} title="Products" value={n(summary?.counts.products)} sub="Total products" icon={Package} tone="blue" />
         <Tile to={ROUTES.serviceList} title="Services" value={n(summary?.counts.services)} sub="Total services" icon={Cog} tone="grey" />
         <Tile to={ROUTES.productList} title="On sale" value={n(summary?.counts.to_sell)} sub="Products and services on sale" icon={Tags} tone="green" />
@@ -302,37 +306,45 @@ export function ProductArea({ type = 0 }: { type?: 0 | 1 }) {
         <Tile to={ROUTES.productTags} title="Tags/categories" value={n(summary?.categories)} sub="Product categories" icon={FolderTree} tone="amber" />
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-3">
-        <div className="space-y-3 lg:col-span-2">
-          <Panel icon={BarChart3} title="Top 10 products by stock value">
-            <TopStockChart />
-          </Panel>
-          <Panel
-            icon={History}
-            title={type ? 'Latest 15 recorded services' : 'Latest 15 recorded products'}
-            bodyClass="p-3"
-            action={
-              <Link to={type ? ROUTES.serviceList : ROUTES.productList} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-text-muted hover:text-brand">
-                Full list <ArrowRight size={14} />
-              </Link>
-            }
-          >
+      {/* Row 1: the three charts side by side, one height. Row 2: the latest list beside quick links and reports, sized to the screen;
+          the list and the links column scroll inside themselves (the list keeps its header and pager in view). */}
+      <div className="grid shrink-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <Panel icon={BarChart3} title="Top 10 products by stock value" bodyClass="flex flex-col justify-center p-3">
+          <TopStockChart />
+        </Panel>
+        <Panel icon={PieChartIcon} title="Product/Service ratio" bodyClass="flex flex-col justify-center p-4">
+          <Donut
+            loading={summaryLoading}
+            data={[
+              { name: 'Products', value: summary?.counts.products ?? 0 },
+              { name: 'Services', value: summary?.counts.services ?? 0 },
+            ]}
+          />
+        </Panel>
+        <Panel icon={FolderTree} title="Category distribution" bodyClass="flex flex-col justify-center p-4">
+          <Donut data={categoryData} loading={categoriesLoading} legend="right" />
+        </Panel>
+      </div>
+
+      <div className="grid shrink-0 grid-cols-1 gap-3 lg:min-h-[400px] lg:shrink lg:flex-1 lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)]">
+        <Panel
+          icon={History}
+          title={type ? 'Latest 15 recorded services' : 'Latest 15 recorded products'}
+          className="lg:col-span-2"
+          bodyClass="relative flex h-[520px] flex-col lg:h-auto"
+          action={
+            <Link to={type ? ROUTES.serviceList : ROUTES.productList} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-text-muted hover:text-brand">
+              Full list <ArrowRight size={14} />
+            </Link>
+          }
+        >
+          {/* out of the flow on wide screens, so the rows never make the row taller than the screen; the list's own frame is dropped */}
+          <div className="flex min-h-0 flex-1 flex-col lg:absolute lg:inset-0 [&>section]:rounded-none [&>section]:border-0">
             <LatestTable key={type} type={type} />
-          </Panel>
-        </div>
-        <div className="space-y-3">
-          <Panel icon={PieChartIcon} title="Product/service ratio">
-            <Donut
-              data={[
-                { name: 'Products', value: summary?.counts.products ?? 0 },
-                { name: 'Services', value: summary?.counts.services ?? 0 },
-              ]}
-            />
-          </Panel>
-          <Panel icon={FolderTree} title="Category distribution">
-            <Donut data={categoryData} />
-          </Panel>
-          <Panel icon={Zap} title="Quick links">
+          </div>
+        </Panel>
+        <div className="soft-scrollbar flex min-h-0 min-w-0 flex-col gap-3 lg:overflow-y-auto">
+          <Panel icon={Zap} title="Quick links" className="!h-auto shrink-0">
             {type ? (
               <LinkGroup title="Services" links={SERVICE_LINKS} />
             ) : (
@@ -342,7 +354,7 @@ export function ProductArea({ type = 0 }: { type?: 0 | 1 }) {
               </>
             )}
           </Panel>
-          <Panel icon={LineChart} title="Reports">
+          <Panel icon={LineChart} title="Reports" className="!h-auto shrink-0 lg:flex-1">
             <LinkGroup links={REPORTS} />
           </Panel>
         </div>

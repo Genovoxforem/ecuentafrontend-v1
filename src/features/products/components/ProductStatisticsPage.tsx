@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Info, RefreshCw } from 'lucide-react'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
@@ -40,7 +40,7 @@ const selectCls = 'w-full text-sm rounded-md border border-input-border bg-input
 
 // labels: one per point (e.g. "Nov 25" for a rolling twelve months); without
 // them the points are read as January–December.
-export function StatMiniChart({ series, color, labels, title }: { series: ProductStatSeries; color: string; labels?: string[] | null; title?: string }) {
+export function StatMiniChart({ series, color, labels, title, height = 140 }: { series: ProductStatSeries; color: string; labels?: string[] | null; title?: string; height?: number }) {
   const data = series.monthly.map((v, i) => ({ month: labels?.[i] ?? MONTHS[i] ?? String(i + 1), value: v }))
   return (
     <Card>
@@ -56,7 +56,8 @@ export function StatMiniChart({ series, color, labels, title }: { series: Produc
           </>
         )}
       </div>
-      <ResponsiveContainer width="100%" height={140}>
+      {/* fills the card: the cards share the screen height under the filters (140px each on a phone) */}
+      <ResponsiveContainer width="100%" height={height}>
         <BarChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
           <XAxis dataKey="month" stroke="var(--color-text-faint)" fontSize={10.5} tickLine={false} axisLine={false} interval={0} />
           <Tooltip
@@ -90,10 +91,25 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
   // the live list is sorted by name, with "- Without tag/category -" last
   const tagOptions = [...(categories?.items ?? [])].sort((a, b) => a.fullLabel.localeCompare(b.fullLabel))
   const series = data?.series
+  // The charts share the height left under the pinned filters, so the page does not scroll on a desktop screen. Each chart gets a pixel height
+  // (recharts needs one to draw in); a phone keeps 140px charts and scrolls.
+  const areaRef = useRef<HTMLDivElement>(null)
+  const [area, setArea] = useState({ h: 0, w: 0 })
+  useEffect(() => {
+    const el = areaRef.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setArea({ h: Math.floor(e.contentRect.height), w: Math.floor(e.contentRect.width) }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [series?.length])
+  const rows = Math.ceil((series?.length ?? 0) / 2)
+  const CARD_CHROME = 42 // card padding (4px in the app themes) + title line + its gap
+  const chartHeight = area.w >= 720 && rows > 0 && area.h > 0 ? Math.max(72, Math.floor((area.h - 12 * (rows - 1)) / rows) - CARD_CHROME) : 140
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-1 border-b border-border">
+    // the page fits the screen: the filters stay pinned at the top, the charts share the height left (they scroll only on a small screen)
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex shrink-0 items-center gap-1 border-b border-border">
         {(
           [
             ['chart', 'Chart'],
@@ -115,6 +131,8 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
         <ProductPopularityPanel />
       ) : (
         <>
+          {/* -top-6 / -mx-6 cancel the page padding so the bar sticks flush to the top of the scrolling area */}
+          <div className="sticky -top-6 z-10 -mx-6 shrink-0 space-y-2 bg-surface px-6 pb-2 pt-1">
           <Card className="!h-auto">
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] items-end gap-3">
               <label className="flex flex-col gap-1">
@@ -176,9 +194,6 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
             ))}
           </div>
 
-          {isError && <LegacyErrorCard title="Couldn't load statistics" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}
-          {isLoading && <LegacyLoadingCard label="Loading statistics…" />}
-
           {data && (
             <p className="flex items-center gap-1.5 text-xs text-text-faint">
               <Info size={13} className="shrink-0" />
@@ -186,8 +201,12 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
               {data.covers !== null && ` · covers ${data.covers} ${type === 1 ? 'service' : 'product'}${data.covers === 1 ? '' : 's'}`}
             </p>
           )}
+          </div>
+
+          {isError && <LegacyErrorCard title="Couldn't load statistics" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}
+          {isLoading && <LegacyLoadingCard label="Loading statistics…" />}
           {data && data.skipped.length > 0 && (
-            <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning-bg px-3 py-2 text-sm text-warning-fg">
+            <div className="flex shrink-0 items-start gap-2 rounded-md border border-warning/40 bg-warning-bg px-3 py-2 text-sm text-warning-fg">
               <Info size={15} className="mt-0.5 shrink-0" />
               <p>Not shown (module off or no permission — not a zero): {data.skipped.join(', ')}.</p>
             </div>
@@ -199,10 +218,14 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
                 <p className="text-sm text-text-faint">No usage data for this selection.</p>
               </Card>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {[...series].sort((a, b) => rank(a.key) - rank(b.key)).map((s, i) => (
-                  <StatMiniChart key={s.key ?? s.label} series={s} title={s.key ? TITLES[filters.mode]?.[s.key] : undefined} labels={data?.labels} color={`var(--color-chart-${(i % 8) + 1})`} />
-                ))}
+              <div ref={areaRef} data-no-stat-shrink className="min-h-0 md:min-h-[440px] md:flex-1">
+                {/* data-no-stat-shrink: short chart cards in a grid would otherwise be taken by the theme for headline-number tiles, which shrinks
+                    every svg inside them to icon size (PageBanner findStatCards) and hid the charts' month labels */}
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {[...series].sort((a, b) => rank(a.key) - rank(b.key)).map((s, i) => (
+                    <StatMiniChart key={s.key ?? s.label} series={s} title={s.key ? TITLES[filters.mode]?.[s.key] : undefined} labels={data?.labels} height={chartHeight} color={`var(--color-chart-${(i % 8) + 1})`} />
+                  ))}
+                </div>
               </div>
             ))}
         </>

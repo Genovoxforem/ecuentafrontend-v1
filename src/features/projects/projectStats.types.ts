@@ -22,4 +22,6 @@ export interface StatsChart {
   type: 'bar' | 'line' | 'pie' | 'doughnut'
   labels: string[]
   datasets: { label: string; data: number[] }[]
+  // Under the figure in the middle of a doughnut ("Total amount" when not given).
+  centerLabel?: string
 }

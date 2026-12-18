@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { FileText } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useLanguageOptions } from '../../users/users.queries'
+import { LanguageSelect } from '../../../shared/components/forms/LanguageSelect'
 import { RealToggle } from './RealToggle'
 import { useSettingConstants } from '../settingConstants.data'
 import { SetupShell } from './SetupShell'
@@ -197,14 +198,15 @@ export function PdfSetup() {
             </select>
           </Row>
           <Row label="If you want to have some texts in your PDF duplicated in 2 different languages in the same generated PDF, you must set here this second language so generated PDF will contains 2 different languages in same page, the one chosen when generating PDF and this one (only few PDF templates support this). Keep empty for 1 language per PDF.">
-            <select value={secondLanguage} onChange={(e) => setSecondLanguage(e.target.value)} className={selectCls + ' w-56'} disabled={languagesLoading}>
-              <option value="">Select a language</option>
-              {(languages ?? []).map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
+            <LanguageSelect
+              className="w-72"
+              ariaLabel="Second language"
+              value={secondLanguage}
+              onChange={setSecondLanguage}
+              disabled={languagesLoading}
+              first={{ value: '', label: 'Select a language' }}
+              languages={(languages ?? []).map((l) => ({ value: l.code, label: l.label }))}
+            />
           </Row>
           <Row label='If the feature "Enable kits (set of several products)" of module Products is used, show details of subproducts of a kit on PDF.' bold="Enable kits (set of several products)">
             <RealToggle constName="SHOW_SUBPRODUCT_REF_IN_PDF" initial={consts.on('SHOW_SUBPRODUCT_REF_IN_PDF')} loading={!consts.ready} />

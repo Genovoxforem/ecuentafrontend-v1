@@ -1,5 +1,5 @@
-import { ExpenseReportToDispatchList } from '../../features/generalLedger/components/binding/ExpenseReportToDispatchList'
+import { BindingWorkspacePage } from '../../features/generalLedger/components/binding/BindingWorkspacePage'
 
 export function ExpenseReportToDispatchModule() {
-  return <ExpenseReportToDispatchList />
+  return <BindingWorkspacePage key="expense-toBind" kind="expense" initialTab="toBind" />
 }

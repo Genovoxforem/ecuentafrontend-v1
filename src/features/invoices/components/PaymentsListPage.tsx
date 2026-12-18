@@ -14,7 +14,8 @@ import { usePayments, type PaymentRow } from '../payments.queries'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
-const COLUMN_LABELS = ['Ref.Payment', 'Date', 'Third-Party', 'Type', 'Number', 'Bank Entry', 'Account', 'Amount']
+// the live Payments received headings (16 Dec 2026)
+const COLUMN_LABELS = ['Ref. payment', 'Date', 'Third-party', 'Type', 'Number', 'Bank entry', 'Account', 'Amount']
 
 type SortKey = 'ref' | 'paymentDate' | 'customerName' | 'paymentTypeLabel' | 'numPayment' | 'bankEntryId' | 'accountRef' | 'amount'
 
@@ -73,9 +74,23 @@ export function PaymentsListPage() {
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(15)
   const [search, setSearch] = useState('')
+  // the live column filters (16 Dec 2026): THIRD-PARTY / TYPE / ACCOUNT, each listing the values of the period's rows
+  const [party, setParty] = useState('')
+  const [type, setType] = useState('')
+  const [account, setAccount] = useState('')
 
   const rows = useMemo(() => data?.items ?? [], [data])
-  const filtered = useMemo(() => rows.filter((r) => matchesSearch(r, search)), [rows, search])
+  const distinct = (pick: (r: PaymentRow) => string | null | undefined) => [...new Set(rows.map(pick).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b))
+  const parties = distinct((r) => r.customerName)
+  const types = distinct((r) => r.paymentTypeLabel)
+  const accounts = distinct((r) => r.accountRef || r.accountName)
+  const filtered = useMemo(
+    () =>
+      rows.filter(
+        (r) => matchesSearch(r, search) && (!party || r.customerName === party) && (!type || r.paymentTypeLabel === type) && (!account || (r.accountRef || r.accountName) === account),
+      ),
+    [rows, search, party, type, account],
+  )
   const { sorted, sort, toggleSort } = useSortableRows<PaymentRow, SortKey>(filtered, sortValue)
   const pageRows = sorted.slice((page - 1) * perPage, page * perPage)
 
@@ -154,9 +169,35 @@ export function PaymentsListPage() {
                 value={search}
                 onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Search"
-                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text pl-8 pr-3 py-1.5"
+                className="w-full text-sm rounded-md border border-input-border bg-input-bg text-text !pl-8 pr-3 py-1.5"
               />
             </div>
+            {(
+              [
+                ['THIRD-PARTY', party, setParty, parties],
+                ['TYPE', type, setType, types],
+                ['ACCOUNT', account, setAccount, accounts],
+              ] as const
+            ).map(([label, value, set, list]) => (
+              <select
+                key={label}
+                aria-label={label}
+                value={value}
+                onChange={(e) => {
+                  set(e.target.value)
+                  setPage(1)
+                }}
+                className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
+              >
+                <option value="">{label}: all</option>
+                {list.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            ))}
+            <span className="text-sm text-text-faint">{filtered.length} rows</span>
             <TableExportButtons title="Payments Received From Customers" getExportData={getExportData} />
           </div>
           <div className={`flex-1 min-h-0 overflow-auto transition-opacity ${isFetching && data ? 'opacity-60' : ''}`}>

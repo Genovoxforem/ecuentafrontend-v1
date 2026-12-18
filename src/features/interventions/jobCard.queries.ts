@@ -102,10 +102,11 @@ interface ProjectOption {
 
 // fichinter/fapi/form_options.php: the Project and "Job Alloted To" dropdowns (key-authenticated JSON; the classic page
 // fills them from Dolibarr's core REST API under a per-user DOLAPIKEY, an auth scheme this app does not have). It also
-// returns statuses and contracts, which this form has no field for. The third party uses the shared customer picker.
+// returns statuses and contracts (the create form has no field for them; the list filters on the contract ref). The third party uses the shared customer picker.
 interface FapiJobCardFormOptions {
   users?: Array<{ id: number; name: string }>
   projects?: Array<{ id: number; ref: string; title: string }>
+  contracts?: Array<{ id: number; ref?: string }>
 }
 export function useJobCardFormOptions() {
   return useQuery({
@@ -115,6 +116,7 @@ export function useJobCardFormOptions() {
       return {
         users: (d.users ?? []).map((u) => ({ value: String(u.id), label: u.name })),
         projects: (d.projects ?? []).map((p): ProjectOption => ({ id: String(p.id), ref: p.ref, title: p.title })),
+        contracts: (d.contracts ?? []).map((c) => ({ id: String(c.id), ref: c.ref ?? '' })),
       }
     },
     staleTime: 1000 * 60,

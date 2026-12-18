@@ -28,6 +28,7 @@ export function JsonListPage({
   noFilters,
   rowSelect,
   searchable,
+  summary,
   load,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>
@@ -48,6 +49,8 @@ export function JsonListPage({
   rowSelect?: { selected: Set<string>; onChange: (next: Set<string>) => void }
   // A search box that filters the rows on screen, and a "Showing … entries" line under the table.
   searchable?: boolean
+  // cards or a caption drawn above the table, from the loaded table (e.g. the live summary cards)
+  summary?: (table: LegacyTable) => ReactNode
   // Reads the list: the filters, the page size and the page number come in, the table goes out.
   load: (params: Record<string, string>) => Promise<LegacyTable>
 }) {
@@ -135,6 +138,7 @@ export function JsonListPage({
         </div>
       }
     >
+      {summary?.(data)}
       <ScrollCard className={`transition-opacity ${isFetching ? 'opacity-60' : ''}`}>
         <form
           onSubmit={(e) => {

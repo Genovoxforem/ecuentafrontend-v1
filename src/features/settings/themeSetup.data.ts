@@ -1,7 +1,7 @@
 // The Theme tab of the live admin/modules.php?mode=theme (newecuenta, read 12 Dec 2026 after the approved modules unlock).
 // Reads: core/fapi/constants.php for the three constants the page stores (the theme in use, the edited theme colours, the custom colours and font)
 // and admin/fapi/modules.php for the module states its two profile cards list. Writes: the page posts action=ecx_theme_set to the classic
-// admin/modules.php (session form); no fapi saves these settings, so the React tab is read-only (bug list). The on/off state of the Lite and
+// admin/modules.php (session form); the React tab saves the same three constants with admin/fapi/const_save.php / const_delete.php. The on/off state of the Lite and
 // Payroll application profiles and the Lite counts (entries kept / protected / to hide) are not in any API either.
 
 export type Skin = 'standard' | 'indigo' | 'ocean' | 'emerald' | 'plum' | 'graphite' | 'brand' | 'frost'

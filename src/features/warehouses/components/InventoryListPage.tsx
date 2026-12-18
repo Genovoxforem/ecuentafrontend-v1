@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { RefreshCw, Search } from 'lucide-react'
 import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
 import { DateRangeFilter, NO_DATE_RANGE, rangeBounds, type DateRangeValue } from '../../../shared/components/table/DateRangeFilter'
+import { sortPageRows } from '../../../shared/autoSort'
 import { ROUTES } from '../../../routes'
 import { shortDay, useInventories, useInventoryWarehouses, type InventoryRow } from '../inventoryList.data'
 
@@ -42,7 +43,8 @@ export function InventoryListPage() {
   const { data, isLoading, isFetching, error, refetch } = useInventories({
     page: query.page,
     limit: query.per,
-    sortfield: query.sort || 't.date_creation',
+    // The line count is not a column the server can sort, so it is ordered within the page below.
+    sortfield: query.sort && query.sort !== 'lineCount' ? query.sort : 't.date_creation',
     sortorder: query.dir === 'asc' ? 'ASC' : 'DESC',
     search_all: applied.search.trim(),
     status: applied.status,
@@ -93,7 +95,7 @@ export function InventoryListPage() {
       },
       { key: 'dateInventory', header: 'Value date', sort: 't.date_inventory', cell: (r) => shortDay(r.dateInventory) },
       { key: 'dateCreation', header: 'Created', sort: 't.date_creation', cell: (r) => shortDay(r.dateCreation) },
-      { key: 'lineCount', header: 'Lines', num: true, cell: (r) => r.lineCount.toLocaleString('en-US') },
+      { key: 'lineCount', header: 'Lines', sort: true, num: true, cell: (r) => r.lineCount.toLocaleString('en-US') },
       {
         key: 'status',
         header: 'Status',
@@ -175,7 +177,7 @@ export function InventoryListPage() {
       <DataTable
         mode="server"
         columns={columns}
-        rows={isLoading ? undefined : data?.rows}
+        rows={isLoading ? undefined : query.sort === 'lineCount' ? sortPageRows(data?.rows, 'lineCount', query.dir) : data?.rows}
         loading={isLoading}
         fetching={isFetching}
         error={error}

@@ -6,6 +6,10 @@ export interface SupplierProposalRow {
   ref: string
   vendorId: number | null
   vendor: string
+  // supplier.town of the row (live column City); the row has no zip code, so live's Zip Code column stays empty here.
+  city: string
+  // note_public: the live search also matches the note
+  note: string
   // The dates as the lists print them (MM/DD/YYYY), and the same as ISO for sorting.
   validationDate: string
   validationIso: string
@@ -47,13 +51,16 @@ function rowFromFapi(p: any): SupplierProposalRow {
     ref: p.ref ?? '',
     vendorId: p.supplier?.id != null ? Number(p.supplier.id) : null,
     vendor: p.supplier?.name ?? '',
+    city: p.supplier?.town ?? '',
+    note: p.note_public ?? '',
     validationDate: usFromIso(p.date_valid),
     validationIso: typeof p.date_valid === 'string' ? p.date_valid.slice(0, 10) : '',
     plannedDelivery: usFromIso(p.date_delivery),
     plannedDeliveryIso: typeof p.date_delivery === 'string' ? p.date_delivery.slice(0, 10) : '',
     amountExclTax: Number(p.total_ht) || 0,
     amountInclTax: Number(p.total_ttc) || 0,
-    author: p.author?.name ?? p.author?.login ?? '',
+    // live prints the author's login ("Vox_admin", 18 Dec 2026)
+    author: p.author?.login ?? p.author?.name ?? '',
     status: p.status_label ?? '',
     statusCode: p.status == null ? null : Number(p.status),
     createdIso: typeof (p.date_creation ?? p.date) === 'string' ? String(p.date_creation ?? p.date).slice(0, 10) : '',
@@ -192,6 +199,10 @@ export interface NewSupplierProposalInput {
   template: string
   projectId: string
   currency: string
+  // Lines of the live one-page form: added to the new draft one by one through lines.php?action=add (the call the proposal card uses).
+  lines?: { productId?: string; description: string; qty: number; unitPriceHt: number; vatRate: number; discountPercent: number }[]
+  // "Create Proposal" = validate the draft once its lines are in (actions.php?action=validate); "Save Draft" leaves it a draft.
+  validate?: boolean
 }
 
 export function useCreateSupplierProposal() {
@@ -220,5 +231,15 @@ async function createViaFapi(input: NewSupplierProposalInput): Promise<string> {
     currency_code: input.currency || undefined,
     lines: [],
   })
-  return String(d.id)
+  const id = Number(d.id)
+  try {
+    for (const l of input.lines ?? []) {
+      await fapiPost(`${SP_BASE}/lines.php`, { id, ...(l.productId ? { product_id: Number(l.productId) } : {}), description: l.description, qty: l.qty, pu_ht: l.unitPriceHt, tva_tx: l.vatRate, remise_percent: l.discountPercent }, { action: 'add' })
+    }
+    if (input.validate) await fapiPost(`${SP_BASE}/actions.php`, { id }, { action: 'validate' })
+  } catch (e) {
+    // The draft exists: say so, so the user finishes it on its card instead of creating it twice.
+    throw new Error(`The draft was created (id ${id}), but ${e instanceof Error ? e.message : 'a later step failed'}. Open it from the list to finish it.`)
+  }
+  return String(id)
 }

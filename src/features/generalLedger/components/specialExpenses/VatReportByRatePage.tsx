@@ -1,82 +1,189 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BarChart3, ChevronLeft, ChevronRight, Loader2, Plus, Search, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Loader2, SearchCheck, X } from 'lucide-react'
 import { Card } from '../../../../shared/components/dashboard/DashboardKit'
-import { LegacyLoadingCard, LegacyErrorCard } from '../../../products/components/LegacyReportStates'
+import { TableExportButtons, type ExportTableData } from '../../../../shared/components/TableExportButtons'
+import { LegacyErrorCard } from '../../../products/components/LegacyReportStates'
 import { ROUTES } from '../../../../routes'
 import { useVatByRate, useVatRateDetail, type VatRateFilters } from '../../vatReportByRate.queries'
-import type { VatRateRow } from '../../vatReportByRate.types'
+import type { VatRateDetailRow, VatRateRow } from '../../vatReportByRate.types'
+import { KpiCard } from '../../../reports/components/ReportWidgets'
+import { formatMoney } from '../../../../utils/format'
+import { BannerNote } from '../../../../shared/components/layout/bannerSlot'
+import { liveDate, periodName, rangeOf, VatPeriodBar, VatTabs, type VatPeriodMode, type VatRange } from './VatPeriodBar'
 
-const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
-const th = 'font-medium px-3 py-2 text-xs uppercase tracking-wide text-text-faint'
-const num = 'px-3 py-2 text-right tabular-nums'
+// The live Period detail (compta/tva/quadri_detail.php, theme rates.js + tva-ui.js, read on newecuenta 18 Dec 2026), drawn the same way:
+// the period bar (opens on the current month) with "vs previous", the invoice type and the ZRA status (each change reloads at once), four cards,
+// "Sales tax by rate" (sorted by rate, an Invoices button per row, CSV / Excel / PDF / Print), "VAT share by rate" and "ZRA totals by tax type".
+// The live page reads ws_rates.php, which only answers a signed-in browser session; this page reads report_by_rate.php with the API key. On
+// 18 Dec 2026 report_by_rate.php left out one of the two 0% rows of December (11,000.00), so the totals can differ from live until the backend
+// fixes it (bug list). Not built: the live "Combine product report" box (a multicompany option that reloads the classic page; no JSON for it).
 
-// "MM/dd/yyyy-MM/dd/yyyy" (the backend's own range format) <-> two ISO dates.
-const splitPeriod = (p: string): [string, string] => {
-  const m = p.match(/^(\d{2})\/(\d{2})\/(\d{4})-(\d{2})\/(\d{2})\/(\d{4})$/)
-  return m ? [`${m[3]}-${m[1]}-${m[2]}`, `${m[6]}-${m[4]}-${m[5]}`] : ['', '']
+const th = 'px-3 py-2 text-xs font-semibold uppercase tracking-wide text-text-faint whitespace-nowrap'
+const num = 'px-3 py-2 text-right tabular-nums whitespace-nowrap'
+const inputCls = 'h-8 rounded-md border border-input-border bg-input-bg px-2 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30'
+const PAGE = 50
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const day = (s: string) => {
+  const [y, m, d] = s.split('-').map(Number)
+  return new Date(y, m - 1, d)
 }
-const joinPeriod = (a: string, b: string) => {
-  const f = (iso: string) => {
-    const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-    return m ? `${m[2]}/${m[3]}/${m[1]}` : ''
+// "MM/dd/yyyy-MM/dd/yyyy", the period format report_by_rate.php takes
+const periodParam = (r: VatRange) => {
+  const us = (s: string) => `${s.slice(5, 7)}/${s.slice(8, 10)}/${s.slice(0, 4)}`
+  return `${us(r.start)}-${us(r.end)}`
+}
+// the live previous period: one step of the preset back, a custom range by its own length in days
+function previous(mode: VatPeriodMode, r: VatRange): VatRange {
+  if (mode === 'custom') {
+    const a = day(r.start)
+    const b = day(r.end)
+    const days = Math.round((b.getTime() - a.getTime()) / 864e5) + 1
+    return { start: iso(new Date(a.getFullYear(), a.getMonth(), a.getDate() - days)), end: iso(new Date(b.getFullYear(), b.getMonth(), b.getDate() - days)) }
   }
-  return f(a) && f(b) ? `${f(a)}-${f(b)}` : ''
+  const a = day(r.start)
+  const step = mode === 'month' ? 1 : mode === 'quarter' ? 3 : 12
+  return rangeOf(mode, new Date(a.getFullYear(), a.getMonth() - step, 1))
 }
 
-// Right-hand panel — the original page's "+" offcanvas.
-function DetailDrawer({ row, filters, onClose }: { row: VatRateRow; filters: VatRateFilters; onClose: () => void }) {
-  const { data, isLoading, isError, error } = useVatRateDetail(row.detailId, filters)
+// a card's "▲ 1,234.00 (+5.0%) vs November 2026" line, as tva-ui.js kpis() writes it
+function delta(value: number, prev: number | undefined, prevLabel: string, neutral = false): ReactNode {
+  if (prev === undefined) return undefined
+  const d = value - prev
+  const pct = prev ? (d / Math.abs(prev)) * 100 : null
+  const tone = neutral || d === 0 ? 'bg-surface-hover text-text-muted' : d > 0 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={onClose}>
-      <div className="h-full w-full max-w-5xl overflow-y-auto bg-white p-5 shadow-xl dark:bg-gray-950" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-base font-bold text-text!">
-              VAT rate: {row.rate}
-              {row.code ? ` (${row.code})` : ''}
-            </h3>
-            {data?.period && <p className="text-xs text-text-muted">For the period of {data.period}</p>}
+    <>
+      <span className={`rounded px-1.5 py-0.5 font-semibold ${tone}`} title={`Previous: ${formatMoney(prev)}`}>
+        {d >= 0 ? '▲ ' : '▼ '}
+        {formatMoney(Math.abs(d))}
+        {pct !== null && Number.isFinite(pct) ? ` (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)` : ''}
+      </span>{' '}
+      vs {prevLabel}
+    </>
+  )
+}
+
+type SortDir = 'asc' | 'desc'
+function useSort<K extends string>(key: K, dir: SortDir = 'asc') {
+  const [s, set] = useState<{ key: K; dir: SortDir }>({ key, dir })
+  const toggle = (k: K) => set((c) => (c.key === k ? { key: k, dir: c.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: 'asc' }))
+  return [s, toggle] as const
+}
+function sortRows<T>(rows: T[], get: (r: T) => string | number, dir: SortDir) {
+  return [...rows].sort((a, b) => {
+    const x = get(a)
+    const y = get(b)
+    // the live table's plain comparison (numbers as numbers, text lower-cased), so "—" sorts after the letters as it does there
+    const [a1, b1] = typeof x === 'number' && typeof y === 'number' ? [x, y] : [String(x).toLowerCase(), String(y).toLowerCase()]
+    const c = a1 < b1 ? -1 : a1 > b1 ? 1 : 0
+    return dir === 'desc' ? -c : c
+  })
+}
+function SortTh({ label, on, dir, onClick, right = false }: { label: string; on: boolean; dir: SortDir; onClick: () => void; right?: boolean }) {
+  return (
+    <th className={`${th} ${right ? 'text-right' : 'text-left'}`}>
+      <button type="button" onClick={onClick} className="inline-flex items-center gap-1 font-semibold uppercase tracking-wide !p-0 !min-h-0 !text-inherit">
+        {label}
+        {on && (dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+      </button>
+    </th>
+  )
+}
+function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
+  if (pages <= 1) return null
+  return (
+    <div className="flex items-center justify-end gap-1 px-3 py-2 text-sm">
+      <button type="button" disabled={page === 0} onClick={() => onPage(page - 1)} className="grid h-7 w-7 place-items-center rounded-md border border-border disabled:opacity-40" aria-label="Previous page">
+        <ChevronLeft size={14} />
+      </button>
+      <span className="px-2 text-text-muted">
+        {page + 1} / {pages}
+      </span>
+      <button type="button" disabled={page >= pages - 1} onClick={() => onPage(page + 1)} className="grid h-7 w-7 place-items-center rounded-md border border-border disabled:opacity-40" aria-label="Next page">
+        <ChevronRight size={14} />
+      </button>
+    </div>
+  )
+}
+
+const LIVE_FORMATS = ['csv', 'excel', 'pdf', 'print'] as const
+
+// The live "Invoices" dialog (tva-ui.js drill()): the invoice lines behind one rate, sorted by date, with its own exports and a Close button.
+type LineKey = 'ref' | 'receipt' | 'party' | 'date' | 'product' | 'excl' | 'vat' | 'incl'
+function InvoicesDialog({ row, filters, vendor, sub, onClose }: { row: VatRateRow; filters: VatRateFilters; vendor: boolean; sub: string; onClose: () => void }) {
+  const { data, isLoading, isError, error } = useVatRateDetail(row.detailId, filters)
+  const [sort, toggle] = useSort<LineKey>('date')
+  const [page, setPage] = useState(0)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const title = `VAT rate: ${row.live.rateText}${row.live.code ? ` · code ${row.live.code}` : ''}`
+  const party = vendor ? 'Supplier name' : 'Customer name'
+  const cols: { k: LineKey; t: string; num?: boolean; get: (r: VatRateDetailRow) => string | number }[] = [
+    { k: 'ref', t: 'Ref', get: (r) => r.ref },
+    { k: 'receipt', t: 'ZRA receipt no', get: (r) => r.receiptNo },
+    { k: 'party', t: party, get: (r) => r.customer },
+    { k: 'date', t: 'Invoice date', get: (r) => r.date },
+    { k: 'product', t: 'Product / service', get: (r) => r.product },
+    { k: 'excl', t: 'Amount (excl. tax)', num: true, get: (r) => Number(r.excl.replace(/[^\d.-]/g, '')) || 0 },
+    { k: 'vat', t: 'VAT amount', num: true, get: (r) => Number(r.vat.replace(/[^\d.-]/g, '')) || 0 },
+    { k: 'incl', t: 'Amount (inc. tax)', num: true, get: (r) => Number(r.incl.replace(/[^\d.-]/g, '')) || 0 },
+  ]
+  const col = cols.find((c) => c.k === sort.key) ?? cols[3]
+  const rows = data ? sortRows(data.rows, col.get, sort.dir) : []
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE))
+  const cur = Math.min(page, pages - 1)
+  const exportData = (): ExportTableData => ({
+    headers: cols.map((c) => c.t),
+    rows: rows.map((r) => [r.ref, r.receiptNo, r.customer, liveDate(r.date), r.product, r.excl, r.vat, r.incl]),
+  })
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label={title}>
+      <div className="flex max-h-[90vh] w-[min(1150px,96vw)] flex-col overflow-hidden rounded-xl border border-border bg-surface-alt shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <div className="flex-1">
+            <p className="font-semibold text-text!">{title}</p>
+            <p className="text-xs text-text-muted">{sub}</p>
           </div>
+          {data && <TableExportButtons title={`vat_rate_${row.live.rate}`} getExportData={exportData} formats={[...LIVE_FORMATS]} />}
           <button type="button" onClick={onClose} className="rounded-md p-1.5 text-text-muted hover:bg-surface-hover" aria-label="Close">
             <X size={18} />
           </button>
         </div>
-        {isLoading && (
-          <div className="flex items-center gap-2 py-8 text-sm text-text-muted">
-            <Loader2 size={16} className="animate-spin" /> Loading invoice lines…
-          </div>
-        )}
-        {isError && <p className="py-6 text-sm text-danger">{error instanceof Error ? error.message : 'Could not load the lines.'}</p>}
-        {data && (
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border bg-surface text-left">
-                  <th className={th}>Ref</th>
-                  <th className={th}>Receipt No</th>
-                  <th className={th}>Customer</th>
-                  <th className={th}>Date</th>
-                  <th className={th}>Product/service</th>
-                  <th className={`${th} text-right`}>Excl. tax</th>
-                  <th className={`${th} text-right`}>VAT</th>
-                  <th className={`${th} text-right`}>Inc. tax</th>
+        <div className="min-h-0 flex-1 overflow-auto">
+          {isLoading && (
+            <div className="flex items-center gap-2 px-4 py-8 text-sm text-text-muted">
+              <Loader2 size={16} className="animate-spin" /> Loading…
+            </div>
+          )}
+          {isError && <p className="px-4 py-6 text-sm text-danger">{error instanceof Error ? error.message : 'Could not load the lines.'}</p>}
+          {data && (
+            <table data-no-sort className="w-full text-sm">
+              <thead className="sticky top-0 bg-surface">
+                <tr className="border-b border-border">
+                  {cols.map((c) => (
+                    <SortTh key={c.k} label={c.t} right={c.num} on={sort.key === c.k} dir={sort.dir} onClick={() => toggle(c.k)} />
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {data.rows.length === 0 && (
+                {rows.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-3 py-5 text-center italic text-text-faint">
-                      No invoice lines.
+                    <td colSpan={8} className="px-3 py-5 text-center text-text-faint">
+                      No lines
                     </td>
                   </tr>
                 )}
-                {data.rows.map((r, i) => (
-                  <tr key={i} className="border-b border-border last:border-0">
-                    <td className="px-3 py-2 whitespace-nowrap font-medium text-text!">{r.ref}</td>
-                    <td className="px-3 py-2 text-text-muted">{r.receiptNo || '—'}</td>
+                {rows.slice(cur * PAGE, cur * PAGE + PAGE).map((r, i) => (
+                  <tr key={`${r.ref}-${i}`} className="border-b border-border last:border-0">
+                    <td className="px-3 py-2 whitespace-nowrap text-text!">{r.ref}</td>
+                    <td className="px-3 py-2 text-text-muted">{r.receiptNo}</td>
                     <td className="px-3 py-2">
-                      {r.customerId ? (
+                      {!vendor && r.customerId && r.customerId !== '0' ? (
                         <Link to={ROUTES.customerDetail.replace(':id', r.customerId)} className="text-brand hover:underline">
                           {r.customer}
                         </Link>
@@ -84,10 +191,15 @@ function DetailDrawer({ row, filters, onClose }: { row: VatRateRow; filters: Vat
                         r.customer
                       )}
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap text-text-muted">{r.date}</td>
+                    <td className="px-3 py-2 whitespace-nowrap text-text-muted">{liveDate(r.date)}</td>
                     <td className="px-3 py-2">
-                      {r.product}
-                      {r.productRef && <span className="block text-xs text-text-faint">Ref: {r.productRef}</span>}
+                      {r.productId ? (
+                        <Link to={ROUTES.productDetail.replace(':id', r.productId)} className="text-brand hover:underline">
+                          {r.product}
+                        </Link>
+                      ) : (
+                        r.product
+                      )}
                     </td>
                     <td className={num}>{r.excl}</td>
                     <td className={num}>{r.vat}</td>
@@ -95,12 +207,10 @@ function DetailDrawer({ row, filters, onClose }: { row: VatRateRow; filters: Vat
                   </tr>
                 ))}
               </tbody>
-              {data.totals && (
+              {data.totals && rows.length > 0 && (
                 <tfoot>
-                  <tr className="border-t border-border bg-surface font-semibold text-text!">
-                    <td colSpan={5} className="px-3 py-2 text-right">
-                      Total
-                    </td>
+                  <tr className="border-t border-border font-semibold text-text!">
+                    <td colSpan={5} />
                     <td className={num}>{data.totals.excl}</td>
                     <td className={num}>{data.totals.vat}</td>
                     <td className={num}>{data.totals.incl}</td>
@@ -108,189 +218,254 @@ function DetailDrawer({ row, filters, onClose }: { row: VatRateRow; filters: Vat
                 </tfoot>
               )}
             </table>
-          </div>
-        )}
+          )}
+          <Pager page={cur} pages={pages} onPage={setPage} />
+        </div>
+        <div className="flex justify-end border-t border-border px-4 py-3">
+          <button type="button" onClick={onClose} className="rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover">
+            Close
+          </button>
+        </div>
       </div>
     </div>
   )
 }
 
-// compta/tva/quadri_detail.php — the real "SALE TAX REPORT BY RATES" (see
-// vatReportByRate.types.ts). Filters re-query the backend; search and page
-// size work on the returned rows; "+" opens that rate's invoice lines.
+type RateKey = 'rate' | 'code' | 'excl' | 'vat' | 'incl'
+type CodeKey = 'code' | 'n' | 'excl' | 'vat' | 'incl'
+
 export function VatReportByRatePage() {
-  const [applied, setApplied] = useState<VatRateFilters>({ period: '', invoiceType: 'customer', status: 'All' })
-  const [draft, setDraft] = useState<VatRateFilters | null>(null)
-  const [search, setSearch] = useState('')
-  const [pageSize, setPageSize] = useState(50)
-  const [page, setPage] = useState(0)
+  const [mode, setMode] = useState<VatPeriodMode>('month')
+  const [range, setRange] = useState<VatRange>(() => rangeOf('month', new Date()))
+  const [compare, setCompare] = useState(false)
+  const [invoiceType, setInvoiceType] = useState<'customer' | 'vendor'>('customer')
+  const [status, setStatus] = useState<'' | 'Succeed' | 'Failed'>('')
   const [open, setOpen] = useState<VatRateRow | null>(null)
-  const { data, isLoading, isFetching, isError, error, refetch } = useVatByRate(applied)
+  const [rateSort, toggleRate] = useSort<RateKey>('rate')
+  const [codeSort, toggleCode] = useSort<CodeKey>('code')
+  const [page, setPage] = useState(0)
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return (data?.rows ?? []).filter((r) => !q || [r.rate, r.code, r.excl, r.vat, r.incl].some((v) => v.toLowerCase().includes(q)))
-  }, [data, search])
+  const filters: VatRateFilters = { period: periodParam(range), invoiceType, status: status || 'All' }
+  const prevRange = previous(mode, range)
+  const prevMode: VatPeriodMode = mode
+  const { data, isLoading, isFetching, isError, error, refetch } = useVatByRate(filters)
+  const prev = useVatByRate({ ...filters, period: periodParam(prevRange) }, compare)
+  const prevTotals = compare ? prev.data?.totalValues : undefined
+  const prevLabel = periodName(prevMode, prevRange)
 
-  if (isLoading) return <LegacyLoadingCard label="Loading tax report…" />
-  if (isError || !data) return <LegacyErrorCard title="Couldn't load the tax report" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
+  const sales = invoiceType === 'customer'
+  const typeLabel = sales ? 'Customers invoices' : 'Vendors invoices'
+  const rows = useMemo(() => data?.rows ?? [], [data])
+  const t = data?.totalValues ?? { excl: 0, vat: 0, incl: 0 }
 
-  const form = draft ?? { period: data.period, invoiceType: data.invoiceType, status: data.status }
-  const patch = (p: Partial<VatRateFilters>) => setDraft({ ...form, ...p })
-  const [from, to] = splitPeriod(form.period)
-  const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const rateGet: Record<RateKey, (r: VatRateRow) => string | number> = { rate: (r) => r.live.rate, code: (r) => r.live.code, excl: (r) => r.live.excl, vat: (r) => r.live.vat, incl: (r) => r.live.incl }
+  const sortedRates = sortRows(rows, rateGet[rateSort.key], rateSort.dir)
+  const pages = Math.max(1, Math.ceil(sortedRates.length / PAGE))
   const cur = Math.min(page, pages - 1)
-  const visible = filtered.slice(cur * pageSize, cur * pageSize + pageSize)
-  const shownFrom = filtered.length === 0 ? 0 : cur * pageSize + 1
+
+  // the live ZRA totals: the rows added up per VAT code (vat_src_code, blank shown as —), with how many rate rows each has
+  const codes = useMemo(() => {
+    const m = new Map<string, { code: string; n: number; excl: number; vat: number; incl: number }>()
+    for (const r of rows) {
+      const c = r.live.taxType || '—'
+      const g = m.get(c) ?? { code: c, n: 0, excl: 0, vat: 0, incl: 0 }
+      g.n += 1
+      g.excl += r.live.excl
+      g.vat += r.live.vat
+      g.incl += r.live.incl
+      m.set(c, g)
+    }
+    return [...m.values()]
+  }, [rows])
+  const sortedCodes = sortRows(codes, (g) => g[codeSort.key], codeSort.dir)
+  const maxVat = rows.reduce((m, r) => Math.max(m, Math.abs(r.live.vat)), 0) || 1
+
+  const exportRates = (): ExportTableData => ({
+    headers: ['VAT rate', 'VAT code (ZRA tax type)', 'Amount (excl. tax)', 'VAT amount', 'Amount (inc. tax)'],
+    rows: [...sortedRates.map((r) => [r.live.rateText, r.live.code, formatMoney(r.live.excl), formatMoney(r.live.vat), formatMoney(r.live.incl)]), ['TOTAL', '', formatMoney(t.excl), formatMoney(t.vat), formatMoney(t.incl)]],
+  })
 
   return (
-    <div className="space-y-4">
-      <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-        <BarChart3 size={20} className="text-brand" /> Sale tax report by rates
-      </h2>
-
-      <Card className="!h-auto">
-        <div className="grid grid-cols-1 md:grid-cols-[1.4fr_1fr_1fr_auto] gap-4 items-end">
-          <div>
-            <p className="text-xs font-medium text-text-faint mb-1">Report period</p>
-            <div className="flex items-center gap-2">
-              <input type="date" value={from} onChange={(e) => patch({ period: joinPeriod(e.target.value, to) })} className={`${inputCls} w-full`} />
-              <span className="text-text-faint">–</span>
-              <input type="date" value={to} onChange={(e) => patch({ period: joinPeriod(from, e.target.value) })} className={`${inputCls} w-full`} />
-            </div>
-          </div>
-          <div>
-            <p className="text-xs font-medium text-text-faint mb-1">Invoice type</p>
-            <select value={form.invoiceType} onChange={(e) => patch({ invoiceType: e.target.value })} className={`${inputCls} w-full`}>
-              {data.invoiceTypeOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <p className="text-xs font-medium text-text-faint mb-1">ZRA status</p>
-            <select value={form.status} onChange={(e) => patch({ status: e.target.value })} className={`${inputCls} w-full`}>
-              {data.statusOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button
-            type="button"
-            disabled={isFetching}
-            onClick={() => {
-              setApplied(form)
-              setPage(0)
-            }}
-            className="flex items-center gap-1.5 h-9 rounded-md bg-brand px-4 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-          >
-            {isFetching && <Loader2 size={14} className="animate-spin" />} View Report
-          </button>
-        </div>
-      </Card>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <select
-          value={pageSize}
-          onChange={(e) => {
-            setPageSize(Number(e.target.value))
-            setPage(0)
-          }}
-          className={inputCls}
-        >
-          {[10, 25, 50, 100].map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
+    <div className="space-y-3">
+      <BannerNote>Sales or purchase tax per rate and code for a period, with the invoices behind each rate.</BannerNote>
+      <VatTabs active="Period detail" />
+      <VatPeriodBar
+        mode={mode}
+        range={range}
+        onChange={(m, r) => {
+          setMode(m)
+          setRange(r)
+          setPage(0)
+        }}
+      >
+        <label className="flex items-center gap-1.5 text-sm text-text-muted" title="Compare with the previous period">
+          <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> vs previous
+        </label>
+        <select aria-label="Invoices" value={invoiceType} onChange={(e) => setInvoiceType(e.target.value as 'customer' | 'vendor')} className={`${inputCls} w-48`}>
+          <option value="customer">Customers invoices</option>
+          <option value="vendor">Vendors invoices</option>
         </select>
-        <div className="relative flex-1 min-w-56 max-w-xl">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-          <input
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              setPage(0)
-            }}
-            placeholder="Search"
-            className={`${inputCls} w-full pl-9`}
-          />
-        </div>
-      </div>
+        <label className="flex items-center gap-1.5 text-sm text-text-muted" title="Fiscal submission status (zra_upload_error = 000 means accepted)">
+          ZRA status
+          <select value={status} onChange={(e) => setStatus(e.target.value as '' | 'Succeed' | 'Failed')} className={`${inputCls} w-28`}>
+            <option value="">All</option>
+            <option value="Succeed">Succeed</option>
+            <option value="Failed">Failed</option>
+          </select>
+        </label>
+      </VatPeriodBar>
 
-      <Card className="!h-auto !p-0 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-surface text-left">
-                <th className={th}>VAT rate</th>
-                <th className={th}>VAT code</th>
-                <th className={`${th} text-right`}>Amount (excl. tax)</th>
-                <th className={`${th} text-right`}>VAT amount</th>
-                <th className={`${th} text-right`}>Amount (inc. tax)</th>
-                <th className="w-12" />
-              </tr>
-            </thead>
-            <tbody>
-              {visible.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-3 py-6 text-center italic text-text-faint">
-                    No data for this period.
-                  </td>
-                </tr>
-              )}
-              {visible.map((r, i) => (
-                <tr key={`${r.detailId}-${i}`} className="border-b border-border">
-                  <td className="px-3 py-2 font-medium text-text!">{r.rate}</td>
-                  <td className="px-3 py-2 text-text-muted">{r.code || '—'}</td>
-                  <td className={num}>{r.excl}</td>
-                  <td className={num}>{r.vat}</td>
-                  <td className={num}>{r.incl}</td>
-                  <td className="px-3 py-2 text-right">
-                    <button type="button" onClick={() => setOpen(r)} title="View invoice lines" className="grid h-7 w-7 place-items-center rounded-md bg-brand text-white hover:bg-brand-hover">
-                      <Plus size={15} />
-                    </button>
-                  </td>
-                </tr>
+      {isError && <LegacyErrorCard title="Could not load the VAT report" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}
+      {isLoading && (
+        <div className="flex items-center gap-2 py-8 text-sm text-text-muted">
+          <Loader2 size={16} className="animate-spin" /> Loading…
+        </div>
+      )}
+      {data && (
+        <div className={`space-y-3 transition-opacity ${isFetching ? 'opacity-60' : ''}`}>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <KpiCard label={sales ? 'Taxable sales (excl.)' : 'Taxable purchases (excl.)'} value={`${formatMoney(t.excl)} ZMW`} sub={delta(t.excl, prevTotals?.excl, prevLabel)} tone="blue" />
+            <KpiCard label={sales ? 'Output VAT' : 'Input VAT'} value={`${formatMoney(t.vat)} ZMW`} sub={delta(t.vat, prevTotals?.vat, prevLabel, true)} tone="green" />
+            <KpiCard label="Amount (inc. tax)" value={`${formatMoney(t.incl)} ZMW`} sub={delta(t.incl, prevTotals?.incl, prevLabel)} tone="amber" />
+            <KpiCard
+              label="Effective VAT rate"
+              value={`${(t.excl ? (t.vat / t.excl) * 100 : 0).toFixed(2)}%`}
+              sub={prevTotals ? delta(t.excl ? (t.vat / t.excl) * 100 : 0, prevTotals.excl ? (prevTotals.vat / prevTotals.excl) * 100 : 0, prevLabel, true) : undefined}
+              tone="rose"
+            />
+          </div>
+
+          <Card className="!h-auto !p-0 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
+              <p className="text-sm">
+                <span className="font-semibold text-text!">{sales ? 'Sales' : 'Purchases'} tax by rate</span>{' '}
+                <span className="text-text-muted">validated invoices (status 1, 2), invoice date in period</span>
+              </p>
+              <TableExportButtons title={`${sales ? 'Sales' : 'Purchases'} VAT by rate`} getExportData={exportRates} formats={[...LIVE_FORMATS]} />
+            </div>
+            <div className="overflow-x-auto">
+              <table data-no-sort className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border">
+                    <SortTh label="VAT rate" right on={rateSort.key === 'rate'} dir={rateSort.dir} onClick={() => toggleRate('rate')} />
+                    <SortTh label="VAT code (ZRA tax type)" on={rateSort.key === 'code'} dir={rateSort.dir} onClick={() => toggleRate('code')} />
+                    <SortTh label="Amount (excl. tax)" right on={rateSort.key === 'excl'} dir={rateSort.dir} onClick={() => toggleRate('excl')} />
+                    <SortTh label="VAT amount" right on={rateSort.key === 'vat'} dir={rateSort.dir} onClick={() => toggleRate('vat')} />
+                    <SortTh label="Amount (inc. tax)" right on={rateSort.key === 'incl'} dir={rateSort.dir} onClick={() => toggleRate('incl')} />
+                    <th className="w-px" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-6 text-center text-text-faint">
+                        No invoice in this period
+                      </td>
+                    </tr>
+                  )}
+                  {sortedRates.slice(cur * PAGE, cur * PAGE + PAGE).map((r, i) => (
+                    <tr key={`${r.detailId}-${i}`} className="border-b border-border">
+                      <td className={`${num} text-text!`}>{r.live.rateText}</td>
+                      <td className="px-3 py-2 text-text!">{r.live.code}</td>
+                      <td className={num}>{formatMoney(r.live.excl)}</td>
+                      <td className={num}>{formatMoney(r.live.vat)}</td>
+                      <td className={num}>{formatMoney(r.live.incl)}</td>
+                      <td className="px-3 py-1.5 text-right">
+                        <button type="button" onClick={() => setOpen(r)} title="Show the invoice lines" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border px-2.5 py-1 text-xs font-medium text-text hover:bg-surface-hover">
+                          <SearchCheck size={14} /> Invoices
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                {rows.length > 0 && (
+                  <tfoot>
+                    <tr className="font-semibold text-text!">
+                      <td className={num}>TOTAL</td>
+                      <td />
+                      <td className={num}>{formatMoney(t.excl)}</td>
+                      <td className={num}>{formatMoney(t.vat)}</td>
+                      <td className={num}>{formatMoney(t.incl)}</td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+            <Pager page={cur} pages={pages} onPage={setPage} />
+          </Card>
+
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <Card className="!h-auto">
+              <p className="mb-2.5 text-sm font-semibold text-text!">VAT share by rate</p>
+              {rows.length === 0 && <p className="text-sm text-text-muted">No VAT lines.</p>}
+              {rows.map((r, i) => (
+                <div key={`${r.detailId}-${i}`} className="mb-2.5 last:mb-0">
+                  <div className="flex justify-between gap-2 text-sm">
+                    <span className="text-text!">
+                      {r.live.rateText}
+                      {r.live.code && <span className="text-text-muted"> {r.live.code}</span>}
+                    </span>
+                    <b className="tabular-nums text-text!">{formatMoney(r.live.vat)}</b>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-hover" role="img" aria-label={`${r.live.rateText} ${r.live.code}: ${formatMoney(r.live.vat)}`}>
+                    <div className="h-full origin-left rounded-full bg-emerald-500" style={{ transform: `scaleX(${(Math.abs(r.live.vat) / maxVat).toFixed(4)})` }} />
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-text-muted">
+                    Taxable {formatMoney(r.live.excl)}
+                    {t.vat ? ` · ${((r.live.vat / t.vat) * 100).toFixed(1)}% of VAT` : ''}
+                  </p>
+                </div>
               ))}
-            </tbody>
-            {data.totals && (
-              <tfoot>
-                <tr className="bg-surface font-semibold text-text!">
-                  <td colSpan={2} className="px-3 py-2">
-                    TOTAL
-                  </td>
-                  <td className={num}>{data.totals.excl}</td>
-                  <td className={num}>{data.totals.vat}</td>
-                  <td className={num}>{data.totals.incl}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            )}
-          </table>
+            </Card>
+            <Card className="!h-auto !p-0 overflow-hidden">
+              <p className="px-4 pb-1 pt-3 text-sm font-semibold text-text!">ZRA totals by tax type</p>
+              <table data-no-sort className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border">
+                    <SortTh label="Tax type" on={codeSort.key === 'code'} dir={codeSort.dir} onClick={() => toggleCode('code')} />
+                    <SortTh label="Rates" right on={codeSort.key === 'n'} dir={codeSort.dir} onClick={() => toggleCode('n')} />
+                    <SortTh label="Taxable" right on={codeSort.key === 'excl'} dir={codeSort.dir} onClick={() => toggleCode('excl')} />
+                    <SortTh label="VAT" right on={codeSort.key === 'vat'} dir={codeSort.dir} onClick={() => toggleCode('vat')} />
+                    <SortTh label="Total" right on={codeSort.key === 'incl'} dir={codeSort.dir} onClick={() => toggleCode('incl')} />
+                  </tr>
+                </thead>
+                <tbody>
+                  {codes.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-6 text-center text-text-faint">
+                        No invoice in this period
+                      </td>
+                    </tr>
+                  )}
+                  {sortedCodes.map((g) => (
+                    <tr key={g.code} className="border-b border-border">
+                      <td className="px-3 py-2 text-text!">{g.code}</td>
+                      <td className={num}>{g.n}</td>
+                      <td className={num}>{formatMoney(g.excl)}</td>
+                      <td className={num}>{formatMoney(g.vat)}</td>
+                      <td className={num}>{formatMoney(g.incl)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                {codes.length > 0 && (
+                  <tfoot>
+                    <tr className="font-semibold text-text!">
+                      <td className="px-3 py-2">Total</td>
+                      <td />
+                      <td className={num}>{formatMoney(t.excl)}</td>
+                      <td className={num}>{formatMoney(t.vat)}</td>
+                      <td className={num}>{formatMoney(t.incl)}</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </Card>
+          </div>
         </div>
-      </Card>
+      )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-text-muted">
-        <span>
-          Showing {shownFrom} to {Math.min(filtered.length, cur * pageSize + pageSize)} of {filtered.length} entries
-        </span>
-        <div className="flex items-center gap-1">
-          <button type="button" disabled={cur === 0} onClick={() => setPage(cur - 1)} className="grid h-8 w-8 place-items-center rounded-md border border-border disabled:opacity-40">
-            <ChevronLeft size={15} />
-          </button>
-          <span className="grid h-8 min-w-8 place-items-center rounded-md bg-brand px-2 text-white">{cur + 1}</span>
-          <button type="button" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)} className="grid h-8 w-8 place-items-center rounded-md border border-border disabled:opacity-40">
-            <ChevronRight size={15} />
-          </button>
-        </div>
-      </div>
-
-      {open && <DetailDrawer row={open} filters={applied.period ? applied : { ...applied, period: data.period }} onClose={() => setOpen(null)} />}
+      {open && <InvoicesDialog row={open} filters={filters} vendor={!sales} sub={`${typeLabel} · ${periodName(mode, range)}`} onClose={() => setOpen(null)} />}
     </div>
   )
 }

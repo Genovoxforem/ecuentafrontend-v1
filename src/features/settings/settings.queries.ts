@@ -71,6 +71,8 @@ export interface CompanyAccountDetails {
   tpin: string
   branchCode: string
   country: string
+  // The company name (KASAMAFLAMES on newecuenta, 17 Dec 2026: the same name live's desktop-notification prompt shows).
+  name: string
   // The dictionary id of the country (239 = Zambia on newecuenta): what the Company page's Country select holds.
   countryId: number | null
   // The company time zone (core/fapi/company.php timezone = MAIN_SERVER_TZ). /api/general/ always answers "UTC" (BUG-69).
@@ -83,12 +85,32 @@ export interface CompanyAccountDetails {
   phone: string
   vrn: string
   vatId: string
+  // The read-only ZRA registration the classic Zra Info tab prints (core/fapi/company.php `zra` block, fapi round 15, 17 Dec 2026; llx_zra_initializer.data), null when the server sends none.
+  zra: CompanyZraInfo | null
+}
+
+export interface CompanyZraInfo {
+  tpin: string
+  taxPayerName: string
+  sdcId: string
+  mrcNo: string
+  branchCode: string
+  lastInvoiceNo: string
+  lastPurchaseInvoiceNo: string
+  lastSalesInvoiceNo: string
+  address: string
+  province: string
+  jurisdiction: string
+  town: string
+  mobile: string
+  email: string
 }
 
 // core/fapi/company.php carries the company's TPIN, branch code and country (key-authenticated JSON); /api/general/ omits
 // them, and the company time zone. The classic account summary (admin/company.php) is no longer read.
 async function fetchCompanyAccountDetails(): Promise<CompanyAccountDetails> {
   const d = await fapiGet<{
+    name?: string
     tpin?: string
     branch_code?: string
     country?: { id?: number; name?: string } | null
@@ -100,8 +122,12 @@ async function fetchCompanyAccountDetails(): Promise<CompanyAccountDetails> {
     phone?: string
     vrn?: string
     tva_intra?: string
+    zra?: Record<string, string | null> | null
   }>('/core/fapi/company.php')
+  const z = d.zra
+  const zs = (k: string) => (z?.[k] ?? '').trim()
   return {
+    name: d.name ?? '',
     tpin: d.tpin ?? '',
     branchCode: d.branch_code ?? '',
     country: d.country?.name ?? '',
@@ -114,6 +140,24 @@ async function fetchCompanyAccountDetails(): Promise<CompanyAccountDetails> {
     phone: d.phone ?? '',
     vrn: d.vrn ?? '',
     vatId: d.tva_intra ?? '',
+    zra: z
+      ? {
+          tpin: zs('tpin'),
+          taxPayerName: zs('tax_payer_name'),
+          sdcId: zs('sdc_id'),
+          mrcNo: zs('mrc_no'),
+          branchCode: zs('branch_code'),
+          lastInvoiceNo: zs('last_invoice_no'),
+          lastPurchaseInvoiceNo: zs('last_purchase_invoice_no'),
+          lastSalesInvoiceNo: zs('last_sales_invoice_no'),
+          address: zs('address'),
+          province: zs('province'),
+          jurisdiction: zs('jurisdiction'),
+          town: zs('town'),
+          mobile: zs('mobile'),
+          email: zs('email'),
+        }
+      : null,
   }
 }
 
