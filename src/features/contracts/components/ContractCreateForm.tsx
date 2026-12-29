@@ -6,7 +6,7 @@ import { ROUTES } from '../../../routes'
 import { Card, SectionHeading } from '../../../shared/components/dashboard/DashboardKit'
 import { StickyFormShell, WizardStep } from '../../../shared/components/layout/StickyFormShell'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
-import type { SearchableSelectOption } from '../../../shared/components/forms/SearchableSelect'
+import { SearchableSelect, type SearchableSelectOption } from '../../../shared/components/forms/SearchableSelect'
 import { Avatar } from '../../../shared/components/Avatar'
 import { useCustomerOptions } from '../../customers/customerOptions'
 import { useCustomerDetail } from '../../customers/customerDetail.queries'
@@ -159,6 +159,8 @@ function ContractCreateFormBody({ fixedCustomerId, backTo, initialLines }: Contr
   const { data: usersSummary, isLoading: usersLoading } = useUsersSummary()
   const { data: projects, isLoading: projectsLoading } = useProjectOptions()
   const createContract = useCreateContract()
+  // live step 3 "Validate contract" (unticked = a draft contract)
+  const [validateOpt, setValidateOpt] = useState(false)
   const navigate = useNavigate()
   const listLink = backTo ?? ROUTES.contractList
 
@@ -282,283 +284,306 @@ function ContractCreateFormBody({ fixedCustomerId, backTo, initialLines }: Contr
     }
   }
 
+  // Live contract-wizard.js: Next from step 1 checks the customer and the two required sales representatives, Next from step 2 needs a line.
+  function canLeaveStep(step: number) {
+    setFormError('')
+    if (step === 0) {
+      if (!thirdPartyId) {
+        setFormError('Third-party is required.')
+        return false
+      }
+      if (!followUpRepId || !signatureRepId) {
+        setFormError('Both the following-up and the signing sales representative are required.')
+        return false
+      }
+    }
+    if (step === 1 && filledLines.length === 0) {
+      setFormError('Please add at least one service line.')
+      return false
+    }
+    return true
+  }
+  const customerName = fixedCustomerId ? fixedCustomer?.name ?? '' : customers?.find((c) => c.id === thirdPartyId)?.name ?? ''
+
   return (
     <StickyFormShell
-      // contrat/index_v2.php is a step page on the live server too (newecuenta 10 Dec 2026): "Contract basics" (Customer & terms), "Services"
-      // (Contract lines) and "Review and complete" (Confirm & create); the third step has not been opened there, so it is not copied.
-      wizard={[{ title: 'Contract basics', subtitle: 'Customer & terms' }, { title: 'Services', subtitle: 'Contract lines' }]}
+      // contrat/index_v2.php (newecuenta 28 Dec 2026): three steps "Customer & terms", "Contract lines", "Confirm & create" (Previous / Next,
+      // then "Create Contract"), the Order Summary, Totals and Notes cards beside every step.
+      wizard={[
+        { title: 'Contract basics', subtitle: 'Customer & terms' },
+        { title: 'Services', subtitle: 'Contract lines' },
+        { title: 'Review and complete', subtitle: 'Confirm & create' },
+      ]}
+      canLeaveStep={canLeaveStep}
       header={<></>}
       footerLeft={
-        <Link to={listLink} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-          <X size={14} /> Cancel
-        </Link>
-      }
-      footerRight={
         <>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => handleSubmit(false)}
-            className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-60"
-          >
-            Save As Draft
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => handleSubmit(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-          >
-            {pending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Create Contract
-          </button>
+          <Link to={listLink} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
+            <X size={14} /> Cancel
+          </Link>
+          <div className="text-xs text-text-muted">
+            <div>Total Amount: {formatMoney(totals.excl + totals.tax)}</div>
+            <div className="text-text-faint">Total Lines: {filledLines.length}</div>
+          </div>
         </>
       }
+      footerRight={
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => handleSubmit(validateOpt)}
+          className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
+        >
+          {pending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Create Contract
+        </button>
+      }
     >
-      <WizardStep n={0}>
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-stretch">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
         <div className="space-y-4 min-w-0">
-          <Card className="!h-auto">
-            <SectionHeading icon={FileText}>Customer &amp; Contract Details</SectionHeading>
-            <p className="text-xs text-text-faint mt-0.5">Customer, references, date &amp; project</p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-4 mt-3">
-              <Field label="Third-party" required>
-                {fixedCustomerId ? (
-                  <div className={`${inputClasses} flex items-center gap-2`}>
-                    <Avatar name={fixedCustomer?.name ?? ''} size={20} color="bg-brand" />
-                    {fixedCustomer ? (
-                      <Link to={ROUTES.customerDetail.replace(':id', fixedCustomerId)} className="text-brand hover:underline">
-                        {fixedCustomer.name}
-                      </Link>
-                    ) : (
-                      <span className="text-text-faint">Loading…</span>
-                    )}
+          <WizardStep n={0}>
+            <Card className="!h-auto">
+              <SectionHeading icon={FileText}>Customer &amp; Contract Details</SectionHeading>
+              <p className="text-xs text-text-faint mt-0.5">Customer, references, date &amp; project</p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-4 mt-3">
+                <Field label="Third-party" required>
+                  {fixedCustomerId ? (
+                    <div className={`${inputClasses} flex items-center gap-2`}>
+                      <Avatar name={fixedCustomer?.name ?? ''} size={20} color="bg-brand" />
+                      {fixedCustomer ? (
+                        <Link to={ROUTES.customerDetail.replace(':id', fixedCustomerId)} className="text-brand hover:underline">
+                          {fixedCustomer.name}
+                        </Link>
+                      ) : (
+                        <span className="text-text-faint">Loading…</span>
+                      )}
+                    </div>
+                  ) : (
+                    <SearchableSelect
+                      ariaLabel="Third-party"
+                      value={thirdPartyId}
+                      onChange={setThirdPartyId}
+                      options={(customers ?? []).map((c) => ({ value: c.id, label: c.name, keywords: `${c.ref} ${c.tpin} ${c.phone}` }))}
+                      placeholder={customersLoading ? 'Loading…' : 'Search customer by name, TPIN or phone'}
+                    />
+                  )}
+                </Field>
+                <Field label="Ref. customer">
+                  <input type="text" value={refCustomer} onChange={(e) => setRefCustomer(e.target.value)} className={inputClasses} />
+                </Field>
+                <Field label="Ref. vendor">
+                  <input type="text" value={refVendor} onChange={(e) => setRefVendor(e.target.value)} className={inputClasses} />
+                </Field>
+                <Field label="Date" required>
+                  <div className="flex items-center gap-2">
+                    <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClasses} />
+                    <button type="button" onClick={() => setDate(today)} className="shrink-0 rounded-md border border-input-border px-3 py-2 text-sm text-text-muted hover:bg-surface-hover">
+                      Now
+                    </button>
                   </div>
-                ) : (
-                  <select value={thirdPartyId} onChange={(e) => setThirdPartyId(e.target.value)} className={inputClasses}>
-                    <option value="">{customersLoading ? 'Loading…' : 'Select a third party'}</option>
-                    {customers?.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
+                </Field>
+                <Field label="Project">
+                  <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={inputClasses}>
+                    <option value="">{projectsLoading ? 'Loading…' : 'Select a project'}</option>
+                    {projects?.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title} ({p.ref})
                       </option>
                     ))}
                   </select>
-                )}
-              </Field>
-              <Field label="Ref. customer">
-                <input type="text" value={refCustomer} onChange={(e) => setRefCustomer(e.target.value)} className={inputClasses} />
-              </Field>
-              <Field label="Ref. vendor">
-                <input type="text" value={refVendor} onChange={(e) => setRefVendor(e.target.value)} className={inputClasses} />
-              </Field>
-              <Field label="Date" required>
-                <div className="flex items-center gap-2">
-                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClasses} />
-                  <button type="button" onClick={() => setDate(today)} className="shrink-0 rounded-md border border-input-border px-3 py-2 text-sm text-text-muted hover:bg-surface-hover">
-                    Now
-                  </button>
+                </Field>
+              </div>
+            </Card>
+            <Card className="!h-auto">
+              <SectionHeading icon={Users}>Additional Information</SectionHeading>
+              <p className="text-xs text-text-faint mt-0.5">Sales representatives &amp; support</p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-4 mt-3">
+                <RepField label="Sales representative following-up contract" required userId={followUpRepId} onChange={setFollowUpRepId} options={userOptions} loading={usersLoading} />
+                <RepField label="Sales representative signing contract" required userId={signatureRepId} onChange={setSignatureRepId} options={userOptions} loading={usersLoading} />
+                <RepField label="Sales representative following-up contract (Support)" userId={supportRepId} onChange={setSupportRepId} options={userOptions} loading={usersLoading} />
+              </div>
+            </Card>
+          </WizardStep>
+          <WizardStep n={1}>
+            <Card className="!p-0 !h-auto overflow-hidden min-w-0">
+              <div className="flex items-center justify-between p-4 border-b border-border">
+                <div>
+                  <SectionHeading icon={ListChecks}>Item Table</SectionHeading>
+                  <p className="text-xs text-text-faint mt-0.5">Add services to this contract</p>
                 </div>
-              </Field>
-              <Field label="Project">
-                <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={inputClasses}>
-                  <option value="">{projectsLoading ? 'Loading…' : 'Select a project'}</option>
-                  {projects?.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.title} ({p.ref})
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            </div>
-          </Card>
-
-          <Card className="!h-auto">
-            <SectionHeading icon={Users}>Additional Information</SectionHeading>
-            <p className="text-xs text-text-faint mt-0.5">Sales representatives &amp; support</p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-4 mt-3">
-              <RepField label="Sales representative following-up contract" required userId={followUpRepId} onChange={setFollowUpRepId} options={userOptions} loading={usersLoading} />
-              <RepField label="Sales representative signing contract" required userId={signatureRepId} onChange={setSignatureRepId} options={userOptions} loading={usersLoading} />
-              <RepField label="Sales representative following-up contract (Support)" userId={supportRepId} onChange={setSupportRepId} options={userOptions} loading={usersLoading} />
-            </div>
-          </Card>
+                <button
+                  type="button"
+                  onClick={() => setLines((prev) => [...prev, newLine()])}
+                  className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-text hover:bg-surface-hover"
+                >
+                  <Plus size={13} /> Add line
+                </button>
+              </div>
+              {/* Many lines scroll inside the card (column headings stay put) and leave room for the summary under it. */}
+              <div className="overflow-auto h-[calc(100vh-525px)] min-h-[140px]">
+                <table className="w-full min-w-[1180px] text-sm">
+                  <thead className="sticky top-0 z-10">
+                    <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
+                      <th className="font-medium px-3 py-2.5 min-w-[230px]">Product/Service</th>
+                      <th className="font-medium px-3 py-2.5 min-w-[150px]">Description</th>
+                      <th className="font-medium px-3 py-2.5 w-24">Qty</th>
+                      <th className="font-medium px-3 py-2.5 w-32">VAT %</th>
+                      <th className="font-medium px-3 py-2.5 w-32">Unit Price (Excl.)</th>
+                      <th className="font-medium px-3 py-2.5 w-32">Unit Price (Inc. Tax)</th>
+                      <th className="font-medium px-3 py-2.5 w-40">Disc.</th>
+                      <th className="font-medium px-3 py-2.5 w-28 text-right">Total TTC</th>
+                      <th className="font-medium px-3 py-2.5 w-14 text-center">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((line) => {
+                      const lineTtc = lineAmounts(line).total
+                      const vatValue = vatOptions?.find((v) => v.rate === line.vatRate && (line.vatCode ? v.code === line.vatCode : true))?.value ?? ''
+                      return (
+                        <tr key={line.key} className="border-b border-border align-top">
+                          <td className="px-3 py-2 space-y-1.5">
+                            <select value={line.productId} onChange={(e) => pickProduct(line.key, e.target.value)} className={inputClasses}>
+                              <option value="">Custom line</option>
+                              {serviceOptions.length > 0 && (
+                                <optgroup label="Services">
+                                  {serviceOptions.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              {productOptions.length > 0 && (
+                                <optgroup label="Products">
+                                  {productOptions.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                            </select>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-faint">
+                              <label className="flex items-center gap-1">
+                                Start Date:
+                                <input type="date" value={line.dateStart} onChange={(e) => updateLine(line.key, { dateStart: e.target.value })} className={`${inputClasses} !w-[140px] !px-2 !py-1 text-xs`} />
+                              </label>
+                              <label className="flex items-center gap-1">
+                                End Date:
+                                <input
+                                  type="date"
+                                  value={line.dateEnd}
+                                  min={line.dateStart || undefined}
+                                  onChange={(e) => updateLine(line.key, { dateEnd: e.target.value })}
+                                  className={`${inputClasses} !w-[140px] !px-2 !py-1 text-xs`}
+                                />
+                              </label>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2">
+                            <input type="text" value={line.description} onChange={(e) => updateLine(line.key, { description: e.target.value })} placeholder="Description" className={inputClasses} />
+                          </td>
+                          <td className="px-3 py-2">
+                            <NumberField min={0} value={line.qty} onValue={(n) => updateLine(line.key, { qty: n })} className={inputClasses} />
+                          </td>
+                          <td className="px-3 py-2">
+                            {vatOptions && vatOptions.length > 0 ? (
+                              <select value={vatValue} onChange={(e) => pickVat(line.key, e.target.value)} className={inputClasses}>
+                                {vatValue === '' && <option value="">{line.vatRate}%</option>}
+                                {vatOptions.map((v) => (
+                                  <option key={v.value} value={v.value}>
+                                    {v.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <NumberField min={0} max={100} value={line.vatRate} onValue={(n) => updateLine(line.key, { vatRate: n })} className={inputClasses} />
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <NumberField min={0} step="0.01" value={line.unitPrice} onValue={(n) => updateLine(line.key, { unitPrice: n, ttcDraft: null })} className={inputClasses} />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={line.ttcDraft ?? round2(line.unitPrice * (1 + line.vatRate / 100)).toFixed(2)}
+                              onChange={(e) => setPriceTtc(line, e.target.value)}
+                              onBlur={() => updateLine(line.key, { ttcDraft: null })}
+                              className={inputClasses}
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="flex items-center gap-1">
+                              <NumberField min={0} step="0.01" value={line.discount} onValue={(n) => updateLine(line.key, { discount: n })} className={inputClasses} />
+                              <select
+                                value={line.discountType}
+                                onChange={(e) => updateLine(line.key, { discountType: e.target.value as 'percent' | 'fixed' })}
+                                title="% takes a percentage off; P takes a fixed amount off"
+                                className={`${inputClasses} !w-16 shrink-0`}
+                              >
+                                <option value="percent">%</option>
+                                <option value="fixed">P</option>
+                              </select>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums text-text!">{formatMoney(lineTtc)}</td>
+                          <td className="px-2 py-2 text-center">
+                            <button
+                              type="button"
+                              title="Remove line"
+                              disabled={lines.length === 1}
+                              onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
+                              className="p-1.5 rounded-md text-text-faint hover:bg-surface-hover hover:text-danger disabled:opacity-30 disabled:cursor-not-allowed"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </WizardStep>
+          <WizardStep n={2}>
+            <Card className="!h-auto">
+              <h2 data-banner-keep className="text-base font-semibold text-text!">Review and complete</h2>
+              <p className="mt-3 text-sm text-text">
+                {customerName} · {filledLines.length} service(s) · {formatMoney(totals.excl + totals.tax)} ZMW
+              </p>
+              <p className="mt-2 text-sm text-text-muted">Leave all options unchecked to save a draft contract.</p>
+              <div className="mt-2 divide-y divide-border">
+                <label className="flex items-start gap-3 py-3">
+                  <input type="checkbox" className="mt-1" checked={validateOpt} onChange={(e) => setValidateOpt(e.target.checked)} />
+                  <span className="text-sm text-text">
+                    Validate contract
+                    <small className="mt-1 block text-text-muted">Required before activating services or creating an invoice.</small>
+                  </span>
+                </label>
+                {/* contrat/fapi/create.php takes `validated` only: the live page's other three actions have no key API (BUG-287), so they are shown off */}
+                {[
+                  ['Activate all contract lines', 'Activate every service on this contract.'],
+                  ['Create Invoice', 'Create a linked draft invoice for all contract services.'],
+                  ['Record payment against invoice', 'Validates the invoice, including fiscal submission when enabled, then records the payment and bank entry.'],
+                ].map(([label, hint]) => (
+                  <label key={label} className="flex items-start gap-3 py-3 opacity-60" title="Not available: no key API for this action yet">
+                    <input type="checkbox" className="mt-1" disabled checked={false} readOnly />
+                    <span className="text-sm text-text">
+                      {label}
+                      <small className="mt-1 block text-text-muted">{hint} Not available in the app yet.</small>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </Card>
+          </WizardStep>
+          {formError && <p className="text-sm text-danger">{formError}</p>}
         </div>
 
-        {/* Same height as the two cards beside it: the note boxes share what is left. */}
-        <Card className="!h-full flex flex-col">
-          <SectionHeading icon={StickyNote}>Notes</SectionHeading>
-          <div className="mt-3 flex flex-1 flex-col gap-3">
-            <Field label="Note (public)" className="flex-1">
-              <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} placeholder="Add any additional notes here..." className={`${inputClasses} flex-1 min-h-[96px] resize-none`} />
-            </Field>
-            <Field label="Note (private)" className="flex-1">
-              <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} className={`${inputClasses} flex-1 min-h-[96px] resize-none`} />
-            </Field>
-          </div>
-        </Card>
-      </div>
-      </WizardStep>
-
-      <WizardStep n={1}>
-      {/* The table takes the full width; the summary cards sit on a row of their own under it. */}
-      <div className="space-y-4">
-        <Card className="!p-0 !h-auto overflow-hidden min-w-0">
-          <div className="flex items-center justify-between p-4 border-b border-border">
-            <div>
-              <SectionHeading icon={ListChecks}>Item Table</SectionHeading>
-              <p className="text-xs text-text-faint mt-0.5">Add services to this contract</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLines((prev) => [...prev, newLine()])}
-              className="flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-text hover:bg-surface-hover"
-            >
-              <Plus size={13} /> Add line
-            </button>
-          </div>
-          {/* Many lines scroll inside the card (column headings stay put) and leave room for the summary under it. */}
-          <div className="overflow-auto h-[calc(100vh-525px)] min-h-[140px]">
-            <table className="w-full min-w-[1180px] text-sm">
-              <thead className="sticky top-0 z-10">
-                <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
-                  <th className="font-medium px-3 py-2.5 min-w-[230px]">Product/Service</th>
-                  <th className="font-medium px-3 py-2.5 min-w-[150px]">Description</th>
-                  <th className="font-medium px-3 py-2.5 w-24">Qty</th>
-                  <th className="font-medium px-3 py-2.5 w-32">VAT %</th>
-                  <th className="font-medium px-3 py-2.5 w-32">Unit Price (Excl.)</th>
-                  <th className="font-medium px-3 py-2.5 w-32">Unit Price (Inc. Tax)</th>
-                  <th className="font-medium px-3 py-2.5 w-40">Disc.</th>
-                  <th className="font-medium px-3 py-2.5 w-28 text-right">Total TTC</th>
-                  <th className="font-medium px-3 py-2.5 w-14 text-center">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((line) => {
-                  const lineTtc = lineAmounts(line).total
-                  const vatValue = vatOptions?.find((v) => v.rate === line.vatRate && (line.vatCode ? v.code === line.vatCode : true))?.value ?? ''
-                  return (
-                    <tr key={line.key} className="border-b border-border align-top">
-                      <td className="px-3 py-2 space-y-1.5">
-                        <select value={line.productId} onChange={(e) => pickProduct(line.key, e.target.value)} className={inputClasses}>
-                          <option value="">Custom line</option>
-                          {serviceOptions.length > 0 && (
-                            <optgroup label="Services">
-                              {serviceOptions.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                          {productOptions.length > 0 && (
-                            <optgroup label="Products">
-                              {productOptions.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                        </select>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-faint">
-                          <label className="flex items-center gap-1">
-                            Start Date:
-                            <input type="date" value={line.dateStart} onChange={(e) => updateLine(line.key, { dateStart: e.target.value })} className={`${inputClasses} !w-[140px] !px-2 !py-1 text-xs`} />
-                          </label>
-                          <label className="flex items-center gap-1">
-                            End Date:
-                            <input
-                              type="date"
-                              value={line.dateEnd}
-                              min={line.dateStart || undefined}
-                              onChange={(e) => updateLine(line.key, { dateEnd: e.target.value })}
-                              className={`${inputClasses} !w-[140px] !px-2 !py-1 text-xs`}
-                            />
-                          </label>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2">
-                        <input type="text" value={line.description} onChange={(e) => updateLine(line.key, { description: e.target.value })} placeholder="Description" className={inputClasses} />
-                      </td>
-                      <td className="px-3 py-2">
-                        <NumberField min={0} value={line.qty} onValue={(n) => updateLine(line.key, { qty: n })} className={inputClasses} />
-                      </td>
-                      <td className="px-3 py-2">
-                        {vatOptions && vatOptions.length > 0 ? (
-                          <select value={vatValue} onChange={(e) => pickVat(line.key, e.target.value)} className={inputClasses}>
-                            {vatValue === '' && <option value="">{line.vatRate}%</option>}
-                            {vatOptions.map((v) => (
-                              <option key={v.value} value={v.value}>
-                                {v.label}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <NumberField min={0} max={100} value={line.vatRate} onValue={(n) => updateLine(line.key, { vatRate: n })} className={inputClasses} />
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <NumberField min={0} step="0.01" value={line.unitPrice} onValue={(n) => updateLine(line.key, { unitPrice: n, ttcDraft: null })} className={inputClasses} />
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={line.ttcDraft ?? round2(line.unitPrice * (1 + line.vatRate / 100)).toFixed(2)}
-                          onChange={(e) => setPriceTtc(line, e.target.value)}
-                          onBlur={() => updateLine(line.key, { ttcDraft: null })}
-                          className={inputClasses}
-                        />
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="flex items-center gap-1">
-                          <NumberField min={0} step="0.01" value={line.discount} onValue={(n) => updateLine(line.key, { discount: n })} className={inputClasses} />
-                          <select
-                            value={line.discountType}
-                            onChange={(e) => updateLine(line.key, { discountType: e.target.value as 'percent' | 'fixed' })}
-                            title="% takes a percentage off; P takes a fixed amount off"
-                            className={`${inputClasses} !w-16 shrink-0`}
-                          >
-                            <option value="percent">%</option>
-                            <option value="fixed">P</option>
-                          </select>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-text!">{formatMoney(lineTtc)}</td>
-                      <td className="px-2 py-2 text-center">
-                        <button
-                          type="button"
-                          title="Remove line"
-                          disabled={lines.length === 1}
-                          onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
-                          className="p-1.5 rounded-md text-text-faint hover:bg-surface-hover hover:text-danger disabled:opacity-30 disabled:cursor-not-allowed"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-
-        {/* Totals in the bottom-left corner and the order summary in the bottom-right, under the table. */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-          <Card className="!h-full">
-            <SectionHeading icon={Layers}>Totals</SectionHeading>
-            <div className="grid grid-cols-2 gap-3 mt-3">
-              <div className="rounded-lg bg-surface px-3 py-3 text-center">
-                <p className="text-xs text-text-muted">Total Quantity</p>
-                <p className="text-xl font-bold text-text! tabular-nums">{totals.qty}</p>
-              </div>
-              <div className="rounded-lg bg-surface px-3 py-3 text-center">
-                <p className="text-xs text-text-muted">Items</p>
-                <p className="text-xl font-bold text-text! tabular-nums">{filledLines.length}</p>
-              </div>
-            </div>
-          </Card>
-          <Card className="!h-full">
+        <div className="space-y-4">
+          <Card className="!h-auto">
             <SectionHeading icon={Calculator}>Order Summary</SectionHeading>
             <p className="text-xs text-text-faint mt-0.5">Totals &amp; VAT</p>
             <dl className="mt-3 space-y-2 text-sm">
@@ -576,11 +601,32 @@ function ContractCreateFormBody({ fixedCustomerId, backTo, initialLines }: Contr
               </div>
             </dl>
           </Card>
+          <Card className="!h-auto">
+            <SectionHeading icon={Layers}>Totals</SectionHeading>
+            <div className="grid grid-cols-2 gap-3 mt-3">
+              <div className="rounded-lg bg-surface px-3 py-3 text-center">
+                <p className="text-xs text-text-muted">Total Quantity</p>
+                <p className="text-xl font-bold text-text! tabular-nums">{totals.qty}</p>
+              </div>
+              <div className="rounded-lg bg-surface px-3 py-3 text-center">
+                <p className="text-xs text-text-muted">Items</p>
+                <p className="text-xl font-bold text-text! tabular-nums">{filledLines.length}</p>
+              </div>
+            </div>
+          </Card>
+          <Card className="!h-auto flex flex-col">
+          <SectionHeading icon={StickyNote}>Notes</SectionHeading>
+          <div className="mt-3 flex flex-col gap-3">
+            <Field label="Note (public)" className="flex-1">
+              <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} placeholder="Add any additional notes here..." className={`${inputClasses} flex-1 min-h-[96px] resize-none`} />
+            </Field>
+            <Field label="Note (private)" className="flex-1">
+              <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} className={`${inputClasses} flex-1 min-h-[96px] resize-none`} />
+            </Field>
+          </div>
+          </Card>
         </div>
       </div>
-      </WizardStep>
-
-      {formError && <p className="text-sm text-danger">{formError}</p>}
     </StickyFormShell>
   )
 }

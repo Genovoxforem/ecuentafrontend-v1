@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { fapiGet } from '../../../api/fapiEnvelope'
 import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
 import { formatDate } from '../../../utils/format'
 import { useTasksPage, type TaskRow } from '../tasks.queries'
 import { ProjectTabs } from './ProjectTabs'
-import { useProjectsList } from '../projects.queries'
+import { TaskCreateDialog } from './TaskCreateDialog'
 
 // seconds -> hours:minutes
 function hoursMinutes(seconds: number | null | undefined) {
@@ -17,11 +19,12 @@ function hoursMinutes(seconds: number | null | undefined) {
 // The live rule: a task is Late when its end date has passed and its progress is under 100 %.
 const isLate = (t: TaskRow) => !!t.dateEnd && new Date(t.dateEnd).getTime() < Date.now() && (t.progress ?? 0) < 100
 
-function Kpi({ label, value, hint, bad }: { label: string; value: string; hint?: string; bad?: boolean }) {
+// tone as the live kpi(): Late is 'ok' (teal card, green figure) at 0 and 'bad' (red figure) otherwise
+function Kpi({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'ok' | 'bad' }) {
   return (
-    <Card className="!h-auto !p-3">
+    <Card className={`!h-auto !p-3 ${tone === 'ok' ? '!border-teal-500/40 !bg-teal-500/10' : ''}`}>
       <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{label}</p>
-      <p className={`mt-0.5 text-xl font-bold ${bad ? 'text-danger-fg' : 'text-text!'}`}>{value}</p>
+      <p className={`mt-0.5 text-xl font-bold ${tone === 'bad' ? 'text-danger-fg' : tone === 'ok' ? 'text-success-fg' : 'text-text!'}`}>{value}</p>
       {hint && <p className="text-xs text-text-faint">{hint}</p>}
     </Card>
   )
@@ -29,12 +32,28 @@ function Kpi({ label, value, hint, bad }: { label: string; value: string; hint?:
 
 // The live Tasks page ("All tasks of the projects you can see"): KPI cards (Tasks, Time spent this page, Late this page), the search "Search task ref or label…",
 // the project select "All projects", and the columns Project, Ref, Label, Third party, Start, End, Planned, Spent, Progress. The server pages, searches
-// and sorts (projet/fapi/tasks.php); 50 rows a page like the live page.
+// and sorts (projet/fapi/tasks.php); 50 rows a page like the live page. The project select is the live one (tasks.php?action=form_options).
+// "+ New task" sits in the toolbar as on live (the banner has no New button here): with no project picked it says "Pick a project in the filter
+// first.", otherwise it opens the live New task dialog for that project. The live menu entry "New task" opens this same page (#tasks).
 export function TasksListPage() {
   const [query, setQuery] = useState<DataTableQuery>({ page: 1, per: 50, q: '', sort: 'project', dir: 'asc' })
   const [project, setProject] = useState('')
+  const [newTask, setNewTask] = useState(false)
+  const [hint, setHint] = useState('')
+  const hintTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const addTask = () => {
+    if (project) return setNewTask(true)
+    // the live toast (PA.toast ..., 'warn')
+    setHint('Pick a project in the filter first.')
+    clearTimeout(hintTimer.current)
+    hintTimer.current = setTimeout(() => setHint(''), 4000)
+  }
   const { data, isLoading, isFetching, error, refetch } = useTasksPage({ page: query.page, limit: query.per, search: query.q.trim(), project, sort: query.sort, direction: query.dir })
-  const projects = useProjectsList('all')
+  const projects = useQuery({
+    queryKey: ['projects', 'tasks', 'form_options'],
+    queryFn: () => fapiGet<{ projects: Array<{ id: number; ref: string; title: string }> }>('/projet/fapi/tasks.php', { action: 'form_options' }),
+    staleTime: 1000 * 60,
+  })
 
   const rows = data?.items
   const spent = (rows ?? []).reduce((a, t) => a + (t.timeSpentSeconds ?? 0), 0)
@@ -73,7 +92,7 @@ export function TasksListPage() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Kpi label="Tasks" value={String(data?.total ?? 0)} hint="in this view" />
           <Kpi label="Time spent (this page)" value={`${hoursMinutes(spent) || '0:00'} h`} />
-          <Kpi label="Late (this page)" value={String(late)} bad={late > 0} />
+          <Kpi label="Late (this page)" value={String(late)} tone={late > 0 ? 'bad' : 'ok'} />
         </div>
         <DataTable
           mode="server"
@@ -106,12 +125,17 @@ export function TasksListPage() {
               className="rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-sm text-text"
             >
               <option value="">All projects</option>
-              {(projects.data?.items ?? []).map((p) => (
+              {(projects.data?.projects ?? []).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.ref} — {p.title}
                 </option>
               ))}
             </select>
+          }
+          actions={
+            <button type="button" onClick={addTask} className="rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white">
+              + New task
+            </button>
           }
           exportTitle="Tasks"
           exportData={(list) => ({
@@ -120,6 +144,12 @@ export function TasksListPage() {
           })}
         />
       </div>
+      {newTask && project && <TaskCreateDialog projectId={Number(project)} onClose={() => setNewTask(false)} />}
+      {hint && (
+        <div role="status" className="fixed bottom-4 right-4 z-[60] rounded-xl border border-warning-fg/30 bg-warning-bg px-4 py-3 text-sm text-warning-fg shadow-lg">
+          {hint}
+        </div>
+      )}
     </div>
   )
 }

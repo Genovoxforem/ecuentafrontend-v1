@@ -5,11 +5,13 @@ import { ListPagination } from '../../../shared/components/ListPagination'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
 import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
 import { formatMoney, formatDateTimeAmPm } from '../../../utils/format'
-import { exportPurchasePaymentsReport, usePurchasePaymentsReport, type PurchasePaymentRow } from '../vendorPayments.queries'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
+import { useBuiltPaymentReports, usePurchasePaymentsReport, type PurchasePaymentRow } from '../vendorPayments.queries'
 
 const selectCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none appearance-none'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
+const NO_PDF = 'Not available yet: the call that builds the monthly payments report is not documented, so the app does not send one.'
 
 type SortKey = 'ref' | 'paymentDate' | 'thirdPartyName' | 'paymentTypeLabel' | 'amount'
 
@@ -48,11 +50,10 @@ function sortValue(r: PurchasePaymentRow, key: SortKey): string | number {
 // period exports to CSV with exactly the figures on screen.
 export function VendorPaymentsReportPage() {
   const now = new Date()
-  const [month, setMonth] = useState(now.getMonth())
-  const [year, setYear] = useState(now.getFullYear())
+  // the live page builds a monthly PDF with "Create"; no key API does that, so the month and year here choose the period of the payments shown below
   const [applied, setApplied] = useState({ month: now.getMonth(), year: now.getFullYear() })
   const { data: report, isLoading } = usePurchasePaymentsReport(applied.year, applied.month)
-  const [exportNote, setExportNote] = useState('')
+  const built = useBuiltPaymentReports(applied.year)
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(15)
   const [search, setSearch] = useState('')
@@ -84,32 +85,82 @@ export function VendorPaymentsReportPage() {
   return (
     <div className="-m-6 flex-1 flex flex-col min-h-0">
       <div className="sticky -top-6 z-10 -mx-6 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-white px-6 py-3 dark:bg-gray-950">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <FileBarChart2 size={20} className="text-brand" /> Payments reports for {applied.year}
-        </h2>
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
+            <FileBarChart2 size={20} className="text-brand" /> Payments reports for {applied.year}
+          </h2>
+          <p className="text-sm text-text-muted">Build the monthly supplier payments PDF and download the reports already built for the year.</p>
+        </div>
       </div>
 
       <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
         <Card className="!h-auto">
           <div className="flex flex-wrap items-end gap-3">
-            <select value={month} onChange={(e) => setMonth(Number(e.target.value))} className={selectCls}>
-              {MONTHS.map((m, i) => (
-                <option key={m} value={i}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <select value={year} onChange={(e) => setYear(Number(e.target.value))} className={selectCls}>
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-            <button type="button" onClick={() => setApplied({ month, year })} className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+            <label className="block text-xs font-semibold uppercase tracking-wide text-text-faint">
+              Month
+              <select value={applied.month} onChange={(e) => setApplied({ ...applied, month: Number(e.target.value) })} className={`${selectCls} mt-1 block`}>
+                {MONTHS.map((m, i) => (
+                  <option key={m} value={i}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold uppercase tracking-wide text-text-faint">
+              Year
+              <select value={applied.year} onChange={(e) => setApplied({ ...applied, year: Number(e.target.value) })} className={`${selectCls} mt-1 block`}>
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label title={NO_PDF} className="ml-auto flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-text-faint opacity-50">
+              <input type="checkbox" disabled /> Combine product report
+            </label>
+            <button type="button" disabled title={NO_PDF} className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white opacity-50">
               Create
             </button>
           </div>
+        </Card>
+
+        <Card className="!h-auto !p-0">
+          <h3 className="border-b border-border px-4 py-3 text-sm font-semibold text-text!">Built reports for {applied.year}</h3>
+          <table data-no-autopage data-no-sort className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border">
+                <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-text-faint">Reporting</th>
+                <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-text-faint">Size</th>
+                <th className="px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-text-faint">Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(built.data?.files ?? []).map((f, i) => (
+                <tr key={`${f.name}-${i}`} className="border-b border-border last:border-0">
+                  <td className="px-4 py-2 text-text">
+                    {f.url ? (
+                      <BackendFileLink href={f.url} className="text-brand hover:underline">
+                        {f.name}
+                      </BackendFileLink>
+                    ) : (
+                      f.name
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-text-muted">{f.size}</td>
+                  <td className="px-4 py-2 text-right text-text-muted">{f.date}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {built.isError ? (
+            <p className="px-4 py-5 text-center text-sm text-danger">Could not load the built reports.</p>
+          ) : built.data && built.data.files.length === 0 ? (
+            <div className="px-4 py-5 text-center text-sm text-text-muted">
+              <p className="font-semibold text-text">No payment report built for {applied.year}</p>
+              <p>Pick a month and year above, then press Create.</p>
+            </div>
+          ) : null}
         </Card>
 
         <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-alt px-4 py-3">
@@ -127,23 +178,6 @@ export function VendorPaymentsReportPage() {
             ))}
           </div>
         )}
-        <div className="flex items-center gap-3 text-xs text-text-muted">
-          <button
-            type="button"
-            onClick={() => {
-              setExportNote('')
-              exportPurchasePaymentsReport(applied.year, applied.month).then(
-                (r) => setExportNote(r.url ? `CSV ready: ${r.url}` : r.file ? `CSV written: ${r.file}` : 'The CSV was written on the server.'),
-                (e) => setExportNote(e instanceof Error ? e.message : 'Could not export the report.'),
-              )
-            }}
-            className="rounded-md border border-border px-3 py-1.5 font-medium text-text hover:bg-surface-hover"
-          >
-            Export CSV
-          </button>
-          {exportNote && <span>{exportNote}</span>}
-        </div>
-
         <Card className="!p-0 overflow-hidden flex-1 min-h-0">
           <div className="flex flex-wrap items-center gap-3 p-4 border-b border-border">
             <select
@@ -190,7 +224,7 @@ export function VendorPaymentsReportPage() {
                 ) : filtered.length === 0 ? (
                   <tr>
                     <td colSpan={COLUMN_LABELS.length} className="px-4 py-4 text-text-faint italic">
-                      {periodFiltered.length === 0 ? 'No Data Available In Table' : `No vendor payments match "${search}".`}
+                      {periodFiltered.length === 0 ? 'No vendor payments for this period' : `No vendor payments match "${search}".`}
                     </td>
                   </tr>
                 ) : (

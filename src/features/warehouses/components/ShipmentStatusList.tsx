@@ -23,7 +23,16 @@ export function ShipmentStatusList({ title, statusFilter }: { title: string; sta
 
   const columns: DataColumn<ShipmentListRow>[] = [
     { key: 'no', header: '#', fit: true, cell: (_r, i) => i + 1 },
-    { key: 'ref', header: 'Ref.', sort: true },
+    {
+      key: 'ref',
+      header: 'Ref.',
+      sort: true,
+      cell: (s) => (
+        <Link to={ROUTES.shipmentCard.replace(':id', String(s.id))} className="text-brand hover:underline">
+          {s.ref}
+        </Link>
+      ),
+    },
     { key: 'customerRef', header: 'Ref. Customer', sort: true, value: (s) => s.customerRef ?? '', cell: (s) => s.customerRef ?? '—' },
     {
       key: 'thirdPartyName',

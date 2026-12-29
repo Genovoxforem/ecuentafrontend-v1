@@ -49,11 +49,12 @@ export function InstallmentListPage({ icon }: { icon: ComponentType<{ size?: num
   const [sort, setSort] = useState('created')
   const [dir, setDir] = useState<'asc' | 'desc'>('desc')
   const { notice, show } = useNotice()
-  const templates = useInstallmentTemplates()
-  const zra = useLaybyZraEnabled().data === true
 
+  // The plan list is asked first; the ZRA switch and the template filter list follow, so the table is not queued behind them.
   const query: PlanQuery = { q, status, ...f, page, limit: PAGE_SIZE, sort, dir }
   const list = usePlanList(query)
+  const zra = useLaybyZraEnabled().data === true
+  const templates = useInstallmentTemplates(!!list.data)
   const data = list.data
   const filtered = !!(q || status || Object.values(f).some(Boolean))
   const setFilter = (k: keyof typeof f, v: string) => {

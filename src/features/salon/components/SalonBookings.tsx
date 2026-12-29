@@ -14,6 +14,8 @@ interface BookingRow {
   phone?: string | null
   staff: string[]
   services: string[]
+  retail?: string[]
+  removed?: string[]
   qty: number
   total: number
   paid?: boolean
@@ -237,7 +239,7 @@ export function SalonBookings() {
         sub={p && d ? `${p.total} booking${p.total === 1 ? '' : 's'} · K${money(d.sum_total)} booked value` : 'Loading…'}
         actions={
           <button type="button" className={SALON_BTN} disabled={!d || !d.items.length} onClick={exportCsv}>
-            <Download size={14} /> Export page
+            <Download size={14} /> Export CSV
           </button>
         }
       />
@@ -369,6 +371,16 @@ export function SalonBookings() {
                     <td className={TD}>{r.staff.length ? r.staff.join(', ') : <span className="text-text-muted">Unassigned</span>}</td>
                     <td className={TD} title={r.services.join(', ')}>
                       <div className="max-w-56 truncate">{r.services.join(', ') || '—'}</div>
+                      {!!r.retail?.length && (
+                        <div className="max-w-56 truncate text-xs text-text-muted" title="Retail products added at checkout">
+                          Retail: {r.retail.join(', ')}
+                        </div>
+                      )}
+                      {!!r.removed?.length && (
+                        <div className="max-w-56 truncate text-xs text-warning-fg" title="Taken off the bill at checkout - not charged">
+                          Removed at checkout: <s>{r.removed.join(', ')}</s>
+                        </div>
+                      )}
                     </td>
                     <td className={TDR}>{r.qty}</td>
                     <td className={TDR}>

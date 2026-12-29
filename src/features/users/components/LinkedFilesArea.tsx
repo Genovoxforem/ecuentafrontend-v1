@@ -4,6 +4,7 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { stripBackendPrefix } from '../../customers/customerDetailTabs.queries'
 import { useEcmAutoFiles, useEcmAutoModules, useEcmFolderFiles, useEcmTree, type EcmFile, type EcmFolderNode } from '../ecm.data'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 // The DMS / ECM "Linked Files Area" on ecm/fapi (26 Oct 2026): the Automatic Tree is the backend's fixed module list with live
 // on-disk counts and file lists; the Manual Tree is the folder tree (newecuenta has no manual folders, so it is empty there).
@@ -41,7 +42,7 @@ function FilesTable({ files, loading, error, emptyText }: { files: EcmFile[] | u
               <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{f.size}</td>
               <td className="px-4 py-2.5 text-text-muted whitespace-nowrap">{fmtDate(f.date)}</td>
               <td className="px-4 py-2.5">
-                <a href={stripBackendPrefix(f.download_url)} target="_blank" rel="noreferrer" title="Download" className="text-brand hover:text-brand-hover"><Download size={14} /></a>
+                <BackendFileLink href={stripBackendPrefix(f.download_url)} target="_blank" rel="noreferrer" title="Download" className="text-brand hover:text-brand-hover"><Download size={14} /></BackendFileLink>
               </td>
             </tr>
           ))

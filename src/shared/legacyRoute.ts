@@ -44,6 +44,8 @@ const CARD_ROUTES: { path: string; params: string[]; route: string }[] = [
   { path: '/userprofile/index.php', params: ['id'], route: ROUTES.userDetail },
   // The user card (a link of userdashboard/fapi/people.php: My profile, Complete profile).
   { path: '/user/card.php', params: ['id'], route: ROUTES.userDetail },
+  // A user group's card (the group list links each group here).
+  { path: '/user/group/card.php', params: ['id'], route: ROUTES.userGroupEdit },
   { path: '/product/stock/card.php', params: ['id'], route: ROUTES.warehouseDetail },
   { path: '/product/inventory/card.php', params: ['id'], route: ROUTES.inventoryDetail },
   // Bank account card, one bank entry (rowid) and one account of the chart of accounts (the links of the Reports Center bank and ledger tables).
@@ -96,6 +98,19 @@ const LIST_ROUTES: { path: string; when?: { param: string; value: string }; rout
   // The user list (the All users / See all links of userdashboard/fapi/people.php) and the user dashboard itself.
   { path: '/user/list.php', route: ROUTES.usersDashboard },
   { path: '/userdashboard.php', route: ROUTES.userDashboard },
+  // The rest of the Users menu: Create User, the user groups, Leave (list / request), the HRM area, "Users & Groups" and the linked files (ECM) trees.
+  { path: '/user/card.php', when: { param: 'action', value: 'create' }, route: ROUTES.userCreate },
+  { path: '/user/home.php', route: ROUTES.usersDashboard },
+  // Ecuenta's own Employees list (the Home menu's "Users Dashboard").
+  { path: '/userprofile/list.php', route: ROUTES.usersDashboard },
+  { path: '/user/group/list.php', route: ROUTES.userGroupList },
+  { path: '/user/group/card.php', when: { param: 'action', value: 'create' }, route: ROUTES.userGroupCreate },
+  { path: '/holiday/list.php', route: ROUTES.leaveList },
+  { path: '/holiday/card.php', when: { param: 'action', value: 'request' }, route: ROUTES.leaveRequest },
+  { path: '/hrm/index.php', route: ROUTES.hrmArea },
+  { path: '/ecm/index_auto.php', route: ROUTES.userDocumentsAutomatic },
+  { path: '/ecm/index.php', when: { param: 'action', value: 'file_manager' }, route: ROUTES.userDocumentsManual },
+  { path: '/ecm/index.php', route: ROUTES.userDocuments },
   { path: '/takeposnew/index.php', route: '/pos' },
   { path: '/custom/pharmacy/app.php', route: ROUTES.pharmacyDashboard },
   { path: '/compta/facture/invoicetemplate_list.php', route: ROUTES.invoiceTemplates },
@@ -108,6 +123,10 @@ const LIST_ROUTES: { path: string; when?: { param: string; value: string }; rout
   { path: '/categories/index.php', when: { param: 'type', value: 'customer' }, route: ROUTES.customerTags },
   { path: '/categories/index.php', when: { param: 'type', value: '4' }, route: ROUTES.contactTags },
   { path: '/categories/index.php', when: { param: 'type', value: 'contact' }, route: ROUTES.contactTags },
+  // Agenda (menu "Events"): the calendar, its report and its tags (categories type 10)
+  { path: '/categories/index.php', when: { param: 'type', value: '10' }, route: ROUTES.agendaCategories },
+  { path: '/comm/action/rapport/index.php', route: ROUTES.agendaReporting },
+  { path: '/comm/action/index.php', route: ROUTES.agenda },
   // Fixed Asset (the new asset pages): the menu's "Assets" and "Asset list" both open assets.php, "Setup" and "Asset types" both open setup/types.php.
   { path: '/asset/assets.php', route: ROUTES.fixedAssetList },
   { path: '/asset/new.php', route: ROUTES.fixedAssetNew },
@@ -203,7 +222,9 @@ export function resolveLegacyRoute(url: string | null | undefined): string | nul
   if (!url) return null
   let parsed: URL
   try {
-    parsed = new URL(url, 'http://backend.invalid')
+    // core/fapi/menu.php answers the URLs HTML-encoded ("…&amp;idmenu=…#/list?status=todo&amp;filter=mine"); undecoded, every parameter after
+    // an "&amp;" is read under the name "amp;…" and lost.
+    parsed = new URL(url.replace(/&amp;/g, '&'), 'http://backend.invalid')
   } catch {
     return null
   }
@@ -224,6 +245,22 @@ export function resolveLegacyRoute(url: string | null | undefined): string | nul
     if (name === 'setup') return setup[a ?? ''] ?? ROUTES.fixedAssetTypes
     const main: Record<string, string> = { assets: ROUTES.fixedAssetList, new: ROUTES.fixedAssetNew, depreciation: ROUTES.fixedAssetDepreciation, reports: ROUTES.fixedAssetReports }
     return main[name ?? ''] ?? ROUTES.fixedAssetDashboard
+  }
+  if (path.endsWith('/comm/action/workspace/index.php')) {
+    // The Agenda events app is one page; the menu names the screen in the fragment: "#/" (Recent events), "#/new", "#/123" (one event),
+    // "#/list", "#/list?status=todo&filter=mine" (my events) or "#/list?status=done&user=-1" (everyone's). The app's /agenda page takes the
+    // same choices as ?view=recent, ?new=1, ?event=, ?view=list, ?status=, ?scope=mine and ?scope=all.
+    const [screen, query = ''] = parsed.hash.replace(/^#\/?/, '').split('?')
+    if (screen === 'new') return `${ROUTES.agenda}?new=1`
+    if (/^\d+/.test(screen)) return `${ROUTES.agenda}?view=recent&event=${parseInt(screen, 10)}`
+    if (screen !== 'list') return `${ROUTES.agenda}?view=recent`
+    const q = new URLSearchParams(query)
+    const out = new URLSearchParams({ view: 'list' })
+    const status = q.get('status')
+    if (status === 'todo' || status === 'done') out.set('status', status)
+    if (q.get('user') === '-1') out.set('scope', 'all')
+    else if (q.get('filter') === 'mine') out.set('scope', 'mine')
+    return `${ROUTES.agenda}?${out.toString()}`
   }
   if (path.endsWith('/custom/salon/app.php')) {
     // The Salon app is one page; each menu entry names its screen in the fragment ("#/calendar?idmenu=…"): the key is what follows "#/" up to any / or ?.

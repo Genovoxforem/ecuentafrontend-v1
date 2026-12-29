@@ -3,6 +3,7 @@ import { UserRound, X, Mail, Plus, Loader2, PhoneCall, CalendarClock, Save, Land
 import { useUserBankProfile, useSaveUserPersonalContact, useAddUserBankAccount, useSaveUserLeaveTypes, useUserSalaryDetails } from '../../userDetailTabs.queries'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../../products/components/LegacyReportStates'
 import { InfoCard, inputCls, primaryBtn } from './UserDetailShared'
+import { StatutorySchemes } from './statutorySchemes'
 
 function IconField({
   icon: Icon,
@@ -47,7 +48,8 @@ export function HrBankTab({ userId, canEdit }: { userId: string | undefined; can
   return (
     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(260px,1fr)] gap-5">
       <div className="space-y-5">
-        <InfoCard icon={UserRound} title="Personal Contact" subtitle="Employee's personal contact details">
+        {/* card titles, sub-lines and button names as on the live profile (read 21 Dec 2026) */}
+        <InfoCard icon={UserRound} title="Personal contact">
           <div className="space-y-3">
             <div>
               <label className="text-xs text-text-faint">Personal email</label>
@@ -80,7 +82,7 @@ export function HrBankTab({ userId, canEdit }: { userId: string | undefined; can
                 onClick={() => saveContact.mutate({ personal_email: personalEmail, personal_mobile: personalMobile })}
                 className={primaryBtn}
               >
-                {saveContact.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save Changes
+                {saveContact.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save
               </button>
             )}
             {saveContact.isError && <p className="text-sm text-danger">{saveContact.error instanceof Error ? saveContact.error.message : 'Failed to save.'}</p>}
@@ -89,12 +91,12 @@ export function HrBankTab({ userId, canEdit }: { userId: string | undefined; can
 
         <InfoCard
           icon={Landmark}
-          title="Bank Accounts"
-          subtitle="Manage bank accounts for salary payments"
+          title="Bank accounts"
+          subtitle={`${data.accounts.length} ${data.accounts.length === 1 ? 'account' : 'accounts'}`}
           action={
             editable && (
               <button type="button" onClick={() => setShowAddAccount((s) => !s)} className={`${primaryBtn} shrink-0`}>
-                <Plus size={13} /> Add Account
+                <Plus size={13} /> Add
               </button>
             )
           }
@@ -105,7 +107,7 @@ export function HrBankTab({ userId, canEdit }: { userId: string | undefined; can
                 <CreditCard size={22} />
               </span>
               <p className="text-sm font-medium text-text!">No bank accounts yet</p>
-              <p className="text-xs text-text-faint">Add a bank account to enable salary payments.</p>
+              <p className="text-xs text-text-faint">Add the account salaries are paid into.</p>
             </div>
           ) : (
             <div className="overflow-x-auto border border-border rounded-lg">
@@ -162,10 +164,12 @@ export function HrBankTab({ userId, canEdit }: { userId: string | undefined; can
             </div>
           )}
         </InfoCard>
+
+        <StatutorySchemes userId={userId} />
       </div>
 
       <div>
-        <InfoCard icon={CalendarClock} title="Leave Types" subtitle="Assign holiday leave types for this employee. Salary templates and shifts are managed in the Payroll tab.">
+        <InfoCard icon={CalendarClock} title="Leave types" subtitle="Holiday leave types for this employee. Salary templates and shifts are in the Payroll tab.">
           {data.leaveTypes.length === 0 ? (
             <p className="text-sm text-text-faint italic">No leave types configured.</p>
           ) : (
@@ -217,7 +221,7 @@ export function HrBankTab({ userId, canEdit }: { userId: string | undefined; can
                   onClick={() => saveLeaveTypes.mutate(selectedLeaves)}
                   className={`${primaryBtn} mt-3`}
                 >
-                  {saveLeaveTypes.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save Leave Types
+                  {saveLeaveTypes.isPending ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save leave types
                 </button>
               )}
               {saveLeaveTypes.isError && (

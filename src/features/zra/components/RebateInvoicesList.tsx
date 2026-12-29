@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Download, Loader2, UploadCloud } from 'lucide-react'
+import { Download, Loader2, Plus, UploadCloud } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
@@ -166,6 +166,13 @@ export function RebateInvoicesList() {
           {sync.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
           {sync.isPending ? 'Syncing…' : `Sync selected to ZRA${selected.size ? ` (${selected.size})` : ''}`}
         </button>
+        {/* live: "New Rebate" comes after "Sync selected to ZRA" */}
+        <Link
+          to={ROUTES.rebateInvoiceCreate}
+          className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:opacity-90"
+        >
+          <Plus size={16} /> New Rebate
+        </Link>
       </InBanner>
       {outcome && (
         <div className={`rounded-lg border px-4 py-3 text-sm ${outcome.synced === outcome.total ? 'border-success/40 bg-success-bg/50 text-success-fg' : 'border-warning/40 bg-warning-bg/50 text-text'}`}>

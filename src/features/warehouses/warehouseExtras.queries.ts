@@ -13,7 +13,6 @@ import { formatServerDateTime } from '../../utils/format'
 import type {
   WarehouseListRow,
   WarehouseCard,
-  InventoryCard,
   WarehouseMovementsData,
   WarehouseMovementRow,
   WarehouseEventsData,
@@ -22,11 +21,10 @@ import type {
 
 // Warehouses, inventories and the warehouse events tab, all on product/stock/fapi (16 Oct 2026):
 //   warehouse.php (get / create / update / close / open / delete), warehouses.php + dashboard.php (list and values),
-//   inventory.php (list, card, create, validate / set_draft / cancel / delete), warehouse_events.php (movement log,
+//   warehouse_events.php (movement log,
 //   linked events, files).
-// Racks, shelves and placements live in racks.queries.ts; inventory count lines in inventoryLines.queries.ts.
+// Racks, shelves and placements live in racks.queries.ts; one inventory count is inventoryCard.data.ts.
 const WH_FAPI = '/product/stock/fapi/warehouse.php'
-const INV_FAPI = '/product/stock/fapi/inventory.php'
 
 export type { WarehouseListRow }
 
@@ -44,7 +42,11 @@ function useWarehouseListQuery() {
         (w): WarehouseListRow => ({
           id: Number(w.id),
           parentRef: w.parent_id ? (refs.get(Number(w.parent_id)) ?? '') : '',
+          parentId: w.parent_id ? Number(w.parent_id) : 0,
           town: w.town ?? '',
+          address: w.address ?? '',
+          zip: w.zip ?? '',
+          phone: w.phone ?? '',
           products: Number(figures.get(Number(w.id))?.products) || 0,
           qty: Number(figures.get(Number(w.id))?.qty) || 0,
           ref: w.ref ?? '',
@@ -368,54 +370,6 @@ export function useGenerateWarehouseDoc(id: string | undefined) {
   })
 }
 
-const INVENTORY_LIST_KEY = ['warehouses', 'inventoryList'] as const
-
-// inventory.php?id=: the inventory with its lines, totals and available_actions (allowed + the reason when not).
-// There is no modify action (title / date) and no linked-events or email API for an inventory yet.
-export function useInventoryDetail(id: string | undefined) {
-  return useQuery({
-    queryKey: ['warehouses', 'inventoryDetail', id],
-    queryFn: async (): Promise<InventoryCard> => {
-      const d = await fapiGet<any>(INV_FAPI, { id })
-      const inv = d.inventory ?? {}
-      const actions = new Map<string, boolean>(((d.available_actions ?? []) as any[]).map((a) => [a.action, Boolean(a.allowed)]))
-      return {
-        id: Number(inv.id),
-        label: inv.title ?? '',
-        warehouseId: inv.warehouse_id ? Number(inv.warehouse_id) : null,
-        warehouseLabel: inv.warehouse?.ref ?? '',
-        productId: inv.product_id ? Number(inv.product_id) : null,
-        productLabel: inv.product?.ref ?? '',
-        valueDate: usDate(inv.date_inventory),
-        statusLabel: inv.status_label ?? '',
-        emailUrl: '',
-        modifyUrl: '',
-        validateUrl: actions.get('validate') ? 'validate' : '',
-        backToDraftUrl: actions.get('set_draft') ? 'set_draft' : '',
-        deleteUrl: actions.get('delete') ? 'delete' : '',
-        relatedObjects: [] as InventoryCard['relatedObjects'],
-        linkedEvents: [] as InventoryCard['linkedEvents'],
-        addEventUrl: '',
-      }
-    },
-    enabled: !!id,
-  })
-}
-
-// The endpoint removes the lines itself, so it works where llx_inventory_extrafields is missing (the classic delete
-// failed with an SQL error there).
-export function useDeleteInventoryReal() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await fapiPost(INV_FAPI, { id: Number(id), confirm: true }, { action: 'delete' })
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: INVENTORY_LIST_KEY })
-    },
-  })
-}
-
 // 409 when the warehouse holds stock or has children, or has movements and confirm is not sent.
 export function useDeleteWarehouse() {
   const queryClient = useQueryClient()
@@ -427,34 +381,6 @@ export function useDeleteWarehouse() {
     // gone) card would flash an error before the caller navigates away.
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: WAREHOUSE_LIST_KEY })
-    },
-  })
-}
-
-export function useSetInventoryToDraftReal() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await fapiPost(INV_FAPI, { id: Number(id) }, { action: 'set_draft' })
-    },
-    onSuccess: (_data, id) => {
-      queryClient.invalidateQueries({ queryKey: INVENTORY_LIST_KEY })
-      queryClient.invalidateQueries({ queryKey: ['warehouses', 'inventoryDetail', id] })
-    },
-  })
-}
-
-// POST inventory.php?action=validate freezes the lines (prefilled from stock); 409 when it has none or is not a draft.
-export function useValidateInventory() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await fapiPost(INV_FAPI, { id: Number(id) }, { action: 'validate' })
-    },
-    onSuccess: (_data, id) => {
-      queryClient.invalidateQueries({ queryKey: INVENTORY_LIST_KEY })
-      queryClient.invalidateQueries({ queryKey: ['warehouses', 'inventoryDetail', id] })
-      queryClient.invalidateQueries({ queryKey: ['warehouses', 'inventoryLines', id] })
     },
   })
 }

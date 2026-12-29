@@ -7,7 +7,7 @@ import { ROUTES } from '../../../routes'
 import { useReturnCreditNotes, type ReturnCreditRow } from '../returnOrders.data'
 import { shortDay } from '../inventoryList.data'
 
-const CONTROL = 'rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
+const CONTROL = 'h-[32px] rounded-md border border-input-border bg-input-bg px-3 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
 const money = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 
 // The live ReturnOrders page, "Credit notes (returns)" (retunorder/card.php?action=list): Search (reference or
@@ -85,7 +85,7 @@ export function CreditNoteOrderListPage() {
           Search
           <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Reference or customer…" className={CONTROL} />
         </label>
-        <button type="submit" className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
+        <button type="submit" className="inline-flex h-[32px] items-center gap-1.5 rounded-md bg-brand px-3 text-sm font-medium text-white hover:bg-brand-hover">
           <Search size={14} /> Apply
         </button>
         <button
@@ -95,7 +95,7 @@ export function CreditNoteOrderListPage() {
             setSearch('')
             setQuery((q) => ({ ...q, page: 1 }))
           }}
-          className="rounded-md border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-hover"
+          className="inline-flex h-[32px] items-center rounded-md border border-border px-3 text-sm text-text hover:bg-surface-hover"
         >
           Reset
         </button>

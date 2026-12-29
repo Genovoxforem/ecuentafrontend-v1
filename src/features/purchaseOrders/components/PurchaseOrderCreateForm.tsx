@@ -9,6 +9,8 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
 import { Field, inputClasses } from '../../../shared/components/forms/FormField'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
+import { BarcodeScanInput } from '../../../shared/components/forms/BarcodeScanInput'
+import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { Avatar } from '../../../shared/components/Avatar'
 import { fapiGet, fapiPost } from '../../../api/fapiEnvelope'
 import { formatMoney, formatNumber } from '../../../utils/format'
@@ -152,6 +154,7 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
   const [deliveryDate, setDeliveryDate] = useState('')
   const [condReglementId, setCondReglementId] = useState('')
   const [modeReglementId, setModeReglementId] = useState('')
+  const [bankAccountId, setBankAccountId] = useState('')
   const [currencyCode, setCurrencyCode] = useState('')
   const [exchangeRate, setExchangeRate] = useState('1.0')
   const [incotermId, setIncotermId] = useState('')
@@ -212,7 +215,13 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
     const d = formOptions.defaults
     setCondReglementId((prev) => prev || (d.payment_term_id ? String(d.payment_term_id) : ''))
     setModeReglementId((prev) => prev || (d.payment_mode_id ? String(d.payment_mode_id) : ''))
+    setBankAccountId((prev) => prev || (d.bank_account_id ? String(d.bank_account_id) : ''))
   }, [vendorId, formOptions])
+  // Bank account (live, Additional Information): form_options.php bank_accounts, by label as live lists them
+  const bankAccounts = useMemo(
+    () => [...(formOptions?.bank_accounts ?? [])].map((b) => ({ id: String(b.value), text: b.label })).sort((a, b) => a.text.localeCompare(b.text, 'en', { sensitivity: 'base' })),
+    [formOptions],
+  )
 
   useEffect(() => {
     if (!supplierDefaults) return
@@ -322,6 +331,8 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
           delivery_date: deliveryDate || undefined,
           payment_term_id: condReglementId ? Number(condReglementId) : undefined,
           payment_mode_id: modeReglementId ? Number(modeReglementId) : undefined,
+          // the name form_options.php gives the default (defaults.bank_account_id); not yet run on the live server
+          bank_account_id: bankAccountId ? Number(bankAccountId) : undefined,
           project_id: projectId ? Number(projectId) : undefined,
           currency_code: currencyCode || undefined,
           incoterm_id: incotermId ? Number(incotermId) : undefined,
@@ -360,6 +371,11 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
       setFormError('At least one item is required.')
       return
     }
+    // live marks Payment Type required
+    if (!modeReglementId) {
+      setFormError('Payment type is required.')
+      return
+    }
     createMutation.mutate(validate)
   }
 
@@ -372,6 +388,7 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
     setDeliveryDate('')
     setCondReglementId('')
     setModeReglementId('')
+    setBankAccountId('')
     setCurrencyCode('')
     setExchangeRate('1.0')
     setIncotermId('')
@@ -470,9 +487,16 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
         </>
       }
     >
-      <div className="flex flex-col gap-4 flex-1 shrink-0">
+      {/* The live page (fourn/commande/purchaseorder/index_v2.php, 28 Dec 2026): Vendor & Order Details, Item Table and Additional
+          Information on the left; Order Summary, Totals and Notes on the right. Its title line: "New Purchase Order  Create a new order for
+          your supplier". */}
+      <BannerNote>Create a new order for your supplier</BannerNote>
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 flex-none">
+        <div className="flex flex-col gap-4 min-w-0">
         <Card className="!h-auto shrink-0">
-          <div className="rounded-lg bg-surface-alt border border-border p-3 mb-4">
+          <h3 className="font-semibold text-text!">Vendor & Order Details</h3>
+          <p className="text-sm text-text-faint mb-4">Supplier, reference, dates, currency & project</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
             <Field label="Vendor" required>
               {fixedCustomerId ? (
                 <div className={`${inputClasses} flex items-center gap-2`}>
@@ -489,12 +513,6 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
                 <SearchableSelect value={vendorId} onChange={setVendorId} options={vendorOptions} placeholder={vendorsLoading ? 'Loading…' : 'Select a third party'} />
               )}
             </Field>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
-            <Field label="Ref. vendor">
-              <input type="text" value={refVendor} onChange={(e) => setRefVendor(e.target.value)} className={inputClasses} />
-            </Field>
             <Field label="Date" required>
               <div className="flex items-center gap-2">
                 <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClasses} />
@@ -502,6 +520,12 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
                   Now
                 </button>
               </div>
+            </Field>
+            <Field label="Ref. vendor">
+              <input type="text" value={refVendor} onChange={(e) => setRefVendor(e.target.value)} className={inputClasses} />
+            </Field>
+            <Field label="Planned date of delivery">
+              <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={inputClasses} />
             </Field>
             <Field label="Project">
               <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={inputClasses}>
@@ -513,32 +537,6 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
                 ))}
               </select>
             </Field>
-
-            <Field label="Planned date of delivery">
-              <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={inputClasses} />
-            </Field>
-            <Field label="Payment Terms">
-              <select value={condReglementId} onChange={(e) => setCondReglementId(e.target.value)} className={inputClasses}>
-                <option value="">Select a payment terms</option>
-                {paymentTerms?.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.text}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Payment Type">
-              <select value={modeReglementId} onChange={(e) => setModeReglementId(e.target.value)} className={inputClasses}>
-                <option value="">Select a payment type</option>
-                {paymentTypes?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.text}
-                  </option>
-                ))}
-              </select>
-            </Field>
-
-            <div className="col-span-full grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <div>
               <span className="text-sm text-text">Currency</span>
               <select
@@ -556,62 +554,45 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
                   </option>
                 ))}
               </select>
-              <p className="text-xs text-text-faint mt-1">Rate: {exchangeRate}</p>
-            </div>
-            <Field label="Incoterms">
-              <div className="flex items-center gap-2">
-                <select value={incotermId} onChange={(e) => setIncotermId(e.target.value)} className={inputClasses}>
-                  <option value="">Select a incoterms</option>
-                  {lookups?.incoterms?.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.code}
-                    </option>
-                  ))}
-                </select>
-                <input type="text" placeholder="Location" value={incotermLocation} onChange={(e) => setIncotermLocation(e.target.value)} className={inputClasses} />
-              </div>
-            </Field>
-            <Field label="Note (public)">
-              <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} rows={2} className={inputClasses} />
-            </Field>
-
-            <Field label="Note (private)">
-              <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} rows={2} className={inputClasses} />
-            </Field>
+              <p className="text-right text-xs text-text-faint mt-1">Rate: {exchangeRate}</p>
             </div>
           </div>
         </Card>
 
         <Card className="!h-auto shrink-0 !p-0 overflow-hidden">
-          <div className="flex items-center justify-between p-4 border-b border-border">
-            <h3 className="font-semibold text-text!">Item Table</h3>
+          {/* live: the item table's header carries a "Scan or type barcode..." box at its right */}
+          <div className="px-4 py-3 border-b border-border flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-text!">Item Table</h3>
+              <p className="text-sm text-text-faint">Add products or services to this order</p>
+            </div>
+            <BarcodeScanInput products={products} onFound={(id) => vendorId && pickDraftProduct(id)} />
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
                   <th className="font-medium px-4 py-2.5">Product / Service</th>
-                  <th className="font-medium px-4 py-2.5 w-28">Supplier Ref</th>
                   <th className="font-medium px-4 py-2.5 w-24">VAT</th>
-                  <th className="font-medium px-4 py-2.5 w-28">Unit Price (Excl.)</th>
-                  <th className="font-medium px-4 py-2.5 w-28">Unit Price (Inc. Tax)</th>
+                  <th className="font-medium px-4 py-2.5 w-28">Unit price (excl.)</th>
+                  <th className="font-medium px-4 py-2.5 w-28">Unit price (inc. tax)</th>
                   <th className="font-medium px-4 py-2.5 w-20">Qty</th>
                   <th className="font-medium px-4 py-2.5 w-32">Disc.</th>
-                  <th className="font-medium px-4 py-2.5 w-32 text-right">Total (Incl.)</th>
+                  <th className="font-medium px-4 py-2.5 w-32 text-right">Total (incl.)</th>
                   <th className="w-24 text-center">Action</th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="border-b border-border align-top bg-surface-alt/50">
                   <td className="px-4 py-2">
-                    {vendorId ? (
-                      <SearchableSelect value={draftProductId} onChange={pickDraftProduct} options={productOptions} placeholder="Select Predefined Product/Services" />
-                    ) : (
-                      <span className="text-sm text-text-faint">Please Select A Supplier First To Add Products.</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2">
-                    <input type="text" value={draftSupplierRef} onChange={(e) => setDraftSupplierRef(e.target.value)} placeholder="Ref" className={inputClasses} />
+                    {/* live shows the product search at once, with "Please select a supplier first" under it until a vendor is chosen */}
+                    <SearchableSelect value={draftProductId} onChange={pickDraftProduct} options={productOptions} placeholder="Search product or service" disabled={!vendorId} />
+                    {!vendorId && <span className="mt-1 block text-xs font-medium text-text-faint">Please Select A Supplier First To Add Products.</span>}
+                    {/* live: the supplier's own reference sits under the product as "Vendor SKU" */}
+                    <label className="mt-2 block">
+                      <span className="text-xs text-text-faint">Vendor SKU</span>
+                      <input type="text" value={draftSupplierRef} onChange={(e) => setDraftSupplierRef(e.target.value)} placeholder="Ref" className={`${inputClasses} mt-1`} />
+                    </label>
                   </td>
                   <td className="px-4 py-2">
                     <input
@@ -632,16 +613,13 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
                     />
                   </td>
                   <td className="px-4 py-2">
+                    {/* live shows the incl. price read-only (worked out from the excl. price and VAT) */}
                     <input
-                      type="number"
-                      min={0}
-                      step="0.01"
+                      type="text"
+                      readOnly
+                      aria-label="Unit price (inc. tax)"
                       value={(draftUnitPrice * (1 + draftVatRate / 100)).toFixed(2)}
-                      onChange={(e) => {
-                        const incl = Number(e.target.value)
-                        setDraftUnitPrice(draftVatRate > 0 ? incl / (1 + draftVatRate / 100) : incl)
-                      }}
-                      className={`${inputClasses} ${noSpinnerCls}`}
+                      className={`${inputClasses} cursor-not-allowed bg-surface text-text-muted text-right`}
                     />
                   </td>
                   <td className="px-4 py-2">
@@ -684,8 +662,10 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
                   const unitPriceIncl = line.unitPrice * (1 + line.vatRate / 100)
                   return (
                     <tr key={line.key} className="border-b border-border align-top">
-                      <td className="px-4 py-2.5 text-text!">{line.description}</td>
-                      <td className="px-4 py-2.5 text-text-muted">{line.supplierRef || '—'}</td>
+                      <td className="px-4 py-2.5 text-text!">
+                        {line.description}
+                        {line.supplierRef && <span className="block text-xs text-text-faint">Vendor SKU: {line.supplierRef}</span>}
+                      </td>
                       <td className="px-4 py-2.5 text-center tabular-nums text-text-muted">
                         {line.vatRate}%{line.vatCode ? `(${line.vatCode})` : ''}
                       </td>
@@ -719,22 +699,102 @@ export function PurchaseOrderCreateForm({ fixedCustomerId, backTo }: { fixedCust
         </Card>
 
         <Card className="!h-auto shrink-0">
-          <h3 className="font-semibold text-text! mb-3">Payment Details</h3>
-          <div className="space-y-2 text-sm max-w-sm ml-auto">
-            <div className="flex items-center justify-between">
-              <span className="text-text-muted">Total (Excl. Tax):</span>
-              <span className="tabular-nums text-text!">{formatMoney(totalExcl)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-text-muted">Total Tax:</span>
-              <span className="tabular-nums text-text!">{formatMoney(totalTax)}</span>
-            </div>
-            <div className="flex items-center justify-between border-t border-border pt-2">
-              <span className="text-text-muted font-medium">Total (Inc. Tax):</span>
-              <span className="font-bold tabular-nums text-info">{formatMoney(totalExcl + totalTax)}</span>
-            </div>
+          <h3 className="font-semibold text-text!">Additional Information</h3>
+          <p className="text-sm text-text-faint mb-4">Bank, payment & incoterms</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
+            <Field label="Bank account">
+              <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} className={inputClasses}>
+                <option value="">Select a bank account</option>
+                {bankAccounts.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.text}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Payment Terms">
+              <select value={condReglementId} onChange={(e) => setCondReglementId(e.target.value)} className={inputClasses}>
+                <option value="">Select a payment terms</option>
+                {paymentTerms?.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.text}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Payment Type" required>
+              <select value={modeReglementId} onChange={(e) => setModeReglementId(e.target.value)} className={inputClasses}>
+                <option value="">Select a payment type</option>
+                {paymentTypes?.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.text}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Incoterms">
+              <div className="flex items-center gap-2">
+                <select value={incotermId} onChange={(e) => setIncotermId(e.target.value)} className={inputClasses}>
+                  <option value="">Select a incoterms</option>
+                  {lookups?.incoterms?.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.code}
+                    </option>
+                  ))}
+                </select>
+                <input type="text" aria-label="Incoterms location" value={incotermLocation} onChange={(e) => setIncotermLocation(e.target.value)} className={inputClasses} />
+              </div>
+            </Field>
           </div>
         </Card>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <Card className="!h-auto shrink-0">
+            <h3 className="font-semibold text-text!">Order Summary</h3>
+            <p className="text-xs text-text-faint mb-3">Totals & VAT</p>
+            <div className="space-y-2.5 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-text">Total (excl. tax)</span>
+                <span className="tabular-nums text-text!">{formatMoney(totalExcl)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-text">Total tax</span>
+                <span className="tabular-nums text-text!">{formatMoney(totalTax)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-text">Total (inc. tax)</span>
+                <span className="font-semibold tabular-nums text-text!">{formatMoney(totalExcl + totalTax)}</span>
+              </div>
+            </div>
+          </Card>
+          <Card className="!h-auto shrink-0">
+            <h3 className="font-semibold text-text! mb-3">Totals</h3>
+            <div className="grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-lg bg-surface-alt p-3">
+                <p className="text-sm font-medium text-text">Total Quantity</p>
+                <p className="text-xl font-bold tabular-nums text-text!">{formatNumber(totalQty)}</p>
+              </div>
+              <div className="rounded-lg bg-surface-alt p-3">
+                <p className="text-sm font-medium text-text">Items</p>
+                <p className="text-xl font-bold tabular-nums text-text!">{lines.length}</p>
+              </div>
+            </div>
+          </Card>
+          <Card className="!h-auto min-h-0 flex-1">
+            <h3 className="font-semibold text-text! mb-3">Notes</h3>
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <label className="flex flex-1 flex-col gap-1">
+                <span className="text-sm text-text">Note (public)</span>
+                <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} placeholder="Add any additional notes here..." rows={2} className={`${inputClasses} min-h-[72px] flex-1 resize-none`} />
+              </label>
+              <label className="flex flex-1 flex-col gap-1">
+                <span className="text-sm text-text">Note (private)</span>
+                <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} rows={2} className={`${inputClasses} min-h-[72px] flex-1 resize-none`} />
+              </label>
+            </div>
+          </Card>
+        </div>
       </div>
     </StickyFormShell>
   )

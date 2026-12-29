@@ -284,10 +284,30 @@ export function buildAppMenuFromRows(rows: RawMenuRow[]): AppMenuResponse {
 // buildAppMenuFromRows changes what it builds (v2: parents named by fk_leftmenu), so a tab that was open before the change
 // does not keep showing the old shape until its user signs out (v3: mainmenus kept for the page access check;
 // v4: modules switched off in the app are left out, see ../switchedOffModules.ts; v5: Salon back on, 12 Dec 2026).
-const MENU_CACHE_VERSION = 5
+// v6: Salon & Spa > Setup added for an administrator (see withSalonSetupEntry).
+const MENU_CACHE_VERSION = 6
+// Salon & Spa has two entries in the classic menu: Workspace and Setup (custom/salon/admin/setup.php, row 655113271, seen on newecuenta 22 Dec 2026). Neither
+// core/fapi/menu.php nor /api/menu/ sends the Setup row (checked the same day, as an administrator), so the sidebar showed Workspace only and the Setup page
+// opened under the Home menu. It is added here for an administrator, next to the Workspace row, when the backend lists Salon & Spa; once the backend sends the
+// row itself nothing is added.
+function withSalonSetupEntry(rows: RawMenuRow[], isAdmin: boolean): RawMenuRow[] {
+  const workspace = rows.find((r) => r.mainmenu === 'salon' && r.leftmenu === 'salon_workspace')
+  if (!isAdmin || !workspace || rows.some((r) => r.leftmenu === 'salon_setup')) return rows
+  return [
+    ...rows,
+    {
+      ...workspace,
+      rowid: '655113271',
+      url: '/custom/salon/admin/setup.php?idmenu=655113271&mainmenu=salon&leftmenu=salon_setup',
+      titre: 'Setup',
+      leftmenu: 'salon_setup',
+      position: Number(workspace.position ?? 0) + 1,
+    },
+  ]
+}
 // The answer of core/fapi/menu.php (the nested tree) built into the sections the sidebar shows.
-export function buildAppMenuFromTree(tree: unknown[]): AppMenuResponse {
-  const rows = flattenTree(tree as BackendMenuTreeNode[])
+export function buildAppMenuFromTree(tree: unknown[], opts: { isAdmin?: boolean } = {}): AppMenuResponse {
+  const rows = withSalonSetupEntry(flattenTree(tree as BackendMenuTreeNode[]), !!opts.isAdmin)
   return { ...buildAppMenuFromRows(rows), mainmenus: [...new Set(rows.map((r) => r.mainmenu).filter(Boolean))] }
 }
 
@@ -301,7 +321,7 @@ export function useAppMenu() {
     queryFn: async (): Promise<AppMenuResponse> => {
       const d = await fapiGet<{ menu: BackendMenuTreeNode[] }>('/core/fapi/menu.php')
       if (!Array.isArray(d.menu)) throw new Error('Menu response did not include data')
-      const menu = buildAppMenuFromTree(d.menu)
+      const menu = buildAppMenuFromTree(d.menu, { isAdmin: !!user?.admin })
       writeSessionCache(cacheKey, menu)
       return menu
     },

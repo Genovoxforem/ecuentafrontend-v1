@@ -1,240 +1,310 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Package, UploadCloud } from 'lucide-react'
+import { AlertTriangle, Download, List, Loader2, Pencil, Upload } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ROUTES } from '../../../routes'
-import { useUnuploadedProductsList, type UnuploadedProductRow } from '../zraLists.queries'
-import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
-import { TableExportButtons } from '../../../shared/components/TableExportButtons'
-import { UploadProductsDialog } from './UploadProductsDialog'
-import { ListHeader, ListPagination, SearchBox, EmptyRow } from './ZraListChrome'
+import { BannerNote, InBanner } from '../../../shared/components/layout/bannerSlot'
+import { StatusTabs } from '../../../shared/components/StatusTabs'
+import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
+import { useCategories } from '../../customers/categories.queries'
+import {
+  downloadUnuploaded,
+  EMPTY_UNUPLOADED_FILTER,
+  uploadOneProduct,
+  useUnuploadedProducts,
+  type UnuploadedFilter,
+  type UnuploadedRow,
+  type UnuploadedStatus,
+} from '../unuploadedProducts.data'
+import { ACWS_BTN as BTN, ACWS_CONTROL as CONTROL, ACWS_PRIMARY as PRIMARY, acwsInt as int } from '../acwsStyles'
+import { AcwsBadge, AcwsKpi as Kpi } from './AcwsKpi'
+import { ZraUploadRunner, type RunnerItem } from './ZraUploadRunner'
 
-// "Queued For Offline Sync" is an expected, informational state (not an
-// error) — only messages that actually mention an error/rejection get the
-// danger treatment; anything else real but non-error gets a neutral note;
-// no message yet gets a plain dash rather than an empty colored pill.
-function ZraStatusCell({ message }: { message: string }) {
-  if (!message) return <span className="text-text-faint">-</span>
-  const isError = /error|reject|fail/i.test(message)
-  return (
-    <span
-      title={message}
-      className={`block max-w-[240px] truncate px-2 py-0.5 rounded text-xs font-medium ${
-        isError ? 'bg-danger-bg text-danger-fg' : 'bg-warning-bg text-warning-fg'
-      }`}
-    >
-      {message}
-    </span>
-  )
-}
+// ZRA > Un-Upload Products as the live page (product/unuploadedproducts.php + product/js/unuploaded-products.js, newecuenta 29 Dec 2026): the
+// one-line description, "All products" in the banner, the four count cards (they open their tab), the All to upload / Not uploaded / ZRA refused /
+// Missing data tabs, Products & services and category selects, 25 a page (15 / 25 / 50 / 100 / 200), "Upload selected (N)", CSV / PDF, the search
+// and Created from / to filters, and the rows Product / Type / class / Units / origin / Tax codes / Price / Created / ZRA status with Upload or
+// Retry and Edit. Uploads go one product at a time (ZraUploadRunner). Data: unuploadedProducts.data.ts.
 
-const PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100]
-
-type SortKey = 'product' | 'vatCode' | 'price' | 'country' | 'createdDate' | 'zraStatus'
-
-const COLUMNS: { label: string; key: SortKey }[] = [
-  { label: 'Product', key: 'product' },
-  { label: 'VAT Code', key: 'vatCode' },
-  { label: 'Price', key: 'price' },
-  { label: 'Country', key: 'country' },
-  { label: 'Created Date', key: 'createdDate' },
-  { label: 'ZRA Status', key: 'zraStatus' },
+const TABS: Array<{ key: UnuploadedStatus; label: string }> = [
+  { key: '', label: 'All to upload' },
+  { key: 'never', label: 'Not uploaded' },
+  { key: 'failed', label: 'ZRA refused' },
+  { key: 'incomplete', label: 'Missing data' },
 ]
-const COLUMN_LABELS = COLUMNS.map((c) => c.label)
+const PER_PAGE = [15, 25, 50, 100, 200]
 
-function sortValue(row: UnuploadedProductRow, key: SortKey): string | number {
-  switch (key) {
-    case 'product':
-      return row.name
-    case 'vatCode':
-      return row.vatCode
-    case 'price':
-      return row.price
-    case 'country':
-      return row.country
-    case 'createdDate':
-      return row.createdDate
-    case 'zraStatus':
-      return row.zraStatusMessage
-  }
-}
-
-// product/fapi/list.php?zrastatus=unupload rows (see zraLists.queries.ts), the same products the classic "Un-uploaded Products/services" page lists. "Upload Products" sends the ticked rows to ZRA through product/fapi/zra.php?action=register_many
-// (a preview first, then the confirmed upload; see UploadProductsDialog).
 export function UnuploadProductsList() {
-  const [page, setPage] = useState(1)
-  const [perPage, setPerPage] = useState(PAGE_SIZE_OPTIONS[2])
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [selected, setSelected] = useState<Set<number>>(new Set())
-  const [uploading, setUploading] = useState(false)
-
-  const { data, isLoading, isError, error } = useUnuploadedProductsList({ page, perPage, search })
-  const rows = data?.items ?? []
-  const total = data?.total ?? 0
-  const { sorted: sortedRows, sort, toggleSort } = useSortableRows<UnuploadedProductRow, SortKey>(rows, sortValue)
-
-  const pageIds = rows.map((r) => r.id).filter((id): id is number => !!id)
-  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id))
-  function toggleOne(id: number) {
-    setSelected((cur) => {
-      const next = new Set(cur)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
+  const queryClient = useQueryClient()
+  const categories = useCategories(0)
+  const [query, setQuery] = useState<DataTableQuery>({ page: 1, per: 25, q: '', sort: 'datec', dir: 'desc' })
+  const [f, setF] = useState<UnuploadedFilter>(EMPTY_UNUPLOADED_FILTER)
+  const filter = useMemo<UnuploadedFilter>(() => ({ ...f, q: query.q }), [f, query.q])
+  const [seen, setSeen] = useState(filter)
+  if (seen !== filter) {
+    setSeen(filter)
+    if (query.page !== 1) setQuery({ ...query, page: 1 })
   }
-  function togglePage() {
-    setSelected((cur) => {
-      const next = new Set(cur)
-      for (const id of pageIds) {
-        if (allPageSelected) next.delete(id)
-        else next.add(id)
-      }
-      return next
-    })
-  }
+  const badRange = !!(f.from && f.to && f.from > f.to)
+  const sort = useMemo(() => ({ sort: query.sort, dir: query.dir }), [query.sort, query.dir])
+  const list = useUnuploadedProducts(filter, query.page, query.per, sort, !badRange)
+  // selection survives paging until an upload (live: sel)
+  const [sel, setSel] = useState<Record<string, string>>({})
+  const [run, setRun] = useState<RunnerItem[] | null>(null)
+  const [busy, setBusy] = useState<'csv' | 'pdf' | null>(null)
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), 5000)
+    return () => clearTimeout(t)
+  }, [notice])
 
-  function getExportData() {
-    return {
-      headers: COLUMN_LABELS,
-      rows: sortedRows.map((row) => [
-        row.ref ? `${row.name} (Ref: ${row.ref})` : row.name,
-        row.vatCode || '',
-        row.priceLabel || '',
-        row.country || '',
-        row.createdDate,
-        row.zraStatusMessage,
-      ]),
+  const setStatus = (status: UnuploadedStatus) => setF((x) => ({ ...x, status }))
+  const set = (k: 'ptype' | 'category' | 'from' | 'to') => (v: string) => setF((x) => ({ ...x, [k]: v }))
+  const anyFilter = f.status !== '' || f.ptype !== '' || f.category !== '' || f.from !== '' || f.to !== ''
+  const rows = useMemo(() => list.data?.rows ?? [], [list.data])
+  const sendable = rows.filter((r) => r.id)
+  const allOnPage = sendable.length > 0 && sendable.every((r) => sel[r.id])
+  const toggle = (r: UnuploadedRow, on: boolean) =>
+    setSel((s) => {
+      const n = { ...s }
+      if (on) n[r.id] = r.ref || `#${r.id}`
+      else delete n[r.id]
+      return n
+    })
+  const count = Object.keys(sel).length
+  const send = useCallback((it: RunnerItem) => uploadOneProduct(it.id), [])
+  const finish = useCallback(
+    (r: { ok: number; failed: number }) => {
+      setRun(null)
+      setSel({})
+      setNotice({ ok: r.failed === 0, text: `${r.ok} uploaded, ${r.failed} failed` })
+      void queryClient.invalidateQueries({ queryKey: ['zra'] })
+      void queryClient.invalidateQueries({ queryKey: ['products'] })
+    },
+    [queryClient],
+  )
+  const exportFile = async (format: 'csv' | 'pdf') => {
+    setBusy(format)
+    try {
+      await downloadUnuploaded(format, filter, sort)
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error ? e.message : 'Export failed' })
+    } finally {
+      setBusy(null)
     }
   }
 
+  const categoryOptions = useMemo(() => [...(categories.data?.items ?? [])].sort((a, b) => a.label.localeCompare(b.label)), [categories.data])
+
+  const columns = useMemo<DataColumn<UnuploadedRow>[]>(
+    () => [
+      {
+        key: 'sel',
+        header: (
+          <input
+            type="checkbox"
+            aria-label="Select all products on this page"
+            checked={allOnPage}
+            onChange={(e) => {
+              const on = e.target.checked
+              setSel((s) => {
+                const n = { ...s }
+                for (const r of sendable) {
+                  if (on) n[r.id] = r.ref || `#${r.id}`
+                  else delete n[r.id]
+                }
+                return n
+              })
+            }}
+          />
+        ),
+        fit: true,
+        value: () => '',
+        cell: (r) => <input type="checkbox" aria-label={`Select ${r.ref}`} checked={!!sel[r.id]} onChange={(e) => toggle(r, e.target.checked)} />,
+      },
+      {
+        key: 'ref',
+        header: 'Product',
+        sort: 'ref',
+        value: (r) => r.ref,
+        cell: (r) => (
+          <span className="block">
+            <Link to={ROUTES.productDetail.replace(':id', r.id)} className="font-semibold text-brand hover:underline">
+              {r.ref}
+            </Link>
+            {r.label && <span className="block text-xs text-text-muted">{r.label}</span>}
+          </span>
+        ),
+      },
+      {
+        key: 'kind',
+        header: 'Type / class',
+        value: (r) => `${r.kind} ${r.kindSub}`,
+        cell: (r) => (
+          <span className="block whitespace-nowrap">
+            {r.kind}
+            {r.kindSub && <span className="block font-mono text-xs text-text-muted">{r.kindSub}</span>}
+          </span>
+        ),
+      },
+      {
+        key: 'units',
+        header: 'Units / origin',
+        value: (r) => `${r.units} ${r.unitsSub}`,
+        cell: (r) => (
+          <span className="block whitespace-nowrap">
+            {r.units}
+            {r.unitsSub && <span className="block text-xs text-text-muted">{r.unitsSub}</span>}
+          </span>
+        ),
+      },
+      {
+        key: 'tax',
+        header: 'Tax codes',
+        value: (r) => r.tax.join(' '),
+        cell: (r) =>
+          r.tax.length ? (
+            <span className="flex flex-wrap gap-1">
+              {r.tax.map((t) => (
+                <span key={t} className="rounded bg-info-bg px-1.5 py-0.5 text-xs font-semibold text-info-fg">
+                  {t}
+                </span>
+              ))}
+            </span>
+          ) : (
+            <span className="text-text-faint">—</span>
+          ),
+      },
+      {
+        key: 'price',
+        header: 'Price',
+        sort: 'price',
+        num: true,
+        value: (r) => r.price,
+        cell: (r) => (
+          <span className="block whitespace-nowrap text-right">
+            {r.price}
+            {r.priceSub && <span className="block text-xs text-text-muted">{r.priceSub}</span>}
+          </span>
+        ),
+      },
+      { key: 'date', header: 'Created', sort: 'datec', className: 'whitespace-nowrap' },
+      {
+        key: 'status',
+        header: 'ZRA status',
+        value: (r) => r.status,
+        cell: (r) => (
+          <span className="block max-w-sm">
+            <AcwsBadge tone={r.tone}>{r.status}</AcwsBadge>
+            {r.notes.map((n, i) => (
+              <span key={i} className={`mt-0.5 flex items-start gap-1 text-xs ${n.warn ? 'text-danger' : 'text-text-muted'}`}>
+                {n.warn && <AlertTriangle size={12} className="mt-0.5 shrink-0" />}
+                {n.text}
+              </span>
+            ))}
+          </span>
+        ),
+      },
+      {
+        key: 'actions',
+        header: <span className="sr-only">Actions</span>,
+        fit: true,
+        value: () => '',
+        cell: (r) => (
+          <span className="flex items-center gap-1.5 whitespace-nowrap">
+            {r.sendLabel && (
+              <button type="button" onClick={() => setRun([{ id: r.id, label: r.ref || `#${r.id}` }])} aria-label={`${r.sendLabel} ${r.ref} to ZRA`} className={`${PRIMARY} py-1 text-xs`}>
+                <Upload size={12} /> {r.sendLabel}
+              </button>
+            )}
+            <Link to={ROUTES.productEdit.replace(':id', r.id)} aria-label={`Edit ${r.ref}`} className="rounded-md p-1.5 text-brand hover:bg-surface-hover">
+              <Pencil size={13} />
+            </Link>
+          </span>
+        ),
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sel, allOnPage, rows],
+  )
+
+  const t = list.data?.totals
   return (
-    // Full available height — see PendingPurchaseInvoicesList.tsx for the write-up on why
-    // the sticky header block and ListPagination are flex-column siblings around the one
-    // scrolling middle region, instead of a short fixed-height box.
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="sticky -top-6 z-20 -mx-6 px-6 pt-4 pb-4 bg-white dark:bg-gray-950 border-b border-border space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <ListHeader icon={<Package size={16} className="text-brand" />} count={total} />
-            <label className="flex items-center gap-2 text-sm text-text-muted">
-              <select
-                value={perPage}
-                onChange={(e) => {
-                  setPerPage(Number(e.target.value))
-                  setPage(1)
-                }}
-                className="h-9 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30"
-              >
-                {PAGE_SIZE_OPTIONS.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-              entries per page
-            </label>
-            <TableExportButtons title="Un-uploaded Products-services" getExportData={getExportData} />
-            <button
-              type="button"
-              disabled={selected.size === 0}
-              title={selected.size === 0 ? 'Tick the products to upload' : undefined}
-              onClick={() => setUploading(true)}
-              className="flex h-9 items-center gap-1.5 rounded-md bg-brand px-3 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50"
-            >
-              <UploadCloud size={14} /> Upload Products{selected.size > 0 ? ` (${selected.size})` : ''}
-            </button>
-          </div>
-          <div className="w-full sm:w-80">
-            <SearchBox
-              value={searchInput}
-              onChange={setSearchInput}
-              onSubmit={() => {
-                setPage(1)
-                setSearch(searchInput.trim())
-              }}
-              placeholder="Search ref, label, barcode…"
-            />
-          </div>
+    <div data-no-stat-shrink className="flex min-h-0 flex-1 flex-col gap-4">
+      <BannerNote>Products and services ZRA has not accepted yet. Fix missing data, then upload — each item is sent on its own and the ZRA answer is shown.</BannerNote>
+      <InBanner>
+        <Link to={ROUTES.productList} className={BTN}>
+          <List size={14} /> All products
+        </Link>
+      </InBanner>
+      <div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Kpi label="To upload" value={t ? int(t.all) : '–'} note="not accepted by ZRA" active={f.status === ''} onClick={() => setStatus('')} />
+          <Kpi label="Not uploaded" value={t ? int(t.never) : '–'} note="never sent" tone="warn" active={f.status === 'never'} onClick={() => setStatus('never')} />
+          <Kpi label="ZRA refused" value={t ? int(t.failed) : '–'} note="fix and retry" tone="bad" active={f.status === 'failed'} onClick={() => setStatus('failed')} />
+          <Kpi label="Missing data" value={t ? int(t.incomplete) : '–'} note="class, unit, VAT or country" tone="bad" active={f.status === 'incomplete'} onClick={() => setStatus('incomplete')} />
         </div>
       </div>
-
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto my-4 rounded-xl border border-border bg-surface-alt soft-scrollbar">
-        <table className="w-full text-sm">
-          <thead className="sticky top-0 z-10">
-            <TheadRow>
-              <th className="w-10 px-3 py-2">
-                <input type="checkbox" aria-label="Select the products on this page" checked={allPageSelected} disabled={pageIds.length === 0} onChange={togglePage} />
-              </th>
-              {COLUMNS.map((col) => (
-                <Th key={col.key} sortKey={col.key} sort={sort} onSort={toggleSort}>
-                  {col.label}
-                </Th>
-              ))}
-            </TheadRow>
-          </thead>
-          <tbody>
-            <EmptyRow
-              colSpan={COLUMN_LABELS.length + 1}
-              isLoading={isLoading}
-              isError={isError}
-              error={error}
-              isEmpty={rows.length === 0}
-              emptyLabel="No un-uploaded products found."
-              feature="Un-uploaded Products/services"
-            />
-            {sortedRows.map((row) => (
-              <tr key={row.id} className="border-t border-border hover:bg-surface-hover">
-                <td className="px-3 py-3">
-                  <input type="checkbox" aria-label={`Select ${row.name}`} checked={!!row.id && selected.has(row.id)} disabled={!row.id} onChange={() => toggleOne(row.id)} />
-                </td>
-                <td className="px-3 py-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="shrink-0 w-8 h-8 rounded-lg grid place-items-center bg-warning-bg text-warning-fg">
-                      <Package size={15} />
-                    </span>
-                    <div className="min-w-0">
-                      {row.id ? (
-                        <Link to={ROUTES.productDetail.replace(':id', String(row.id))} className="text-brand hover:underline font-medium truncate block">
-                          {row.name}
-                        </Link>
-                      ) : (
-                        <p className="text-text! font-medium truncate">{row.name}</p>
-                      )}
-                      {row.ref && <p className="text-text-faint text-xs truncate">Ref: {row.ref}</p>}
-                    </div>
-                  </div>
-                </td>
-                <td className="px-3 py-3 text-text-muted">{row.vatCode || '-'}</td>
-                <td className="px-3 py-3 text-text-muted whitespace-nowrap">{row.priceLabel || '-'}</td>
-                <td className="px-3 py-3 text-text-muted">{row.country || '-'}</td>
-                <td className="px-3 py-3 text-text-muted whitespace-nowrap">{row.createdDate}</td>
-                <td className="px-3 py-3">
-                  <ZraStatusCell message={row.zraStatusMessage} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {uploading && (
-        <UploadProductsDialog
-          ids={[...selected]}
-          onClose={() => {
-            setUploading(false)
-            setSelected(new Set())
-          }}
-        />
+      {notice && (
+        <p role="status" className={`text-sm ${notice.ok ? 'text-success-fg' : 'text-danger'}`}>
+          {notice.text}
+        </p>
       )}
+      {badRange && <p className="rounded-lg border border-warning/40 bg-warning-bg/50 px-4 py-2.5 text-sm text-text">Date from cannot be later than date to.</p>}
 
-      <div className="-mx-6 -mb-6">
-
-
-        <ListPagination page={page} perPage={perPage} total={total} onPageChange={setPage} />
-
-
-      </div>
+      <DataTable
+        mode="server"
+        columns={columns}
+        rows={badRange ? [] : list.data?.rows}
+        query={query}
+        onQueryChange={setQuery}
+        pageInfo={list.data ? { page: list.data.page, pages: list.data.pages, filtered: list.data.filtered } : undefined}
+        loading={list.isLoading}
+        fetching={list.isFetching && !list.isLoading}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        searchPlaceholder="Search ref, label, barcode, ZRA code, class…"
+        perPageOptions={PER_PAGE}
+        canClear={anyFilter}
+        onClear={() => setF(EMPTY_UNUPLOADED_FILTER)}
+        emptyTitle="All products uploaded"
+        emptyText="Every product in this view is accepted by ZRA."
+        getRowId={(r, i) => `${r.id}-${i}`}
+        leading={<StatusTabs label="ZRA state" tabs={TABS} value={f.status} onChange={(k) => setStatus(k as UnuploadedStatus)} />}
+        filters={
+          <div className="flex flex-wrap items-end gap-2">
+            <select aria-label="Products & services" value={f.ptype} onChange={(e) => set('ptype')(e.target.value)} className={CONTROL}>
+              <option value="">Products &amp; services</option>
+              <option value="0">Products</option>
+              <option value="1">Services</option>
+            </select>
+            <select aria-label="All categories" value={f.category} onChange={(e) => set('category')(e.target.value)} className={CONTROL}>
+              <option value="">All categories</option>
+              {categoryOptions.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <input type="date" aria-label="Created from" value={f.from} onChange={(e) => set('from')(e.target.value)} className={CONTROL} />
+            <input type="date" aria-label="Created to" value={f.to} onChange={(e) => set('to')(e.target.value)} className={CONTROL} />
+          </div>
+        }
+        actions={
+          <>
+            <button type="button" disabled={count === 0} onClick={() => setRun(Object.entries(sel).map(([id, label]) => ({ id, label })))} className={PRIMARY}>
+              <Upload size={13} /> Upload selected ({count})
+            </button>
+            {(['csv', 'pdf'] as const).map((fmt) => (
+              <button key={fmt} type="button" onClick={() => void exportFile(fmt)} disabled={busy !== null} className={BTN}>
+                {busy === fmt ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {fmt.toUpperCase()}
+              </button>
+            ))}
+          </>
+        }
+      />
+      {run && <ZraUploadRunner title={`Uploading ${run.length} product${run.length > 1 ? 's' : ''} to ZRA`} items={run} send={send} onDone={finish} />}
     </div>
   )
 }

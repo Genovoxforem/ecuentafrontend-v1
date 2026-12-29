@@ -1,204 +1,348 @@
-import { useCallback, useMemo, useState } from 'react'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
+import { useMemo, useState } from 'react'
 import { Link, useMatch, useNavigate, useParams } from 'react-router-dom'
-import { Plus, Pencil, Trash2 } from 'lucide-react'
+import { Eye, LoaderCircle, Pencil, Plus, Trash2 } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
+import { Card } from '../../../shared/components/dashboard/DashboardKit'
+import { BannerNote, InBanner } from '../../../shared/components/layout/bannerSlot'
+import { ListKpiCard, ListKpiRow } from '../../../shared/components/ListKpiCard'
 import { Tooltip } from '../../../shared/components/Tooltip'
 import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
+import { formatMoney, formatNumber } from '../../../utils/format'
 import {
   ASSIGNED_THIRD_PARTIES_PAGE_SIZE,
+  groupMethodText,
+  useCustomerGroupDetail,
   useCustomerGroupsSummary,
   useDeleteCustomerGroup,
   useGroupAssignedThirdParties,
-  formatDiscountMethod,
   type CustomerGroupRow,
 } from '../customerGroups.queries'
-import { CustomerGroupFormPanel } from './CustomerGroupCreateForm'
+import { btn, btnPrimary, CustomerGroupWizard, GroupEmpty } from './CustomerGroupCreateForm'
 
-// The server page (societe/new_card.php + societe/assets/js/customer-groups.js) is a DataTable: 25 rows a page (10 / 25 / 50 / 100), a "Search:"
-// box on the right, no export buttons, plain-text cells, S.No and Action not sortable.
+// Customers > Customer groups, drawn as the live workspace (societe/new_card.php, societe/js/customer-groups-ws.js, newecuenta 28 Dec 2026):
+// #list (four headline cards and the group table), #group/<id> (the group, its product prices and assigned third parties) and the
+// #new / #edit/<id> wizard (CustomerGroupCreateForm.tsx). All on societe/fapi/customer_group.php.
+
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100]
+const SUBTITLE = 'Give a group of customers a percentage change on every price, or their own price per product. Assign the group on the customer card.'
 
-const TYPE_LABEL: Record<number, string> = { 0: 'Decrease', 1: 'Increase' }
-// customer-groups.js typeLabel(): the type only applies to the Percentage method
-const typeLabel = (g: CustomerGroupRow) => (g.discountMethod === 1 ? (TYPE_LABEL[g.discountType] ?? 'N/A') : 'N/A')
+// "Oct 12, 2026" as the live list prints the Updated date (the server's own date, not shifted to the browser's time zone)
+function updatedDate(tms: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(tms)
+  if (!m) return tms
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
 
-function AssignedThirdPartiesPanel({ group }: { group: CustomerGroupRow }) {
-  const [offset, setOffset] = useState(0)
-  const { data, isLoading, isError, error } = useGroupAssignedThirdParties(group.id, offset)
-  const rows = data?.rows ?? []
-  const limit = data?.limit ?? ASSIGNED_THIRD_PARTIES_PAGE_SIZE
-
+function MethodBadge({ method }: { method: number }) {
+  const pct = method === 1
   return (
-    <section id={`assigned-third-parties-${group.id}`} aria-labelledby={`assigned-third-parties-title-${group.id}`} className="space-y-3 rounded-lg border border-border bg-surface-alt p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={`assigned-third-parties-title-${group.id}`} className="font-semibold text-text!">
-          {group.label} — Assigned third parties
-        </h3>
-        <span className="text-sm text-text-muted" aria-live="polite">
-          {data?.total ? `${offset + 1}–${offset + rows.length} / ${data.total}` : '0'}
-        </span>
-      </div>
-
-      {isLoading ? (
-        <p role="status" className="py-2 text-sm text-text-muted">Loading assigned third parties…</p>
-      ) : isError ? (
-        <p role="alert" className="py-2 text-sm text-danger">
-          {error instanceof Error ? error.message : 'Unable to load assigned third parties. Close and reopen this section to retry.'}
-        </p>
-      ) : rows.length === 0 ? (
-        <p className="py-2 text-sm text-text-muted">No assigned third parties.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-text-muted">
-                <th scope="col" className="px-3 py-2 font-medium">Third party</th>
-                <th scope="col" className="px-3 py-2 font-medium">Customer / Vendor</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, index) => (
-                <tr key={`${row.name}-${index}`} className="border-b border-border last:border-0">
-                  <td className="px-3 py-2">{row.name}</td>
-                  <td className="px-3 py-2">{row.roles.join(' / ')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className="flex items-center justify-end gap-2">
-        <button
-          type="button"
-          disabled={isLoading || offset === 0}
-          onClick={() => setOffset((current) => Math.max(0, current - limit))}
-          className="rounded-md border border-border px-3 py-1.5 text-sm text-text-muted hover:bg-surface-hover disabled:opacity-50"
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          disabled={isLoading || !data?.hasMore}
-          onClick={() => setOffset((current) => current + limit)}
-          className="rounded-md border border-border px-3 py-1.5 text-sm text-text-muted hover:bg-surface-hover disabled:opacity-50"
-        >
-          Next
-        </button>
-      </div>
-    </section>
+    <span className={`rounded px-1.5 py-0.5 text-[11.5px] font-medium ${pct ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'}`}>
+      {pct ? 'Percentage' : 'Product price'}
+    </span>
   )
 }
 
-export function CustomerGroupList() {
-  const { data, isLoading, isError, error } = useCustomerGroupsSummary()
-  const deleteGroup = useDeleteCustomerGroup()
+// remove(): the live delete dialog and its toast.
+function useDeleteGroup(onDone: (text: string, ok: boolean) => void) {
   const confirm = useConfirm()
-  // Create and edit open as a panel over this list, as on the live page; their routes render this list with the panel open.
-  const { id: editId } = useParams<{ id: string }>()
-  const creating = useMatch(ROUTES.customerGroupCreate) !== null
-  const navigate = useNavigate()
-  const closePanel = useCallback(() => navigate(ROUTES.customerGroupList), [navigate])
-
-  const [actionMessage, setActionMessage] = useState<{ ok: boolean; text: string } | null>(null)
-  const [expandedGroupId, setExpandedGroupId] = useState<number | null>(null)
-  const groups = useMemo(() => data?.groups ?? [], [data])
-
-  async function handleDelete(group: CustomerGroupRow) {
-    const confirmed = await confirm({
-      title: 'Delete Customer Group?',
-      message: (
-        <>
-          Are you sure you want to delete <strong className="text-text!">{group.label}</strong>?
-        </>
-      ),
+  const deleteGroup = useDeleteCustomerGroup()
+  return async (g: { id: number; label: string; customersAssigned: number }) => {
+    const n = g.customersAssigned
+    const ok = await confirm({
+      title: `Delete "${g.label}"?`,
+      message: `The group and its product prices are deleted.${n ? ` ${n} customer(s) lose this group and go back to normal prices.` : ''} This cannot be undone.`,
+      warningTitle: '',
+      confirmLabel: 'Delete group',
     })
-    if (!confirmed) return
-    setExpandedGroupId(null)
-    setActionMessage(null)
-    deleteGroup.mutate(group.id, {
-      onSuccess: (res) => setActionMessage({ ok: true, text: res.customersUnassigned > 0 ? `Deleted ${group.label}; ${res.customersUnassigned} customer(s) were unassigned from it.` : `Deleted ${group.label}.` }),
-      onError: (e) => setActionMessage({ ok: false, text: e.message }),
-    })
+    if (!ok) return false
+    try {
+      const res = await deleteGroup.mutateAsync(g.id)
+      onDone(`Group deleted${res.customersUnassigned ? ` — ${res.customersUnassigned} customer(s) unassigned` : ''}`, true)
+      return true
+    } catch (e) {
+      onDone(e instanceof Error ? e.message : 'Failed to delete customer group.', false)
+      return false
+    }
   }
+}
 
-  // Same columns as the server table; S.No and Action do not sort there.
+export function CustomerGroupList() {
+  const { id } = useParams<{ id: string }>()
+  const creating = useMatch(ROUTES.customerGroupCreate) !== null
+  const editing = useMatch(ROUTES.customerGroupEdit) !== null
+  if (creating || editing) return <CustomerGroupWizard id={editing ? id : undefined} />
+  if (id) return <CustomerGroupView key={id} id={id} />
+  return <GroupListView />
+}
+
+function GroupListView() {
+  const { data, isLoading, isError, error } = useCustomerGroupsSummary()
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const remove = useDeleteGroup((text, ok) => setMessage({ ok, text }))
+  const groups = useMemo(() => data?.groups ?? [], [data])
+  const pct = groups.filter((g) => g.discountMethod === 1).length
+  const assigned = groups.reduce((a, g) => a + g.customersAssigned, 0)
+
   const columns = useMemo<DataColumn<CustomerGroupRow>[]>(
     () => [
-      { key: 'sno', header: 'S.No', fit: true, cell: (_g, i) => i + 1 },
-      { key: 'label', header: 'Label', sort: true, value: (g) => g.label },
-      { key: 'discountMethod', header: 'Discount Method', sort: true, value: (g) => formatDiscountMethod(g) },
-      { key: 'discountType', header: 'Discount Type', sort: true, value: (g) => typeLabel(g) },
-      { key: 'description', header: 'Description', sort: true, value: (g) => g.description ?? '' },
       {
-        key: 'action',
-        header: 'Action',
+        key: 'label',
+        header: 'Group',
+        sort: true,
+        value: (g) => g.label,
+        cell: (g) => (
+          <Link to={ROUTES.customerGroupDetail.replace(':id', String(g.id))} className="font-bold text-brand hover:underline">
+            {g.label}
+          </Link>
+        ),
+      },
+      {
+        key: 'pricing',
+        header: 'Pricing',
+        sort: true,
+        value: (g) => groupMethodText(g),
+        cell: (g) => (
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <MethodBadge method={g.discountMethod} /> <span className="text-text-muted">{groupMethodText(g)}</span>
+          </span>
+        ),
+      },
+      { key: 'description', header: 'Description', sort: true, value: (g) => g.description ?? '' },
+      { key: 'pricesCount', header: 'Product prices', num: true, sort: true, value: (g) => (g.discountMethod === 2 ? g.pricesCount : -1), cell: (g) => (g.discountMethod === 2 ? formatNumber(g.pricesCount) : '—') },
+      { key: 'customersAssigned', header: 'Customers', num: true, sort: true, value: (g) => g.customersAssigned, cell: (g) => formatNumber(g.customersAssigned) },
+      { key: 'updatedAt', header: 'Updated', sort: true, value: (g) => g.updatedAt, cell: (g) => (g.updatedAt ? updatedDate(g.updatedAt) : '') },
+      {
+        key: 'actions',
+        header: <span className="sr-only">Actions</span>,
         fit: true,
         cell: (g) => (
-          <div className="flex flex-nowrap items-center gap-1.5">
-            <Tooltip content={expandedGroupId === g.id ? 'Hide the third parties in this group' : 'Show the third parties in this group'}>
-              <button
-                type="button"
-                aria-expanded={expandedGroupId === g.id}
-                aria-controls={`assigned-third-parties-${g.id}`}
-                onClick={() => setExpandedGroupId((current) => (current === g.id ? null : g.id))}
-                className="whitespace-nowrap rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-gray-900 hover:bg-gray-100"
-              >
-                Assigned third parties
-              </button>
+          <div className="flex items-center justify-end gap-1.5">
+            <Tooltip content="View">
+              <Link to={ROUTES.customerGroupDetail.replace(':id', String(g.id))} aria-label={`View ${g.label}`} className="inline-flex h-7 w-8 items-center justify-center rounded-md border border-border text-brand hover:bg-surface-hover">
+                <Eye size={14} />
+              </Link>
             </Tooltip>
             <Tooltip content="Edit">
-              <Link to={ROUTES.customerGroupEdit.replace(':id', String(g.id))} aria-label="Edit" className="inline-flex h-7 w-8 items-center justify-center rounded-md bg-brand text-white! hover:bg-brand-hover">
-                <Pencil size={13} />
+              <Link to={ROUTES.customerGroupEdit.replace(':id', String(g.id))} aria-label={`Edit ${g.label}`} className="inline-flex h-7 w-8 items-center justify-center rounded-md border border-border text-brand hover:bg-surface-hover">
+                <Pencil size={14} />
               </Link>
             </Tooltip>
             <Tooltip content="Delete">
-              <button type="button" aria-label="Delete" onClick={() => handleDelete(g)} className="inline-flex h-7 w-8 items-center justify-center rounded-md !p-0 bg-danger text-white hover:opacity-90">
-                <Trash2 size={13} />
+              <button type="button" aria-label={`Delete ${g.label}`} onClick={() => void remove(g)} className="inline-flex h-7 w-8 items-center justify-center rounded-md border border-border !p-0 text-danger hover:bg-surface-hover">
+                <Trash2 size={14} />
               </button>
             </Tooltip>
           </div>
         ),
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [expandedGroupId],
+    [remove],
   )
 
   return (
     // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx / StickyFormShell.tsx.
     <div className="-m-6 flex-1 flex flex-col min-h-0">
+      <BannerNote>{SUBTITLE}</BannerNote>
       <InBanner>
-        <Tooltip content="Create a customer group">
-          <Link to={ROUTES.customerGroupCreate} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover">
-            <Plus size={14} /> Customer Group
-          </Link>
-        </Tooltip>
+        <Link to={ROUTES.customerGroupCreate} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+          <Plus size={14} /> New customer group
+        </Link>
       </InBanner>
 
-      {(creating || editId) && <CustomerGroupFormPanel key={editId ?? 'new'} id={editId} onClose={closePanel} />}
-
       <div className="flex-1 flex flex-col min-h-0 space-y-4 px-[16px] py-4">
-        {actionMessage && <p className={`text-sm ${actionMessage.ok ? 'text-success-fg' : 'text-danger'}`}>{actionMessage.text}</p>}
+        <ListKpiRow count={4}>
+          <ListKpiCard label="Groups" value={isLoading ? '…' : formatNumber(groups.length)} caption="" />
+          <ListKpiCard label="Percentage groups" value={isLoading ? '…' : formatNumber(pct)} caption="" />
+          <ListKpiCard label="Product price groups" value={isLoading ? '…' : formatNumber(groups.length - pct)} caption="" />
+          <ListKpiCard label="Customers assigned" value={isLoading ? '…' : formatNumber(assigned)} caption="" />
+        </ListKpiRow>
+        {message && (
+          <p role={message.ok ? 'status' : 'alert'} className={`text-sm ${message.ok ? 'text-success-fg' : 'text-danger'}`}>
+            {message.text}
+          </p>
+        )}
         <DataTable
           mode="client"
           columns={columns}
           rows={isLoading ? undefined : groups}
           loading={isLoading}
-          error={isError ? (error ?? new Error('Could not load the customer groups.')) : undefined}
-          initialQuery={{ per: PAGE_SIZE_OPTIONS[1] }}
+          error={isError ? (error ?? new Error('Could not load customer groups')) : undefined}
+          initialQuery={{ per: 50 }}
           perPageOptions={PAGE_SIZE_OPTIONS}
-          searchPlaceholder="Search"
+          searchPlaceholder="Search groups…"
           getRowId={(g) => String(g.id)}
-          emptyTitle={groups.length === 0 ? 'No customer groups yet. Use the Customer Group button to create one.' : 'No matching records found'}
-          exportTitle="Customer Group List"
-          exportData={(list) => ({ headers: ['Label', 'Discount Method', 'Discount Type', 'Description'], rows: list.map((g) => [g.label, formatDiscountMethod(g), typeLabel(g), g.description ?? '']) })}
-          isExpanded={(g) => expandedGroupId === g.id}
-          renderExpanded={(g) => <AssignedThirdPartiesPanel group={g} />}
+          emptyTitle={groups.length === 0 ? 'No customer groups yet' : 'No group matches'}
+          exportTitle="Customer groups"
+          exportData={(list) => ({
+            headers: ['Group', 'Pricing', 'Description', 'Product prices', 'Customers', 'Updated'],
+            rows: list.map((g) => [g.label, groupMethodText(g), g.description ?? '', g.discountMethod === 2 ? String(g.pricesCount) : '—', String(g.customersAssigned), g.updatedAt ? updatedDate(g.updatedAt) : '']),
+          })}
         />
       </div>
     </div>
+  )
+}
+
+// detail(): the live #group/<id> view.
+function CustomerGroupView({ id }: { id: string }) {
+  const navigate = useNavigate()
+  const { data: g, isLoading, isError, error } = useCustomerGroupDetail(id)
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const remove = useDeleteGroup((text, ok) => (ok ? navigate(ROUTES.customerGroupList) : setMessage({ ok, text })))
+
+  const allGroups = (
+    <Link to={ROUTES.customerGroupList} className={btn}>
+      ← All groups
+    </Link>
+  )
+  if (isLoading)
+    return (
+      <div role="status" aria-busy="true" className="flex items-center gap-2 px-[16px] py-6 text-sm text-text-muted">
+        <BannerNote>{SUBTITLE}</BannerNote>
+        <LoaderCircle size={16} className="animate-spin" /> Loading…
+      </div>
+    )
+  if (isError || !g)
+    return (
+      <div className="px-[16px] py-4 text-center">
+        <BannerNote>{SUBTITLE}</BannerNote>
+        <GroupEmpty title={/not found/i.test(error?.message ?? '') ? 'Group not found' : 'Could not load the group'}>{error?.message}</GroupEmpty>
+        {allGroups}
+      </div>
+    )
+  const isPrice = g.discountMethod === 2
+  return (
+    <div className="flex flex-col gap-3 px-[16px] py-4">
+      <BannerNote>{SUBTITLE}</BannerNote>
+      <div className="flex flex-wrap gap-2">
+        {allGroups}
+        <span className="flex-1" />
+        <Link to={ROUTES.customerGroupEdit.replace(':id', String(g.id))} className={btnPrimary}>
+          <Pencil size={14} /> Edit
+        </Link>
+        <button type="button" className={`${btn} text-danger!`} onClick={() => void remove(g)}>
+          <Trash2 size={14} /> Delete
+        </button>
+      </div>
+      {message && (
+        <p role="alert" className="text-sm text-danger">
+          {message.text}
+        </p>
+      )}
+      <ListKpiRow count={isPrice ? 4 : 3}>
+        <ListKpiCard label="Group" value={g.label} caption={g.description || 'No description'} />
+        <ListKpiCard label="Pricing" value={isPrice ? 'Product price' : 'Percentage'} caption={groupMethodText(g)} />
+        <ListKpiCard label="Customers assigned" value={formatNumber(g.customersAssigned)} caption="" />
+        {isPrice && <ListKpiCard label="Product prices" value={formatNumber(g.prices.length)} caption="" />}
+      </ListKpiRow>
+      {isPrice && (
+        <Card className="!h-auto">
+          <h3 className="mb-2 text-[15px] font-semibold text-text!">Product prices</h3>
+          {g.prices.length ? (
+            <div className="max-h-[420px] overflow-auto">
+              <table data-no-autopage data-no-sort className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs font-semibold uppercase tracking-wide text-text-faint">
+                    <th scope="col" className="px-3 py-2">
+                      Ref
+                    </th>
+                    <th scope="col" className="px-3 py-2">
+                      Product
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      VAT %
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      Group price
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.prices.map((p) => (
+                    <tr key={p.productId} className="border-b border-border/60">
+                      <td className="px-3 py-2 text-text">{p.ref || `#${p.productId}`}</td>
+                      <td className="px-3 py-2 text-text">{p.label}</td>
+                      <td className="px-3 py-2 text-right text-text">{formatNumber(p.taxRate)}</td>
+                      <td className="px-3 py-2 text-right font-bold text-text!">{formatMoney(p.price)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <GroupEmpty title="No product prices">Customers of this group pay normal prices until you set some.</GroupEmpty>
+          )}
+        </Card>
+      )}
+      <AssignedCard groupId={g.id} />
+    </div>
+  )
+}
+
+// assigned(): 25 a page, "1–25 of N", ‹ Prev / Next ›.
+function AssignedCard({ groupId }: { groupId: number }) {
+  const [offset, setOffset] = useState(0)
+  const { data, isLoading, isError, error } = useGroupAssignedThirdParties(groupId, offset)
+  const rows = data?.rows ?? []
+  const limit = data?.limit ?? ASSIGNED_THIRD_PARTIES_PAGE_SIZE
+  const sm = 'inline-flex h-7 items-center rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-text hover:bg-surface-hover disabled:opacity-50'
+  return (
+    <Card className="!h-auto">
+      <h3 className="mb-2 text-[15px] font-semibold text-text!">Assigned third parties</h3>
+      {isLoading ? (
+        <p role="status" aria-busy="true" className="flex items-center gap-2 text-sm text-text-muted">
+          <LoaderCircle size={14} className="animate-spin" /> Loading…
+        </p>
+      ) : isError ? (
+        <p role="alert" className="text-sm text-text-muted">
+          {error instanceof Error ? error.message : 'Could not load assigned third parties.'}
+        </p>
+      ) : rows.length === 0 ? (
+        <p className="m-0 text-sm text-text-muted">No third party uses this group yet. Assign it on the customer card (Edit → Customer group).</p>
+      ) : (
+        <>
+          <table data-no-autopage data-no-sort className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border text-left text-xs font-semibold uppercase tracking-wide text-text-faint">
+                <th scope="col" className="px-3 py-2">
+                  Third party
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  Role
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s, i) => (
+                <tr key={`${s.id ?? s.name}-${i}`} className="border-b border-border/60">
+                  <td className="px-3 py-2">
+                    {s.id ? (
+                      <Link to={ROUTES.customerDetail.replace(':id', String(s.id))} className="text-brand hover:underline">
+                        {s.name}
+                      </Link>
+                    ) : (
+                      s.name
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-text">{s.roles.join(' / ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mt-2 flex items-center justify-end gap-1.5">
+            <span className="text-sm text-text-muted">
+              {offset + 1}–{offset + rows.length} of {data?.total ?? rows.length}
+            </span>
+            <button type="button" className={sm} disabled={!offset} onClick={() => setOffset(Math.max(0, offset - limit))}>
+              ‹ Prev
+            </button>
+            <button type="button" className={sm} disabled={!data?.hasMore} onClick={() => setOffset(offset + limit)}>
+              Next ›
+            </button>
+          </div>
+        </>
+      )}
+    </Card>
   )
 }

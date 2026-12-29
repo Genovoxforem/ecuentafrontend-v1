@@ -406,7 +406,7 @@ export function statsViewFromApi(d: GlobalStatsData): ProductStatsView {
   return { series, labels: periodLabels(d.periods ?? []), periodLabel: d.year_label, covers: d.covers ?? null, skipped, source: 'api' }
 }
 
-export function useProductStatistics(type: 0 | 1, filters: ProductStatsFilters) {
+export function useProductStatistics(type: 0 | 1 | -1, filters: ProductStatsFilters) {
   return useQuery({
     queryKey: ['products', 'tools', 'stats', type, filters],
     queryFn: () =>

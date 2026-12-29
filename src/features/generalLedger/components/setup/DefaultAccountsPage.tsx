@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Landmark, Info, Loader2, Save, RotateCcw, Check } from 'lucide-react'
 import { Card } from '../../../../shared/components/dashboard/DashboardKit'
 import { StickyFormShell } from '../../../../shared/components/layout/StickyFormShell'
+import { BannerNote } from '../../../../shared/components/layout/bannerSlot'
 import { SearchableSelect } from '../../../../shared/components/forms/SearchableSelect'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../../products/components/LegacyReportStates'
 import { useConfirm } from '../../../../shared/components/ConfirmDialog'
@@ -96,12 +97,14 @@ export function DefaultAccountsPage() {
             onClick={save}
             className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-50"
           >
-            {update.isPending ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save Changes {changed.length > 0 && `(${changed.length})`}
+            {update.isPending ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Modify {changed.length > 0 && `(${changed.length})`}
           </button>
         </div>
       }
     >
       <div className="space-y-4">
+        {/* live accountancy/admin/defaultaccounts.php subtitle (29 Dec 2026) */}
+        <BannerNote>This page can be used to set a default account to use to link transactions record about payment salaries, donation, taxes and vat when no specific accounting account were already set.</BannerNote>
         {page.intro && (
           <Card className="!h-auto flex items-start gap-2 !bg-info-bg">
             <Info size={15} className="text-info-fg mt-0.5 shrink-0" />
@@ -124,9 +127,9 @@ export function DefaultAccountsPage() {
                 const options = f.options ? toOptions(f.options) : sharedOptions
                 return (
                   <div key={f.name} className="grid grid-cols-1 md:grid-cols-2 items-center gap-x-6 gap-y-1.5 px-4 py-2.5 border-b border-border last:border-0">
-                    <span className={`text-sm ${f.required ? 'text-danger' : 'text-text'}`}>
+                    <span className="text-sm font-medium text-text">
                       {LIVE_LABEL[f.label] ?? f.label}
-                      {f.required && ' *'}
+                      {f.required && <span className="text-danger"> *</span>}
                     </span>
                     <div className="w-full md:max-w-sm">
                       <SearchableSelect

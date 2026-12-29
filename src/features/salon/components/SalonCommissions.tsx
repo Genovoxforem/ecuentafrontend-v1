@@ -3,8 +3,8 @@ import { Clock, Download, Search } from 'lucide-react'
 import { useSalonQuery } from '../salon.queries'
 import { Empty, Panel, SALON_BTN, SALON_INPUT, SalonModal, SalonPager, TD, TDR, TH, THR, downloadCsv, fmtD, money } from './SalonUi'
 
-// Salon & Spa > Commissions (classic #/commissions): the commission statement of a period (action=commissionStatement), the commission rates
-// (action=commissionRules) and one person's 12-month history (action=commissionHistory). Read-only here: "Save rate" is not wired yet.
+// Salon & Spa > Commissions (classic #/commissions): the commission statement of a period (action=commissionStatement) and one person's 12-month history
+// (action=commissionHistory). The live page shows only the statement: its rates form (commissionRuleSave) is defined in app.js but not drawn, so no rates panel here.
 interface StatementRow {
   staff_id: number
   staff: string
@@ -119,7 +119,7 @@ function HistoryModal({ staffId, onClose }: { staffId: number; onClose: () => vo
               <tfoot>
                 <tr className="border-t border-border">
                   <th colSpan={4} className={TH}>
-                    Total (12 months)
+                    Total · 12 months
                   </th>
                   <th className={THR}>K{money(tot)}</th>
                   <th />
@@ -146,14 +146,11 @@ export function SalonCommissions() {
   const [range, setRange] = useState({ from: monthStart(today), to: today })
   const [hist, setHist] = useState<number | null>(null)
   const stmt = useSalonQuery<{ rows: StatementRow[] }>('commissionStatement', range, !!range.from && !!range.to && range.from <= range.to)
-  const rules = useSalonQuery<{ rules: Rule[] }>('commissionRules')
   const [q1, setQ1] = useState('')
   const [f1, setF1] = useState('')
   const [sort1, setSort1] = useState<{ by: keyof StatementRow; dir: 'asc' | 'desc' }>({ by: 'commission', dir: 'desc' })
   const [pg1, setPg1] = useState(1)
-  const [q2, setQ2] = useState('')
-  const [f2, setF2] = useState('current')
-  const [pg2, setPg2] = useState(1)
+  const [lim1, setLim1] = useState(25)
   const has = (n: string, q: string) => !q || String(n || '').toLowerCase().includes(q.toLowerCase())
 
   const rows1 = useMemo(
@@ -167,11 +164,8 @@ export function SalonCommissions() {
         .filter((r) => has(r.staff, q1) && (!f1 || (f1 === 'earned' && r.commission > 0) || (f1 === 'zero' && !(r.commission > 0)))),
     [stmt.data, sort1, q1, f1],
   )
-  const m1 = usePaged(rows1, 25, pg1)
+  const m1 = usePaged(rows1, lim1, pg1)
   const sum1 = rows1.reduce((a, r) => ({ services: a.services + r.services, basis: a.basis + r.basis, commission: a.commission + r.commission }), { services: 0, basis: 0, commission: 0 })
-  const rateState = (r: Rule) => (!r.active ? 'replaced' : !r.to ? 'current' : 'past')
-  const rows2 = (rules.data?.rules ?? []).filter((r) => has(r.staff, q2) && (!f2 || rateState(r) === f2))
-  const m2 = usePaged(rows2, 25, pg2)
   const preset = PRESETS.find((p) => p[2] === range.from && p[3] === range.to)
   const setFrom = (v: string) => setRange((r) => ({ from: v, to: r.to && v > r.to ? v : r.to }))
   const setTo = (v: string) => setRange((r) => ({ from: r.from && v < r.from ? v : r.from, to: v }))
@@ -194,7 +188,7 @@ export function SalonCommissions() {
   return (
     <div className="space-y-4">
       <Panel
-        title="Commission statement"
+        title="Commission earned"
         action={
           <button type="button" className={SALON_BTN} disabled={!rows1.length} onClick={() => downloadCsv(`salon-commissions-${range.from}-${range.to}.csv`, ['Staff', 'Services', 'Sales', 'Rate %', 'Commission'], rows1.map((r) => [r.staff, r.services, r.basis, r.percent, r.commission]))}>
             <Download size={14} /> Export CSV
@@ -202,7 +196,7 @@ export function SalonCommissions() {
         }
       >
         <p className="px-4 pt-3 text-sm text-text-muted">
-          Completed services with a staff member · {fmtD(range.from)} – {fmtD(range.to)}
+          Salon sales (invoiced) by staff member · {fmtD(range.from)} – {fmtD(range.to)}
         </p>
         <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4" aria-live="polite">
           {[
@@ -316,87 +310,7 @@ export function SalonCommissions() {
             )}
           </table>
         </div>
-        <SalonPager page={m1.page} pages={m1.pages} limit={25} total={m1.total} onPage={setPg1} />
-      </Panel>
-
-      <Panel title="Commission rates">
-        <p className="px-4 pt-3 text-sm text-text-muted">A new rate applies from its start date onwards; any earlier rate stops the day before, so earlier months keep it.</p>
-        <div className="flex flex-wrap items-center gap-3 p-4">
-          {search(q2, setQ2, setPg2, 'Search staff in rates')}
-          <div role="group" aria-label="Rate status" className="flex gap-2">
-            {(
-              [
-                ['current', 'Current'],
-                ['past', 'Past'],
-                ['replaced', 'Replaced'],
-                ['', 'All'],
-              ] as const
-            ).map(([v, l]) => (
-              <button key={v} type="button" className={chip(f2 === v)} aria-pressed={f2 === v} onClick={() => { setF2(v); setPg2(1) }}>
-                {l}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-surface-alt">
-                <th className={TH}>Staff</th>
-                <th className={THR}>Rate</th>
-                <th className={TH}>Valid</th>
-                <th className={TH}>Version</th>
-                <th className={TH}>Status</th>
-                <th className={TH}>
-                  <span className="sr-only">History</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {!rules.data ? (
-                <tr>
-                  <td colSpan={6}>
-                    <Empty big={rules.isError ? "Couldn't load the rates" : 'Loading…'} />
-                  </td>
-                </tr>
-              ) : !m2.slice.length ? (
-                <tr>
-                  <td colSpan={6}>
-                    <Empty big={rules.data.rules.length ? 'No rates match the filter.' : 'No rates yet — commission is 0% until you add one.'} />
-                  </td>
-                </tr>
-              ) : (
-                m2.slice.map((r) => {
-                  const st = rateState(r)
-                  return (
-                    <tr key={r.id} className={`border-b border-border last:border-0 ${st === 'replaced' ? 'opacity-60' : ''}`}>
-                      <td className={TD}>
-                        <b>{r.staff}</b>
-                      </td>
-                      <td className={TDR}>
-                        <b>{r.percent}%</b>
-                      </td>
-                      <td className={`${TD} whitespace-nowrap`}>
-                        {fmtD(r.from)} <span className="text-text-muted">→</span> {r.to ? fmtD(r.to) : <span className="text-text-muted">now</span>}
-                      </td>
-                      <td className={`${TD} text-text-muted`}>v{r.version}</td>
-                      <td className={TD}>{st === 'current' ? <span className="rounded-full bg-success-bg px-2 py-0.5 text-xs text-success-fg">Current</span> : <span className={TAG}>{st === 'past' ? 'Past' : 'Replaced'}</span>}</td>
-                      <td className={TDR}>
-                        {r.staff_id ? (
-                          <button type="button" className={`${SALON_BTN} !px-2.5 !py-1 text-xs`} onClick={() => setHist(r.staff_id!)} aria-label={`Commission history for ${r.staff}`}>
-                            <Clock size={12} /> History
-                          </button>
-                        ) : null}
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-        <SalonPager page={m2.page} pages={m2.pages} limit={25} total={m2.total} onPage={setPg2} />
-        <p className="border-t border-border px-4 py-3 text-xs text-text-muted">Rates cannot start inside a month already marked as paid on Payroll.</p>
+        <SalonPager page={m1.page} pages={m1.pages} limit={lim1} total={m1.total} onPage={setPg1} onLimit={(n) => { setLim1(n); setPg1(1) }} />
       </Panel>
       {hist != null && <HistoryModal staffId={hist} onClose={() => setHist(null)} />}
     </div>

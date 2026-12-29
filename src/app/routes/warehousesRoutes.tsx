@@ -18,6 +18,7 @@ const ShipmentDraftModule = lazy(() => import('../../modules/warehouses/Shipment
 const ShipmentValidatedModule = lazy(() => import('../../modules/warehouses/ShipmentModules').then((m) => ({ default: m.ShipmentValidatedModule })))
 const ShipmentProcessedModule = lazy(() => import('../../modules/warehouses/ShipmentModules').then((m) => ({ default: m.ShipmentProcessedModule })))
 const StatisticsShipmentModule = lazy(() => import('../../modules/warehouses/ShipmentModules').then((m) => ({ default: m.StatisticsShipmentModule })))
+const ShipmentCardPage = lazy(() => import('../../features/warehouses/components/ShipmentCardPage').then((m) => ({ default: m.ShipmentCardPage })))
 const PackingListModule = lazy(() => import('../../modules/warehouses/ShipmentModules').then((m) => ({ default: m.PackingListModule })))
 const ReceptionsAreaModule = lazy(() => import('../../modules/warehouses/ReceptionModules').then((m) => ({ default: m.ReceptionsAreaModule })))
 const ReceptionCreateModule = lazy(() => import('../../modules/warehouses/ReceptionModules').then((m) => ({ default: m.ReceptionCreateModule })))
@@ -63,7 +64,7 @@ export function warehousesRoutes() {
         path={ROUTES.warehouseDashboard}
         element={
           <RouteBoundary>
-            <WarehouseFrame view="dashboard">
+            <WarehouseFrame view="dashboard" scroll>
               <WarehousesModule />
             </WarehouseFrame>
           </RouteBoundary>
@@ -142,6 +143,14 @@ export function warehousesRoutes() {
         element={
           <RouteBoundary>
             <ShipmentSearchModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.shipmentCard}
+        element={
+          <RouteBoundary>
+            <ShipmentCardPage />
           </RouteBoundary>
         }
       />

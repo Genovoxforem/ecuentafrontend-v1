@@ -7,11 +7,12 @@ import { DataTable, type DataColumn } from '../../../shared/components/table/Dat
 import { isoInRange, usDateFromIso } from '../../../utils/dates'
 import { formatMoney, formatNumber } from '../../../utils/format'
 import { useAdvancePayments, type AdvancePaymentRow } from '../advancePayments.queries'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 // compta/facture/advance_list.php since the Dec 2026 server update, titled "Customer Advance Payments" (compta/facture/js/advance-list.js, an AcwsList
 // over advancelist_ajax.php): its search, payment-date range, four cards, columns and "Filtered totals" footer.
-// Not repeated here: the page's status tabs (the list component's default invoice tabs, sent as search_status to advancelist_ajax.php) and its
-// Action column (a cell the server renders) — newecuenta had no advance payment on 10 Dec 2026, so neither could be seen working.
+// Not repeated here: the page's status tabs (advance-list.js sets no tabs of its own, so the list component's default invoice tabs show; what they
+// filter on an advance is not known: newecuenta has one advance, ADV-000001, status 0). The Action column is here since 28 Dec 2026.
 function matchesSearch(r: AdvancePaymentRow, query: string) {
   const q = query.trim().toLowerCase()
   if (!q) return true
@@ -66,6 +67,27 @@ export function AdvancePaymentListPage() {
           ) : (
             r.author
           ),
+      },
+      // live Action cell (advancelist_ajax.php, 28 Dec 2026): View and Download of the advance receipt PDF; the file is fetched the way
+      // every other server file is (BackendFileLink: the classic sign-in is asked once while the receipt has no key download, BUG-286)
+      {
+        key: 'action',
+        header: 'Action',
+        fit: true,
+        cell: (r) => (
+          <div className="flex gap-1.5">
+            {r.receiptUrl && (
+              <BackendFileLink href={r.receiptUrl} className="rounded-md border border-border px-2 py-0.5 text-xs font-medium text-text hover:bg-surface-hover">
+                View
+              </BackendFileLink>
+            )}
+            {r.downloadUrl && (
+              <BackendFileLink href={r.downloadUrl} download className="rounded-md border border-border px-2 py-0.5 text-xs font-medium text-text hover:bg-surface-hover">
+                Download
+              </BackendFileLink>
+            )}
+          </div>
+        ),
       },
     ],
     [],

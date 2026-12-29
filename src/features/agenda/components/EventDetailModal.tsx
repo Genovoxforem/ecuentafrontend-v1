@@ -58,7 +58,7 @@ export function EventDetailModal({ eventId, onClose }: { eventId: number; onClos
                   value={
                     data.thirdpartyName ? (
                       <span className="inline-flex items-center gap-1.5">
-                        <Avatar name={data.thirdpartyName} size={16} className="text-xs" color="bg-teal-500" /> {data.thirdpartyName}
+                        <Avatar name={data.thirdpartyName} size={16} className="text-xs" color="bg-teal-700" /> {data.thirdpartyName}
                       </span>
                     ) : undefined
                   }

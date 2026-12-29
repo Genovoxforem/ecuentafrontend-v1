@@ -87,7 +87,7 @@ export function SalesStatsPage({
   icon: ComponentType<{ size?: number; className?: string }>
   title: string
   /** the classic page's wording: the count column ("Number of orders") and the three chart titles */
-  labels: { count: string; countChart: string; amountChart: string; averageChart: string }
+  labels: { count: string; amount?: string; countChart: string; amountChart: string; averageChart: string }
   stats: MonthlyStats | undefined
   isLoading: boolean
   year: string
@@ -207,7 +207,7 @@ export function SalesStatsPage({
                 <th className="font-medium py-1.5 pr-2 text-left">Year</th>
                 <th className="font-medium py-1.5 pr-2 text-right">{labels.count}</th>
                 <th className="font-medium py-1.5 pr-2 text-right">%</th>
-                <th className="font-medium py-1.5 pr-2 text-right">Total amount</th>
+                <th className="font-medium py-1.5 pr-2 text-right">{labels.amount ?? 'Total amount'}</th>
                 <th className="font-medium py-1.5 pr-2 text-right">%</th>
                 <th className="font-medium py-1.5 pr-2 text-right">Average amount</th>
                 <th className="font-medium py-1.5 pr-2 text-right">%</th>

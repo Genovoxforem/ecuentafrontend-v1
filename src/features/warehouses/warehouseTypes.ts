@@ -3,7 +3,11 @@
 
 export interface WarehouseListRow {
   parentRef?: string
+  parentId?: number
   town?: string
+  address?: string
+  zip?: string
+  phone?: string
   products?: number
   qty?: number
   id: number

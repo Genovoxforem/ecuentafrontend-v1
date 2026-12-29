@@ -50,11 +50,13 @@ export function useAssetList(p: AssetListQuery) {
 // The CSV button exports up to 500 rows of the current filter (the classic page does the same).
 export const fetchAssetsForExport = (p: AssetListQuery) => assetGet<AssetList>('assets.php', { action: 'list', ...p, page: 1, limit: 500 })
 
-// asset/fapi/assets.php?action=supplier_lines&q=: the lines of validated supplier invoices that no asset uses yet.
-export function useSupplierLines(q: string, enabled = true) {
+// asset/fapi/assets.php?action=supplier_lines&q=&page=&limit=: the lines of validated supplier invoices that no asset uses yet, a page at a
+// time (GET 29 Dec 2026: limit=10 answers pagination {page, limit, total, pages}; q=zzzz gives total 0).
+export function useSupplierLines(q: string, page = 1, limit = 10, enabled = true) {
   return useQuery({
-    queryKey: [...ASSET_KEY, 'supplier-lines', q],
-    queryFn: () => assetGet<{ items: SupplierLine[] }>('assets.php', { action: 'supplier_lines', q }),
+    queryKey: [...ASSET_KEY, 'supplier-lines', q, page, limit],
+    queryFn: () =>
+      assetGet<{ items: SupplierLine[]; pagination?: { page: number; limit: number; total: number; pages: number } }>('assets.php', { action: 'supplier_lines', q, page, limit }),
     enabled,
     placeholderData: keepPreviousData,
   })

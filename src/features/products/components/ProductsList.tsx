@@ -19,7 +19,8 @@ const SELECT = 'rounded-md border border-input-border bg-input-bg px-2 py-1.5 te
 // The live Products & Services page (product/js/all-products.js on newecuenta, read 9 Dec 2026): ONE list of products and services with the shared
 // status tabs (the list script's default segments: they filter nothing, every value returns the same 116 rows), four dropdowns (Product type:
 // All types / Products / Services / RRP, Nature, Stock, On sell), and the search "Search ref, label, barcode, ZRA id". Both menu entries, Product
-// List and Service List, open this same page (checked 10 Dec 2026: the server ignores the type= in the address).
+// List and Service List, open this same page; since the 29 Dec 2026 check live starts the Product type select on the menu's type (Product List
+// type=0 "Products", 118 of 141; Service List type=1 "Services"), sorts on the record id (init sort rowid desc) and only Product and Created sort.
 const STATUS_TABS = [
   { key: '', label: 'All' },
   { key: '0', label: 'Draft' },
@@ -38,14 +39,12 @@ const NATURE_CHOICES = [
   { value: '3', label: 'Service' },
 ]
 
-// The JSON list has no stock figure for a service (the classic CSV export leaves it empty too), so none is shown rather than 0.
-const noStockFigure = (p: ProductRow, rich: RichProductRow) => p.type === 'service' && !rich.stockPhysical
-
 // The live list prints dates as "02 Nov 2026"; the rich row carries "2,Nov 2026".
 const prettyDate = (d: string | undefined) => (d ? d.replace(',', ' ').padStart(11, '0') : '')
-// The live Selling Price column (checked on all 116 rows, 9 Dec 2026): a product shows its price with VAT ("ZMW 12.00 incl. VAT"), a service its price
-// without VAT ("Excl. VAT"), whatever base the price is stored in.
-const sellingPrice = (p: ProductRow) => (p.type === 'service' ? { amount: p.priceExclTax, label: 'Excl. VAT' } : { amount: p.priceInclTax, label: 'Incl. VAT' })
+// The live Selling Price column follows the price's stored base (re-checked 28 Dec 2026 on the first 15 live rows against product/fapi/list.php):
+// price_base_type TTC prints price_ttc "Incl. VAT" (RM-106: ZMW 1,160.00 Incl. VAT), HT prints price "Excl. VAT" (SVC-SERVICE1: ZMW 12.00 Excl. VAT),
+// for products and services alike. (On 9 Dec the live list still chose by type.)
+const sellingPrice = (p: ProductRow) => (p.priceBaseType === 'TTC' ? { amount: p.priceInclTax, label: 'Incl. VAT' } : { amount: p.priceExclTax, label: 'Excl. VAT' })
 const natureLabel = (rich: RichProductRow | undefined, p: ProductRow) => {
   const n = rich?.nature || (p.type === 'service' ? 'Service' : '')
   return n === 'Finished Product' ? 'Finished' : n
@@ -57,9 +56,12 @@ function searchMatches(p: ProductRow, query: string) {
   return [p.ref, p.label, p.barcode, p.zraId ?? ''].some((field) => field.toLowerCase().includes(q))
 }
 
-function Badge({ children, tone }: { children: string; tone: 'ok' | 'muted' | 'info' }) {
-  const cls = tone === 'ok' ? 'bg-success-bg text-success-fg' : tone === 'info' ? 'bg-info-bg text-info-fg' : 'bg-surface-hover text-text-muted'
-  return <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${cls}`}>{children}</span>
+// The live list's badges (all-products.js badge-outline theme-*): live erp-soft.css turns every theme-* badge into a
+// soft tint with the hue as text and a faint border, so Disabled / VAT "A" read as grey chips, Finished as green.
+function Badge({ children, tone }: { children: string; tone: 'ok' | 'muted' | 'info' | 'warn' | 'outline' }) {
+  const cls =
+    tone === 'ok' ? 'bg-success-bg text-success-fg border-success/30' : tone === 'warn' ? 'bg-warning-bg text-warning-fg border-warning-border/60' : tone === 'info' ? 'bg-info-bg text-info-fg border-info-fg/30' : 'bg-neutral-bg text-neutral-fg border-border/60'
+  return <span className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${cls}`}>{children}</span>
 }
 
 function Kpi({ label, value, caption }: { label: string; value: string; caption: string }) {
@@ -73,8 +75,8 @@ function Kpi({ label, value, caption }: { label: string; value: string; caption:
 }
 
 /** `createPath`: where "New" goes (the Service List entry creates a service) */
-export function ProductsList({ summary, createPath = ROUTES.productCreate }: { summary: ProductsSummary; createPath?: string }) {
-  const [kind, setKind] = useState<Kind>('all')
+export function ProductsList({ summary, createPath = ROUTES.productCreate, initialKind = 'product' }: { summary: ProductsSummary; createPath?: string; initialKind?: 'product' | 'service' }) {
+  const [kind, setKind] = useState<Kind>(initialKind)
   const [segment, setSegment] = useState('')
   const [filters, setFilters] = useState<ProductFilters>(DEFAULT_PRODUCT_FILTERS)
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -147,14 +149,13 @@ export function ProductsList({ summary, createPath = ROUTES.productCreate }: { s
       {
         key: 'category',
         header: 'Category',
-        sort: true,
         value: (p) => richByRef.get(p.ref)?.category ?? '',
         cell: (p) => {
           const category = richByRef.get(p.ref)?.category
           if (!category) return <span className="text-text-faint">—</span>
           return (
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-text-muted">
-              <Tag size={13} className="shrink-0 text-brand" aria-hidden="true" /> {category}
+              <Tag size={13} fill="currentColor" className="shrink-0 text-brand" aria-hidden="true" /> {category}
             </span>
           )
         },
@@ -162,20 +163,19 @@ export function ProductsList({ summary, createPath = ROUTES.productCreate }: { s
       {
         key: 'nature',
         header: 'Nature',
-        sort: true,
         fit: true,
         value: (p) => natureLabel(richByRef.get(p.ref), p),
         cell: (p) => {
+          // all-products.js natureBadge: Raw Material warning, Finished success, Service info
           const n = natureLabel(richByRef.get(p.ref), p)
-          return n ? <Badge tone={n === 'Service' ? 'muted' : 'ok'}>{n}</Badge> : <span className="text-text-faint">—</span>
+          return n ? <Badge tone={n === 'Raw Material' ? 'warn' : n === 'Service' ? 'info' : 'ok'}>{n}</Badge> : <span className="text-text-faint">—</span>
         },
       },
-      { key: 'vatCode', header: 'VAT Code', sort: true, fit: true, value: (p) => richByRef.get(p.ref)?.vatCode ?? '', cell: (p) => { const v = richByRef.get(p.ref)?.vatCode; return v ? <Badge tone="info">{v}</Badge> : <span className="text-text-faint">—</span> } },
+      { key: 'vatCode', header: 'VAT Code', fit: true, value: (p) => richByRef.get(p.ref)?.vatCode ?? '', cell: (p) => { const v = richByRef.get(p.ref)?.vatCode; return v ? <Badge tone="outline">{v}</Badge> : <span className="text-text-faint">—</span> } },
       {
         key: 'price',
         header: 'Selling Price',
         num: true,
-        sort: true,
         value: (p) => sellingPrice(p).amount,
         cell: (p) => {
           const price = sellingPrice(p)
@@ -189,18 +189,17 @@ export function ProductsList({ summary, createPath = ROUTES.productCreate }: { s
       {
         key: 'stock',
         header: 'Stock',
-        sort: true,
         value: (p) => richByRef.get(p.ref)?.stockPhysical ?? p.stock,
         cell: (p) => {
           const r = richByRef.get(p.ref)
           if (!r) return <span className="tabular-nums text-text-muted">{p.stock}</span>
-          if (noStockFigure(p, r)) return <span className="text-text-faint">—</span>
-          // as allproducts_ajax.php colours it: red when negative, warning up to the desired stock, success above it
+          // as allproducts_ajax.php draws it (29 Dec 2026): the figure over "res N · des N" for products and services alike; red when negative,
+          // warning up to the desired stock, success above it; the warning sign only when an alert level is set and the stock is below it
           const tone = r.stockPhysical < 0 ? 'text-danger' : r.stockPhysical <= r.stockDesired ? 'text-warning-fg' : 'text-success'
           return (
-            <span className="flex flex-wrap items-baseline gap-x-2 whitespace-nowrap">
+            <span className="flex flex-col whitespace-nowrap">
               <span className={`inline-flex items-center gap-1 font-semibold tabular-nums ${tone}`}>
-                {r.stockPhysical < r.stockAlert && <TriangleAlert size={13} role="img" aria-label="Stock lower than limit" />}
+                {r.stockAlert !== null && r.stockPhysical < r.stockAlert && <TriangleAlert size={13} role="img" aria-label="Stock lower than limit" />}
                 {r.stockPhysical}
               </span>
               <span className="text-xs text-text-faint">
@@ -210,9 +209,9 @@ export function ProductsList({ summary, createPath = ROUTES.productCreate }: { s
           )
         },
       },
-      { key: 'classification', header: 'Classification', sort: true, value: (p) => richByRef.get(p.ref)?.classification ?? '', cell: (p) => <span className="whitespace-nowrap text-text-muted">{richByRef.get(p.ref)?.classification || '—'}</span> },
-      { key: 'lotStatus', header: 'Lot Status', sort: true, fit: true, value: (p) => richByRef.get(p.ref)?.lotStatus ?? '', cell: (p) => { const v = richByRef.get(p.ref)?.lotStatus; return v ? <Badge tone={/lot/i.test(v) && !/disabled/i.test(v) ? 'ok' : 'muted'}>{v}</Badge> : <span className="text-text-faint">—</span> } },
-      { key: 'country', header: 'Country', sort: true, value: (p) => richByRef.get(p.ref)?.country ?? '', cell: (p) => <span className="whitespace-nowrap text-text-muted">{richByRef.get(p.ref)?.country || '—'}</span> },
+      { key: 'classification', header: 'Classification', value: (p) => richByRef.get(p.ref)?.classification ?? '', cell: (p) => <span className="whitespace-nowrap text-text-muted">{richByRef.get(p.ref)?.classification || '—'}</span> },
+      { key: 'lotStatus', header: 'Lot Status', fit: true, value: (p) => richByRef.get(p.ref)?.lotStatus ?? '', cell: (p) => { const v = richByRef.get(p.ref)?.lotStatus; return v ? <Badge tone={/lot/i.test(v) && !/disabled/i.test(v) ? 'ok' : 'muted'}>{v}</Badge> : <span className="text-text-faint">—</span> } },
+      { key: 'country', header: 'Country', value: (p) => richByRef.get(p.ref)?.country ?? '', cell: (p) => <span className="whitespace-nowrap text-text-muted">{richByRef.get(p.ref)?.country || '—'}</span> },
       { key: 'created', header: 'Created', sort: true, fit: true, value: (p) => richByRef.get(p.ref)?.createdAt ?? 0, cell: (p) => <span className="whitespace-nowrap text-text-muted">{prettyDate(richByRef.get(p.ref)?.createdDate) || '—'}</span> },
     ],
     [richByRef, currency],
@@ -232,7 +231,7 @@ export function ProductsList({ summary, createPath = ROUTES.productCreate }: { s
         {/* the clicked row's record, above the cards as on the live page */}
         {expandedId && <ProductDetailPanel key={expandedId} productId={expandedId} currency={currency} onClose={() => setExpandedId(null)} />}
         <div className="grid shrink-0 grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <Kpi label="Products & Services" value={String(items.length)} caption={`of ${summary.totalProducts + summary.totalServices} in entity`} />
+          <Kpi label="Products & Services" value={String(rows.length)} caption={`of ${summary.totalProducts + summary.totalServices} in entity`} />
           {zraEnabled && <Kpi label="ZRA" value={`${succeeded} / ${rich.length - succeeded}`} caption="succeeded / pending" />}
           <Kpi label="Nature" value={`${nature('Raw Material')} / ${nature('Finished Product')} / ${nature('Service')}`} caption="raw / finished / service" />
           <Kpi label="Stock" value={`${inStock} / ${negative}`} caption="in stock / negative" />
@@ -247,7 +246,7 @@ export function ProductsList({ summary, createPath = ROUTES.productCreate }: { s
             columns={columns}
             rows={all || summary.products.length ? rows : undefined}
             loading={!all && summary.products.length === 0}
-            initialQuery={{ per: PAGE_SIZE_OPTIONS[0], sort: 'created', dir: 'desc' }}
+            initialQuery={{ per: PAGE_SIZE_OPTIONS[0] }}
             perPageOptions={PAGE_SIZE_OPTIONS}
             searchPlaceholder="Search ref, label, barcode, ZRA id"
             searchMatch={searchMatches}
@@ -315,7 +314,7 @@ export function ProductsList({ summary, createPath = ROUTES.productCreate }: { s
                 natureLabel(r, p),
                 r?.vatCode ?? '',
                 `${currency} ${formatMoney(sellingPrice(p).amount)} ${sellingPrice(p).label}`,
-                r && noStockFigure(p, r) ? '' : String(r?.stockPhysical ?? p.stock),
+                String(r?.stockPhysical ?? p.stock),
                 r?.classification ?? '',
                 r?.lotStatus ?? '',
                 r?.country ?? '',

@@ -59,6 +59,8 @@ export interface ReportEntry {
     | 'till-sales'
     | 'till-sessions'
     | 'overall-report'
+    // custom/reports/fapi/yearend_report.php (yearEndSummary.data.ts)
+    | 'year-end-summary'
     | 'entitywise-daily'
     // compta/paiement/fapi/list.php (the payments with a negative amount) + credit_notes.php (refunds.data.ts)
     | 'credit-note-list'
@@ -110,8 +112,8 @@ export const ALL_REPORT_CATEGORIES: ReportCategory[] = [
         phpPath: 'custom/reports/entitywise_daily_report.php',
         real: 'entitywise-daily',
       },
-      // live custom/reports/yearend_report.php ("Print / Save PDF"); no key API for it (custom/reports/fapi/yearend*.php are 404, 18 Dec 2026)
-      { slug: 'year-end-summary', label: 'Year End Summary', phpPath: 'custom/reports/yearend_report.php' },
+      // live custom/reports/yearend_report.php ("Print / Save PDF"); read from custom/reports/fapi/yearend_report.php (fapi round 17, 19 Dec 2026)
+      { slug: 'year-end-summary', label: 'Year End Summary', phpPath: 'custom/reports/yearend_report.php', real: 'year-end-summary' },
     ],
   },
   {

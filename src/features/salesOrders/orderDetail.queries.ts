@@ -158,6 +158,7 @@ function mapOrderDetail(d: any, id: number): OrderDetail {
       costPrice: Number(l.cost_price) || 0,
       totalTtc: Number(l.total_ttc) || 0,
       stockReserve: Number(l.stock_reserve) === 1,
+      expiryDate: String(l.expiry_date ?? '').slice(0, 10),
     })),
     totalHt: Number(d.total_ht) || 0,
     totalVat: Number(d.total_vat) || 0,
@@ -220,8 +221,8 @@ export function useOrderDetail(id: string | undefined) {
 //   set_ref {ref}                  draft only (409 otherwise), unique (409), no (PROV / numbering-shaped ref (422)
 //   set_ref_client {ref_client}
 //   set_project {project_id}       0 removes it; 422 for a draft project or another third party's
-// Each answers the order as GET order.php?id= does. Not run from this app on newecuenta: every order read there answers 404 until the owner adds
-// llx_commandedet.expiry_date (backend note of 3 Dec 2026).
+// Each answers the order as GET order.php?id= does. Not run from this app on newecuenta (live server). order.php?id= reads answer 200 again
+// (28 Dec 2026: id 18, lines[].expiry_date null, expiry_on_docs true).
 export type OrderHeaderField = 'ref' | 'refCustomer' | 'project'
 
 export function useSetOrderField(id: string | undefined) {

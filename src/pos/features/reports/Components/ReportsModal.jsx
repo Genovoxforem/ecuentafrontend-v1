@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import useAuthStore from "../../../stores/authStore";
 import usePosStore from "../../pos/stores/posStore";
-import { getInvoicesInRange, getReportsInRange, getPaymentSummary } from "../services/reportsApi";
+import { getReportsInRange, getPaymentSummary } from "../services/reportsApi";
 import { fetchReceipt } from "../services/receiptApi";
 import { buildReceiptHtml, printReceipt } from "./InvoiceReceipt";
 import { exportReportExcel, exportReportPDF } from "./ReportExport";
@@ -41,16 +41,6 @@ const toIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 
 const parseDisplayDate = (str) => {
     const [m, d, y] = str.split("/").map(Number);
     return new Date(y, m - 1, d).getTime();
-};
-
-// api/invoices/index.php returns `date` as a raw MySQL datetime string
-// ("YYYY-MM-DD HH:MM:SS"), not pre-formatted like the old api/pos/reports
-// endpoint was — reformat to the same "MM/DD/YYYY" display/sort convention
-// the rest of this table already uses.
-const formatInvoiceDate = (raw) => {
-    if (!raw) return "";
-    const [y, m, d] = raw.split(" ")[0].split("-").map(Number);
-    return `${m}/${d}/${y}`;
 };
 
 const compareEntries = (a, b, field, dir) => {
@@ -93,64 +83,8 @@ const getPaymentIcon = (code, label) => {
     return HelpCircle;
 };
 
-// api/invoices/index.php's own `status_label` only ever computes Draft/
-// Unpaid/Paid (statut==0 -> Draft always, then paye==1 -> Paid overrides
-// everything else) — it has no case for statut==3 (Abandoned) at all, so an
-// abandoned invoice silently shows as "Draft" or "Paid" depending on `paye`,
-// and statut==2 ("Classified Paid", a distinct Dolibarr state from a normal
-// validated-and-settled invoice) is indistinguishable from statut==1+paye==1.
-// Legacy's own takeposnew/api/reports_data.php computes this more precisely
-// from the exact same raw `fk_statut`/`paye` fields (also present in this
-// endpoint's response as `statut`/`paye`, just not used this way) — mirrored
-// here verbatim so drop-down filtering like isSettleable's "Abandoned" check
-// below actually has real data to match against instead of a value the old
-// status_label could never produce.
-const computeStatusLabel = (inv) => {
-    if (inv.statut === 0) return "Draft";
-    if (inv.statut === 1) return inv.paye === 1 ? "Paid" : "Validated (Unpaid)";
-    if (inv.statut === 2) return "Classified Paid";
-    if (inv.statut === 3) return "Abandoned";
-    return inv.status_label || "Unknown";
-};
-
-// Maps api/invoices/index.php's generic invoice shape onto what this table
-// needs. Only used as the fallback path when the real takeposnew endpoint
-// (getReportsInRange, same-origin only) isn't reachable — see reportsApi.js.
-// This fallback still isn't scoped to POS/this terminal (it's every invoice
-// in the entity, filtered client-side by a per-instance ref-prefix heuristic
-// — see isPosInvoice below). `author`/`payment_type`/`change` are also only
-// present in newer deployments of this endpoint (confirmed absent from the
-// shared demo/demo1.ecuenta.online deployment — a genuine backend-side gap
-// there, not a frontend one) — the "-"/"Not Specified"/0 fallbacks below are
-// what renders whenever a given server's copy doesn't return them.
-const mapInvoiceToEntry = (inv) => {
-    const paye = inv.paye === 1;
-    const totalPaid = paye && inv.sumpayed === 0 ? inv.total_ttc : inv.sumpayed;
-    const pending = Math.max(0, inv.total_ttc - totalPaid);
-    return {
-        id: inv.id,
-        ref: inv.ref,
-        date: formatInvoiceDate(inv.date),
-        customer: inv.socname || inv.thirdparty_name || "-",
-        paymentType: inv.payment_type || "Not Specified",
-        total_ht: inv.total_ht,
-        total_tva: inv.total_tva,
-        total_ttc: inv.total_ttc,
-        pending,
-        change: inv.change || 0,
-        received: totalPaid,
-        author: inv.author || "-",
-        currency: inv.currency || inv.multicurrency_code || "ZMW",
-        status: computeStatusLabel(inv),
-    };
-};
-
-// Both entries sources below can include Draft invoices that were never
-// completed — reports_data.php's own SQL has no status filter at all
-// (unlike its sibling payment_summary.php, which excludes them via
-// "AND f.fk_statut >= 1"), and isPosInvoice's client-side heuristic
-// (reportsApi.js) explicitly treats any Draft as a POS invoice for the same
-// reason. Drafts would inflate this table's own totals row (and disagree
+// The history rows can include Draft invoices that were never completed (the classic reports_data.php had no status filter either,
+// unlike its sibling payment_summary.php, which excludes them via "AND f.fk_statut >= 1"). Drafts would inflate this table's own totals row (and disagree
 // with the Payment Summary cards above it, which exclude drafts), so totals
 // below are always computed with this filter applied. The *rows
 // themselves* stay visible (a cashier needs to be able to see/track/resume
@@ -170,30 +104,16 @@ const sumTotals = (entries) =>
         { total_ht: 0, total_tva: 0, total_ttc: 0, pending: 0, change: 0, received: 0 }
     );
 
+// The rows come from JSON (compta/facture/fapi/list.php, compta/paiement/fapi/list.php, credit_notes.php: see posHistory.data.ts). The old
+// classic api/invoices/index.php fallback is no longer called (28 Dec 2026): fetchPosHistory always answers or throws, so it never ran.
 const fetchReports = async (terminal, filters) => {
-    // Real, terminal-scoped takeposnew data when available (htdocs build with
-    // a working legacy session) — see getReportsInRange. Returns null (rather
-    // than throwing) when not applicable/available, so this always falls back
-    // to the api/invoices/index.php path below instead of breaking Reports.
-    const legacy = await getReportsInRange({
+    const history = await getReportsInRange({
         startDate: toIso(filters.start),
         endDate: toIso(filters.end),
         search: filters.search,
     });
-    if (legacy) {
-        // legacy.totals comes straight from the server's own (unfiltered) sum —
-        // recomputed here (drafts excluded) instead of trusting it. entries
-        // itself keeps drafts in, so they still show as rows in the table.
-        return { entries: legacy.entries, totals: sumTotals(excludeDrafts(legacy.entries)) };
-    }
-
-    const invoices = await getInvoicesInRange({ startDate: toIso(filters.start), endDate: toIso(filters.end) });
-    const term = filters.search.trim().toLowerCase();
-    const entries = invoices.map(mapInvoiceToEntry).filter(
-        (e) => !term || e.ref?.toLowerCase().includes(term) || e.customer?.toLowerCase().includes(term)
-    );
-
-    return { entries, totals: sumTotals(excludeDrafts(entries)) };
+    // history.totals is the server rows' unfiltered sum: recomputed here with drafts excluded. The draft rows still show in the table.
+    return { entries: history.entries, totals: sumTotals(excludeDrafts(history.entries)) };
 };
 
 function ReportsModal({ open, onClose }) {
@@ -257,14 +177,8 @@ function ReportsModal({ open, onClose }) {
         staleTime: 0,
     });
 
-    // Keyed by the same filters as the main query (unlike the legacy
-    // same-origin path inside getPaymentSummary, the client-side fallback it
-    // falls back to genuinely respects the selected date range — see
-    // reportsApi.js) and depends on `data` being loaded first, since that
-    // fallback aggregates from the invoices the main query already fetched.
-    // Resolves to null on the same-origin path's own failure, when there's
-    // nothing to summarize, or past the invoice-count cap for a wide range;
-    // rendered as a pure enhancement below either way.
+    // Keyed by the same filters as the main query and built from the payments its rows carry (getPaymentSummary in reportsApi.js), so it
+    // waits for `data`. Resolves to null when there is nothing to summarize; the cards are left out then.
     const { data: paymentSummary } = useQuery({
         queryKey: [...reportsQueryKey(terminalNumber, filters), "payment-summary"],
         queryFn: () => getPaymentSummary(data?.entries),
@@ -561,9 +475,8 @@ function ReportsModal({ open, onClose }) {
                         <ReportsSkeleton />
                     ) : (
                         <div className={`flex-1 min-h-0 flex flex-col gap-3 transition-opacity ${isFetching ? "opacity-50" : ""}`}>
-                            {/* Payment method breakdown — mirrors legacy's payment-summary-cards.
-                                Only populated same-origin (see getPaymentSummary); silently absent
-                                otherwise, same as legacy's own "always current month" quirk. */}
+                            {/* Payment method breakdown — mirrors legacy's payment-summary-cards, built from the payments of
+                                the listed rows (getPaymentSummary); left out when there are none. */}
                             {paymentSummary && paymentSummary.payments.length > 0 && (
                                 <div className="shrink-0 grid gap-2.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
                                     {paymentSummary.payments.map((p) => {

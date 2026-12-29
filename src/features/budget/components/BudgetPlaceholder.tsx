@@ -13,9 +13,8 @@ export function BudgetPlaceholder() {
       </h2>
       <Card className="!h-auto space-y-2">
         <p className="text-sm text-text-muted">
-          The real menu entry for this module points to <code className="font-mono text-xs">/budget/listbudget.php</code> — but no <code className="font-mono text-xs">budget/</code>{' '}
-          directory exists anywhere on this backend. This isn't a missing-API situation like most other modules; the legacy page itself was never built, so there's nothing to redesign
-          against and no real link to route to.
+          The Budget module has no pages on the server yet: its menu entry opens <code className="font-mono text-xs">/budget/listbudget.php</code>, and that file does not exist on the
+          backend (it answers 404). Expense Budgets, under Expenses, are only a server-rendered page with no data feed, so they cannot be loaded here either.
         </p>
       </Card>
     </div>

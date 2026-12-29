@@ -79,6 +79,14 @@ export interface SalesInvoiceZra {
   mrc: string
   date: string
   qr_url: string
+  /** get.php zra.reward (round 21, BUG-276): {participate, mobile, email, program_active, entered_draw, won, message, shown}; null when not sent */
+  reward: SalesInvoiceZraReward | null
+}
+export interface SalesInvoiceZraReward {
+  participate: boolean
+  mobile: string | null
+  entered_draw: boolean | number | string | null
+  message: string | null
 }
 
 export interface SalesInvoiceCustomer {
@@ -160,6 +168,10 @@ export interface SalesInvoiceHeader {
   multicurrency_total_ttc_f: string
   discount_info: string
   fk_facture_source?: number
+  // the origin invoice's ref (get.php origin.ref), printed as the Origin Invoice link like live
+  origin_ref?: string
+  // credit notes only: live's second header pill, "Credit Note (goods return)" or "Value Credit Note (amount only)" (set by the card's query)
+  credit_kind?: string
   lpo_number?: string
   mode_reglement: string
   mode_reglement_label: string

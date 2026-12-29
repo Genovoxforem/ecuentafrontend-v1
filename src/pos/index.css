@@ -29,14 +29,14 @@
      .pos-app: unscoped, it would override the main app's own Inter-based
      defaults everywhere, not just while POS is showing. */
   --text-navy: #0c1d45;
-  --font-app: "Inter", "Source Sans Pro", Helvetica, Arial, sans-serif;
+  --font-app: Poppins, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --text: #6b6375;
   --text-h: #08060d;
   --bg: #fff;
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: Poppins, Inter, system-ui, 'Segoe UI', sans-serif;
 }
 
 /* Applied on DashboardLayout's own root element (src/pos/layouts/DashboardLayout.jsx)
@@ -47,8 +47,10 @@
    resets body/#root, and .pos-app's own h-screen/flex Tailwind classes
    handle POS's layout the same way AppShell.tsx does for the admin chrome. */
 .pos-app {
-  font: 18.9px/145% var(--sans);
-  letter-spacing: 0.18px;
+  /* The app's own font and base text size (index.css --text-base), the same as every other module. */
+  font-family: Poppins, Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: var(--text-base);
+  line-height: 1.45;
   color-scheme: light;
   color: var(--text);
   background: var(--bg);
@@ -56,10 +58,6 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16.8px;
-  }
 }
 
 /* Soft, low-contrast scrollbar for internally-scrolling panels (product grid, cart). */
@@ -99,22 +97,13 @@
 }
 
 .pos-app h1 {
-  font-size: 58.8px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 37.8px;
-    margin: 20px 0;
-  }
+  font-size: var(--text-2xl);
+  margin: 16px 0;
 }
 .pos-app h2 {
-  font-size: 25.2px;
+  font-size: var(--text-xl);
   line-height: 118%;
-  letter-spacing: -0.24px;
   margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 21px;
-  }
 }
 .pos-app p {
   margin: 0;

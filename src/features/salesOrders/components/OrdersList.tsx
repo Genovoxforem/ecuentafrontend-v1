@@ -33,6 +33,16 @@ const STATUS_STYLES: Record<string, string> = {
   Canceled: 'bg-neutral-bg text-neutral-fg',
   Draft: 'bg-info-bg text-info-fg',
   Closed: 'bg-success-bg text-success-fg',
+  'In Process': 'bg-info-bg text-info-fg',
+  OrderToBill: 'bg-info-bg text-info-fg',
+}
+
+// The live list's status words (newecuenta 28 Dec 2026), which differ from commande/fapi/list.php's status_label: status 2 "In Process"
+// (fapi "Processed") and status 3 not billed "OrderToBill" (fapi "Closed"; live prints this untranslated key, BUG-287). Other codes keep the fapi label.
+function liveStatus(o: OrderRow): string {
+  if (o.statusCode === 2) return 'In Process'
+  if (o.statusCode === 3 && !o.billed) return 'OrderToBill'
+  return o.status
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -54,11 +64,13 @@ export function OrdersList({ summary }: { summary: SalesOrdersSummary }) {
   // ?customerId= (a customer's Related Items "View all") narrows the list to that customer, as the classic list's socid.
   const customerIdParam = searchParams.get('customerId')
   const customerId = customerIdParam ? Number(customerIdParam) : null
+  // ?billed=0 (the customer card's "Bill orders") keeps the orders that are not billed yet, as the classic list's search_billed=0.
+  const unbilledOnly = searchParams.get('billed') === '0'
   const serverIds = useOrderIdsForStatus(status, SERVER_TABS.has(status))
 
   const inView = useMemo(
-    () => summary.orders.filter((o) => (customerId === null || o.socid === customerId) && isoInRange(usDateToIso(o.orderDate), dateFrom, dateTo)),
-    [summary.orders, customerId, dateFrom, dateTo],
+    () => summary.orders.filter((o) => (customerId === null || o.socid === customerId) && (!unbilledOnly || !o.billed) && isoInRange(usDateToIso(o.orderDate), dateFrom, dateTo)),
+    [summary.orders, customerId, unbilledOnly, dateFrom, dateTo],
   )
   const rows = useMemo(() => {
     if (!status) return inView
@@ -72,7 +84,8 @@ export function OrdersList({ summary }: { summary: SalesOrdersSummary }) {
   const cards = {
     customers: new Set(shown.map((o) => o.socid ?? o.thirdParty)).size,
     draft: shown.filter((o) => o.statusCode === 0).length,
-    validated: shown.filter((o) => o.statusCode === 1).length,
+    // live "Validated: 5" counts every order past draft (validated, in process, delivered), not status 1 alone
+    validated: shown.filter((o) => (o.statusCode ?? 0) >= 1).length,
     ttc: shown.reduce((sum, o) => sum + o.amountInclTax, 0),
     billed: shown.filter((o) => o.billed).length,
   }
@@ -131,7 +144,7 @@ export function OrdersList({ summary }: { summary: SalesOrdersSummary }) {
           ) : null,
       },
       { key: 'billed', header: 'Billed', fit: true, cell: (o) => (o.billed ? 'Yes' : 'No') },
-      { key: 'status', header: 'Status', sort: true, fit: true, value: (o) => o.status, cell: (o) => <StatusBadge status={o.status} /> },
+      { key: 'status', header: 'Status', sort: true, fit: true, value: (o) => liveStatus(o), cell: (o) => <StatusBadge status={liveStatus(o)} /> },
     ],
     [],
   )
@@ -144,13 +157,14 @@ export function OrdersList({ summary }: { summary: SalesOrdersSummary }) {
         {customerId && (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-brand/30 bg-brand/5 px-4 py-2 text-sm">
             <span className="text-text!">
-              Showing only orders for <span className="font-semibold">{customerName ?? `customer #${customerId}`}</span>
+              Showing only {unbilledOnly ? 'unbilled ' : ''}orders for <span className="font-semibold">{customerName ?? `customer #${customerId}`}</span>
             </span>
             <button
               type="button"
               onClick={() => {
                 const next = new URLSearchParams(searchParams)
                 next.delete('customerId')
+                next.delete('billed')
                 setSearchParams(next)
               }}
               className="flex items-center gap-1 text-xs font-medium text-brand hover:underline"
@@ -192,7 +206,7 @@ export function OrdersList({ summary }: { summary: SalesOrdersSummary }) {
           exportTitle="Orders"
           exportData={(list) => ({
             headers: ['Ref', 'Ref. Customer', 'Project', 'Third-party', 'City', 'Zip Code', 'Order Date', 'Delivery Date', 'Amount (excl. tax)', 'Author', 'Billed', 'Status'],
-            rows: list.map((o) => [o.ref, o.refCustomer, o.projectRef, o.thirdParty, o.city, o.zipCode, o.orderDate, o.plannedDelivery, formatMoney(o.amountExclTax), o.authorLogin, o.billed ? 'Yes' : 'No', o.status]),
+            rows: list.map((o) => [o.ref, o.refCustomer, o.projectRef, o.thirdParty, o.city, o.zipCode, o.orderDate, o.plannedDelivery, formatMoney(o.amountExclTax), o.authorLogin, o.billed ? 'Yes' : 'No', liveStatus(o)]),
           })}
           footerRow={(list) => (
             <tr className="border-t border-border bg-surface font-bold text-text!">

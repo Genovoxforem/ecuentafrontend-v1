@@ -18,7 +18,6 @@ import {
   getProduct,
   getProductAgenda,
   getProductComposition,
-  getProductDashboard,
   getProductDocuments,
   getProductFormOptions,
   getProductInvoiceStats,
@@ -50,7 +49,6 @@ import {
   type ProductZraLevies,
   type ProductWriteFields,
   uploadProductDocument,
-  type ProductDashboardData,
   type ProductInvoiceStatsData,
   type ProductSummaryData,
 } from '../../api/products'
@@ -851,27 +849,6 @@ export function useProductDashboard(id: string | undefined, page: number = 1) {
   })
 }
 
-// product/fapi/dashboard.php — what the product sold and bought over a window:
-// validated customer invoice lines (credit notes excluded, so a refund does not read
-// as a sale), purchases, open documents and the monthly sales split. It sits above
-// the invoice timeline; null on a backend without the endpoint.
-export function useProductSalesWindow(id: string | undefined, months = 12) {
-  return useQuery({
-    queryKey: ['products', 'salesWindow', id, months],
-    queryFn: async (): Promise<ProductDashboardData | null> => {
-      try {
-        return await getProductDashboard(id!, months)
-      } catch (error) {
-        if (isMissingEndpoint(error)) return null
-        throw error
-      }
-    },
-    enabled: !!id,
-    staleTime: 1000 * 30,
-    retry: false,
-  })
-}
-
 // =============================================================================
 // Hero header actions (Delete / Duplicate) on product/fapi/product.php.
 
@@ -894,15 +871,26 @@ export function useDeleteProduct() {
 export interface DuplicateProductResult {
   id: number
   ref: string
+  // set when the copy was made but its new label could not be stored
+  labelError: string
 }
-// The new clone endpoint needs the reference for the copy (it never guesses one),
-// so the caller passes the original's reference and the copy is "<ref>-COPY".
+// The clone endpoint needs the reference for the copy (it never guesses one): the caller passes the one typed in the Clone dialog.
 export function useDuplicateProduct() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, ref }: { id: string; ref: string }): Promise<DuplicateProductResult> => {
-      const copy = await cloneProduct(id, `${ref}-COPY`)
-      return { id: copy.id, ref: copy.ref }
+    // The live Clone dialog (productinfo/index.php, checked 28 Dec 2026) asks a New Reference and a New Label. product/fapi/product.php
+    // clones with { id, ref } only, so a changed label is stored right after with its documented update action. Not run on live.
+    mutationFn: async ({ id, ref, label, originalLabel }: { id: string; ref: string; label?: string; originalLabel?: string }): Promise<DuplicateProductResult> => {
+      const copy = await cloneProduct(id, ref)
+      let labelError = ''
+      if (label && label !== originalLabel) {
+        try {
+          await updateProduct(copy.id, { label })
+        } catch (e) {
+          labelError = e instanceof Error ? e.message : 'Could not store the new label.'
+        }
+      }
+      return { id: copy.id, ref: copy.ref, labelError }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] })

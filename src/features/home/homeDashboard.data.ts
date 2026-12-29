@@ -30,6 +30,8 @@ export interface DashPeriodSeries {
   sales: number[]
   orders: number[]
   customers: number[]
+  // the live strip over the chart (mainDashboard/fapi/dash_periods.php): the period's totals and the previous period's total for the change badge
+  sum?: { total: number; count: number; avg: number; customers: number; orders: number; prev: number | null; prevLabel: string }
 }
 
 export type DashPeriod = 'today' | 'week' | 'month' | 'year'

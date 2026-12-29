@@ -844,13 +844,18 @@ const usDay = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? u
 const UNIT_LABEL: Record<string, string> = { d: 'Day', m: 'Month', y: 'Year' }
 
 export async function loadRecurringInvoices(filters: Record<string, string> = {}): Promise<TableReportPage> {
+  // totals.pending (round 20, BUG-245): the templates due to run, which live prints as "1 pending" beside its Run recurring button (newecuenta, 28 Dec
+  // 2026). Run recurring itself is a write with no key API, so it is not offered.
+  let pending: number | null = null
   const all = await allPages(async (page) => {
-    const d = await fapiGet<{ items: FapiRecurringRow[]; pagination: { pages: number } }>('/compta/facture/fapi/recurring_invoices.php', { limit: PAGE, page, status: filters.status || undefined })
+    const d = await fapiGet<{ items: FapiRecurringRow[]; pagination: { pages: number }; totals?: { pending?: number } }>('/compta/facture/fapi/recurring_invoices.php', { limit: PAGE, page, status: filters.status || undefined })
+    if (page === 1 && d.totals?.pending != null) pending = Number(d.totals.pending)
     return { items: d.items, pages: d.pagination.pages }
   })
   const rows = all.filter((r) => (!filters.recurring || (r.frequency > 0) === (filters.recurring === '1')) && (!filters.unit || r.unit_frequency === filters.unit))
   const next = rows.map((r) => r.date_when).filter((d): d is string => Boolean(d)).sort()[0] ?? null
   return {
+    note: pending != null ? `${pending} pending` : undefined,
     // the live cards (16 Dec 2026)
     cards: [
       { label: 'Templates', value: String(rows.length), sub: 'in this view' },

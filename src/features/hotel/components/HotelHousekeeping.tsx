@@ -122,6 +122,10 @@ export function HotelHousekeeping() {
 
       {rack.data && (
         <Card className="!h-auto">
+          <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
+            <h3 className="font-semibold text-text!">Housekeeping — suite status</h3>
+            <span className="text-xs uppercase tracking-wide text-text-faint">Tap a suite marked “to service” to mark ready</span>
+          </div>
           {rack.data.length === 0 ? (
             <p className="text-sm text-text-faint italic py-4 text-center">No suites configured yet.</p>
           ) : (

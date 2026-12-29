@@ -408,7 +408,7 @@ export const ALL_APPS: AppSection[] = [
     title: 'Agenda',
     icon: CalendarDays,
     tiles: [
-      { label: 'Events', to: ROUTES.agenda },
+      { label: 'Events', to: `${ROUTES.agenda}?view=recent` },
       { label: 'Events List', to: `${ROUTES.agenda}?view=list` },
       { label: 'Calendar', to: ROUTES.agenda },
       { label: 'Reporting', to: ROUTES.agendaReporting },

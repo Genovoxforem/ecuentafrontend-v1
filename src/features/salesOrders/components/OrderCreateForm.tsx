@@ -10,7 +10,7 @@ import { Field, inputClasses } from '../../../shared/components/forms/FormField'
 import { BarcodeScanInput } from '../../../shared/components/forms/BarcodeScanInput'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import { Avatar } from '../../../shared/components/Avatar'
-import { api, fapi } from '../../../api/axios'
+import { fapi } from '../../../api/axios'
 import { requireJson } from '../orderApi'
 import { formatMoney, formatNumber } from '../../../utils/format'
 import { useCustomerOptions } from '../../customers/customerOptions'
@@ -19,16 +19,14 @@ import { useProductOptions } from '../../products/products.queries'
 import { getProductSuppliers } from '../../../api/products'
 import { useWarehousePickerOptions } from '../../warehouses/warehouseExtras.queries'
 import { useCustomerLookups } from '../../customers/thirdPartyOptions.queries'
+import { loadCustomerDocumentDefaults, type CustomerDocumentDefaults } from '../../customers/customerDocumentDefaults'
 import { QuickCustomerCreateModal } from './QuickCustomerCreateModal'
 import { QuickProductCreateModal } from './QuickProductCreateModal'
+import { useSettingConstants } from '../../settings/settingConstants.data'
 
 
-// GET /api/projects.php (queries llx_projet WHERE fk_statut = 1, no
-// customer/socid filter at all). The Project field isn't a per-customer
-// relationship the way the legacy /api/salesorder/?action=get_projects
-// action treats it (that one filters to a single customer's own linked
-// projects) — this shows every open project regardless of customer,
-// matching what this dropdown is meant to offer.
+// The Project picker lists every open project (useProjectOptions: projet/fapi/list.php?status=open), not only the chosen customer's own
+// linked projects, matching what this dropdown is meant to offer.
 
 interface DictionaryOption {
   id: string
@@ -36,21 +34,15 @@ interface DictionaryOption {
 }
 
 
-// GET /api/{bank_accounts,payment_types}.php — 2 real Dolibarr dictionaries
-// (llx_bank_account, llx_c_paiement) that work via this app's X-API-Key auth
-// (they needed NOLOGIN added — already fixed). /api/availability_delays.php,
-// /api/shipping_methods.php, and /api/payment_terms.php were added
-// alongside them but are a genuine 404 on this backend (checked live) — see
-// useOrderDictionaries below for the real replacement.
-
-// The three dead dictionary endpoints' real replacement —
-// commande/fapi/meta.php returns the same dictionary tables
-// (llx_c_availability / llx_c_shipment_mode / llx_c_payment_term) as JSON.
+// Bank accounts and payment modes come from the shared lookups (api/lookups.ts, key API). The availability delays, shipping methods and
+// payment terms come from commande/fapi/meta.php (llx_c_availability / llx_c_shipment_mode / llx_c_payment_term as JSON).
 interface OrderDictionaries {
   availabilityDelays: DictionaryOption[]
   shippingMethods: DictionaryOption[]
   paymentTerms: DictionaryOption[]
 }
+
+const byText = (list: DictionaryOption[]) => [...list].sort((a, b) => a.text.localeCompare(b.text, 'en', { sensitivity: 'base', numeric: true }))
 
 function useOrderDictionaries() {
   return useQuery({
@@ -65,62 +57,22 @@ function useOrderDictionaries() {
       if (!data.success || !data.data) throw new Error('Order form options API did not return dictionary options.')
       const d = data.data
       const map = (l: { value: string; label: string }[] | undefined) => (l ?? []).map((o) => ({ id: o.value, text: o.label }))
-      return { availabilityDelays: map(d.availability), shippingMethods: map(d.shipping_methods), paymentTerms: map(d.payment_terms) }
+      // live (commande/salesorder/index_v2.php, 28 Dec 2026) lists the availability delays and shipping methods by label
+      return { availabilityDelays: byText(map(d.availability)), shippingMethods: byText(map(d.shipping_methods)), paymentTerms: map(d.payment_terms) }
     },
     staleTime: 1000 * 60 * 10,
   })
 }
 
-interface CustomerDefaults {
-  fkAccount: number | null
-  bankAccountName: string
-  shippingMethodId: number | null
-  shippingMethodName: string
-  warehouseId: number | null
-  multicurrencyCode: string | null
-  multicurrencyTx: number
-  notePublic: string | null
-  notePrivate: string | null
-}
-
-// GET /api/salesorder/?action=get_customer&id=X — confirmed real endpoint
-// (handleGetCustomer() in api/salesorder/index.php), built specifically to
-// carry a customer's own stored defaults (payment/shipping/currency/notes)
-// onto a new order the way the legacy form does when you pick a customer —
-// existed the whole time, was just never called from this form. Field
-// names below are camelCased at the boundary; the raw response uses
-// fk_account/shipping_method_id/etc. directly.
+// A customer's own stored defaults (bank account, shipping method, currency + rate, notes) carried onto a new order the way the legacy
+// form does when you pick a customer. Read from key APIs only: societe/fapi/get.php + accountancy/fapi/currency.php (see
+// customerDocumentDefaults.ts; it replaced /api/salesorder/?action=get_customer, which gave the same values for every customer on
+// 28 Dec 2026). get.php has no default-warehouse field, so the warehouse is not pre-filled from the customer (get_customer had none for any customer); the MAIN_DEFAULT_WAREHOUSE setting is (below).
 function useCustomerDefaults(socid: string) {
+  const queryClient = useQueryClient()
   return useQuery({
     queryKey: ['salesorder', 'customer-defaults', socid],
-    queryFn: async (): Promise<CustomerDefaults> => {
-      const { data } = await api.get<{
-        success: boolean
-        data: {
-          fk_account: string | number | null
-          bank_account: string
-          shipping_method_id: number | null
-          shipping_method_name: string
-          warehouse_id: number | null
-          multicurrency_code: string | null
-          multicurrency_tx: number
-          note_public: string | null
-          note_private: string | null
-        }
-      }>('/salesorder/?action=get_customer', { params: { id: socid } })
-      const d = data.data
-      return {
-        fkAccount: d.fk_account ? Number(d.fk_account) : null,
-        bankAccountName: d.bank_account,
-        shippingMethodId: d.shipping_method_id,
-        shippingMethodName: d.shipping_method_name,
-        warehouseId: d.warehouse_id,
-        multicurrencyCode: d.multicurrency_code,
-        multicurrencyTx: d.multicurrency_tx || 1,
-        notePublic: d.note_public,
-        notePrivate: d.note_private,
-      }
-    },
+    queryFn: (): Promise<CustomerDocumentDefaults> => loadCustomerDocumentDefaults(queryClient, socid),
     enabled: socid !== '',
     staleTime: 1000 * 30,
   })
@@ -176,6 +128,8 @@ interface OrderLine {
   costPrice: number
   // The live line's "Reserve Stock" tick (line_stock_reserve, ticked by default), sent as the line's stock_reserve.
   reserveStock: boolean
+  // The live line's "Expiry" date (YYYY-MM-DD, '' for none), shown when the PRODUCT_EXPIRY_ON_DOCS setting is on; sent as the line's expiry_date (BUG-270).
+  expiryDate: string
 }
 
 // Same math as OrderManager.calculateInlineTotal() in
@@ -247,6 +201,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
   const [draftDiscountPct, setDraftDiscountPct] = useState(0)
   const [draftDiscountType, setDraftDiscountType] = useState<DiscountType>('1')
   const [draftCostPrice, setDraftCostPrice] = useState(0)
+  const [costOpen, setCostOpen] = useState(false)
   const [draftReserveStock, setDraftReserveStock] = useState(true)
   const [editingLineKey, setEditingLineKey] = useState<number | null>(null)
   const [projectId, setProjectId] = useState('')
@@ -270,7 +225,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
       (customers ?? []).map((c) => ({
         value: c.id,
         label: c.name,
-        keywords: `${c.ref} ${c.tpin} ${c.country}`,
+        keywords: `${c.ref} ${c.tpin} ${c.phone} ${c.country}`,
         description: (
           <>
             {c.ref}
@@ -319,12 +274,26 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
     id: w.id,
     ref: w.label && w.label !== w.ref ? `${w.ref} — ${w.label}` : w.ref,
   }))
+  // Live index_v2.php opens with the warehouse of the MAIN_DEFAULT_WAREHOUSE setting already picked (newecuenta: 1 = "Warehouse"; the
+  // stock warehouse picker's default). Read with core/fapi/constants.php (admins only: for other users nothing is preselected).
+  const settingConstants = useSettingConstants({}, ['MAIN_DEFAULT_WAREHOUSE', 'PRODUCT_EXPIRY_ON_DOCS'])
+  const defaultWarehouse = settingConstants.value('MAIN_DEFAULT_WAREHOUSE')
+  // Live (index_v2.php + salesorder-v5.js, 28 Dec 2026) has an "Expiry" date under the product of the line entry when PRODUCT_EXPIRY_ON_DOCS is on
+  // (newecuenta: 1), sends it as the line's expiry_date (YYYY-MM-DD) and prints "Expiry <date>" under the product of the added line. commande/fapi/meta.php
+  // does not carry the setting, so it is read with core/fapi/constants.php like the warehouse above (admins only: other users do not see the field).
+  const expiryOnDocs = settingConstants.value('PRODUCT_EXPIRY_ON_DOCS') === '1'
+  const [draftExpiry, setDraftExpiry] = useState('')
+  const defaultWarehouseListed = !!defaultWarehouse && warehouseList.some((w) => String(w.id) === defaultWarehouse)
+  useEffect(() => {
+    if (defaultWarehouseListed && defaultWarehouse) setWarehouse((prev) => prev || defaultWarehouse)
+  }, [defaultWarehouseListed, defaultWarehouse])
   const customerLookupsQuery = useCustomerLookups()
   const { data: lookups } = customerLookupsQuery
   const { data: customerDefaults } = useCustomerDefaults(customerId)
   const { data: draftProductCostPrice } = useProductCostPrice(draftProductId)
   const bankAccountsQuery = useBankAccountDictionary()
-  const { data: bankAccounts } = bankAccountsQuery
+  // live shows the account's label alone ("Bank"), sorted by it; the shared dictionary adds the ref in brackets
+  const bankAccounts = bankAccountsQuery.data ? byText(bankAccountsQuery.data.map((b) => ({ ...b, text: b.text.replace(/\s*\([^()]*\)$/, '') }))) : undefined
   const paymentTypesQuery = usePaymentModeDictionary()
   const { data: paymentTypes } = paymentTypesQuery
   const orderDictionariesQuery = useOrderDictionaries()
@@ -352,7 +321,6 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
     if (!customerDefaults) return
     if (customerDefaults.multicurrencyCode) setCurrencyCode((prev) => prev || customerDefaults.multicurrencyCode!)
     setExchangeRate((prev) => (prev === '1.0' ? String(customerDefaults.multicurrencyTx) : prev))
-    if (customerDefaults.warehouseId) setWarehouse((prev) => prev || String(customerDefaults.warehouseId))
     if (customerDefaults.notePublic) setNotePublic((prev) => prev || customerDefaults.notePublic!)
     if (customerDefaults.notePrivate) setNotePrivate((prev) => prev || customerDefaults.notePrivate!)
     if (customerDefaults.fkAccount) setBankAccountId((prev) => prev || String(customerDefaults.fkAccount))
@@ -388,6 +356,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
     setDraftDiscountType('1')
     setDraftCostPrice(0)
     setDraftReserveStock(true)
+    setDraftExpiry('')
     setEditingLineKey(null)
   }
 
@@ -427,6 +396,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
       discountType: draftDiscountType,
       costPrice: draftCostPrice,
       reserveStock: draftReserveStock,
+      expiryDate: expiryOnDocs ? draftExpiry : '',
     }
     setLines((prev) => (editingLineKey != null ? prev.map((l) => (l.key === editingLineKey ? line : l)) : [...prev, line]))
     resetDraftLine()
@@ -445,6 +415,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
     setDraftDiscountType(line.discountType)
     setDraftCostPrice(line.costPrice)
     setDraftReserveStock(line.reserveStock)
+    setDraftExpiry(line.expiryDate)
     setEditingLineKey(key)
   }
 
@@ -502,6 +473,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
             tva_tx: l.vatRate,
             remise_percent: discountToRemisePercent(l.qty, l.unitPrice, l.discountPct, l.discountType),
             stock_reserve: l.reserveStock ? 1 : 0,
+            expiry_date: l.expiryDate || undefined,
           })),
       }
       // commande/fapi/create.php (15 Oct 2026). It answers success even when the order's lines were refused (for example
@@ -550,10 +522,6 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
     }
     if (!lines.some((l) => l.description.trim() && l.qty > 0)) {
       setFormError('At least one Product is required.')
-      return
-    }
-    if (!warehouse) {
-      setFormError('Warehouse is required.')
       return
     }
     if (!paymentTypeId) {
@@ -622,7 +590,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
           </>
         }
       >
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 flex-1 shrink-0">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4 flex-none">
         <div className="flex flex-col gap-4 min-w-0">
           <Card className="!h-auto shrink-0">
             <h3 className="font-semibold text-text!">Customer & Order Details</h3>
@@ -653,13 +621,13 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                       value={customerId}
                       onChange={setCustomerId}
                       options={customerSelectOptions}
-                      placeholder={customersLoading ? 'Loading…' : 'Select a third party'}
+                      placeholder={customersLoading ? 'Loading…' : 'Search customer by name, TPIN or phone'}
                       onAddNew={() => setShowCustomerModal(true)}
                       addNewLabel="Add New Customer"
                     />
                   )}
                 </Field>
-                <Field label="Order Date" required>
+                <Field label="Date">
                   <div className="flex items-center gap-2">
                     <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClasses} />
                     <button type="button" onClick={() => setDate(today)} className="shrink-0 rounded-md border border-input-border px-3 py-2 text-sm text-text-muted hover:bg-surface-hover">
@@ -667,15 +635,15 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                     </button>
                   </div>
                 </Field>
-                <Field label="Customer Reference">
-                  <input type="text" value={refCustomer} onChange={(e) => setRefCustomer(e.target.value)} placeholder="Ref. customer" className={inputClasses} />
+                <Field label="Ref. customer">
+                  <input type="text" value={refCustomer} onChange={(e) => setRefCustomer(e.target.value)} className={inputClasses} />
                 </Field>
                 <Field label="Planned date of delivery">
                   <input type="date" value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className={inputClasses} />
                 </Field>
                 <Field label="Project">
                   <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={inputClasses}>
-                    <option value="">Select a project</option>
+                    <option value="">-- Select --</option>
                     {projects?.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.ref} — {p.title}
@@ -684,9 +652,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                   </select>
                 </Field>
                 <div className="flex flex-col gap-1">
-                  <span className="text-sm text-text">
-                    Currency<span className="text-danger">*</span>
-                  </span>
+                  <span className="text-sm text-text">Currency</span>
                   <select
                     value={currencyCode}
                     onChange={(e) => {
@@ -701,13 +667,14 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                     }}
                     className={inputClasses}
                   >
-                    <option value="">Zambian Kwacha (ZMW) — default</option>
+                    <option value="">Zambian Kwacha (ZMW)</option>
                     {lookups?.currencies?.map((c) => (
                       <option key={c.code} value={c.code}>
                         {c.name}
                       </option>
                     ))}
                   </select>
+                  <p className="text-right text-xs text-text-faint">Rate: {exchangeRate}</p>
                 </div>
             </div>
           </Card>
@@ -726,13 +693,12 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                     <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border bg-surface">
                       <th className="font-medium px-1.5 py-2.5">Product / Service</th>
                       <th className="font-medium px-1.5 py-2.5 w-32">VAT</th>
-                      <th className="font-medium px-1.5 py-2.5 w-24">Unit Price (Excl.)</th>
-                      <th className="font-medium px-1.5 py-2.5 w-24">Unit Price (Incl.)</th>
+                      <th className="font-medium px-1.5 py-2.5 w-24">Unit price (excl.)</th>
+                      <th className="font-medium px-1.5 py-2.5 w-24">Unit price (inc. tax)</th>
                       <th className="font-medium px-1.5 py-2.5 w-16">Qty</th>
                       <th className="font-medium px-1.5 py-2.5 w-32">Disc.</th>
-                      <th className="font-medium px-1.5 py-2.5 w-24">Cost Price</th>
-                      <th className="font-medium px-1.5 py-2.5 w-32 text-right">Total (Incl.)</th>
-                      <th className="font-medium px-1 py-2.5 w-20 text-center">Reserve Stock</th>
+                      <th className="font-medium px-1.5 py-2.5 w-32 text-right">Total (incl.)</th>
+                      <th className="font-medium px-1 py-2.5 w-20 text-center">Reserve stock</th>
                       <th className="w-24 text-center">Action</th>
                     </tr>
                   </thead>
@@ -762,6 +728,12 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                             addNewLabel="Add New Product"
                           />
                         </div>
+                        {expiryOnDocs && (
+                          <label className="block text-xs text-text-muted">
+                            Expiry
+                            <input type="date" value={draftExpiry} onChange={(e) => setDraftExpiry(e.target.value)} aria-label="Expiry" className={`${inputClasses} mt-0.5`} />
+                          </label>
+                        )}
                       </td>
                       <td className="px-1.5 py-2">
                         {/* Read-only, matching the reference layout's own line_vat_input field
@@ -796,6 +768,25 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                           }}
                           className={`${inputClasses} ${noSpinnerCls}`}
                         />
+                        {/* live: the cost price sits under the incl. price as "Cost: 0.00"; clicking it opens the input */}
+                        {costOpen ? (
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            aria-label="Cost price"
+                            value={draftCostPrice}
+                            onChange={(e) => setDraftCostPrice(Number(e.target.value))}
+                            onBlur={() => setCostOpen(false)}
+                            autoFocus
+                            title="Auto-filled from Supplier Prices — not sent on submit, this endpoint's addline() call hardcodes cost price to 0"
+                            className={`${inputClasses} ${noSpinnerCls} mt-1 h-7 text-xs`}
+                          />
+                        ) : (
+                          <button type="button" onClick={() => setCostOpen(true)} className="mt-1 block w-full text-right text-xs text-text-faint hover:text-brand">
+                            Cost: {formatMoney(draftCostPrice)}
+                          </button>
+                        )}
                       </td>
                       <td className="px-1.5 py-2">
                         <input
@@ -834,17 +825,6 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                           </select>
                         </div>
                       </td>
-                      <td className="px-1.5 py-2">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={draftCostPrice}
-                          onChange={(e) => setDraftCostPrice(Number(e.target.value))}
-                          title="Auto-filled from Supplier Prices — not sent on submit, this endpoint's addline() call hardcodes cost price to 0"
-                          className={`${inputClasses} ${noSpinnerCls}`}
-                        />
-                      </td>
                       <td className="px-1.5 py-2.5 text-right tabular-nums text-text-muted">
                         {formatMoney(lineTotalIncl(draftQty, draftUnitPrice, draftVatRate, draftDiscountPct, draftDiscountType))}
                       </td>
@@ -867,18 +847,23 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                       const unitPriceIncl = line.unitPrice * (1 + line.vatRate / 100)
                       return (
                         <tr key={line.key} className="border-b border-border align-top">
-                          <td className="px-1.5 py-2.5 text-text!">{line.description}</td>
+                          <td className="px-1.5 py-2.5 text-text!">
+                            {line.description}
+                            {expiryOnDocs && line.expiryDate && <span className="block text-[10px] text-text-muted">Expiry {line.expiryDate}</span>}
+                          </td>
                           <td className="px-1.5 py-2.5 text-center tabular-nums text-text-muted">
                             {line.vatRate}%{line.vatCode ? `(${line.vatCode})` : ''}
                           </td>
                           <td className="px-1.5 py-2.5 text-right tabular-nums text-text-muted">{formatMoney(line.unitPrice)}</td>
-                          <td className="px-1.5 py-2.5 text-right tabular-nums text-text-muted">{formatMoney(unitPriceIncl)}</td>
+                          <td className="px-1.5 py-2.5 text-right tabular-nums text-text-muted">
+                            {formatMoney(unitPriceIncl)}
+                            <span className="block text-xs text-text-faint">Cost: {formatMoney(line.costPrice)}</span>
+                          </td>
                           <td className="px-1.5 py-2.5 text-center tabular-nums text-text-muted">{formatNumber(line.qty)}</td>
                           <td className="px-1.5 py-2.5 text-center tabular-nums text-text-muted">
                             {line.discountPct}
                             {line.discountType === '1' ? '%' : ' (flat)'}
                           </td>
-                          <td className="px-1.5 py-2.5 text-right tabular-nums text-text-muted">{line.costPrice ? formatMoney(line.costPrice) : '—'}</td>
                           <td className="px-1.5 py-2.5 text-right tabular-nums text-text!">{formatMoney(lineIncl)}</td>
                           <td className="px-2 py-2.5 text-center">
                             <input type="checkbox" checked={line.reserveStock} readOnly disabled aria-label={`Reserve Stock: ${line.description}`} className="rounded border-border" />
@@ -902,7 +887,6 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                   </tbody>
                 </table>
               </div>
-              {lines.length === 0 && <p className="px-4 py-3 text-sm text-text-faint">Add Product.</p>}
             </Card>
 
           <Card className="!h-auto shrink-0">
@@ -910,9 +894,8 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
             <p className="text-sm text-text-faint mb-4">Warehouse, payment & shipment</p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-4">
                 <div className="flex flex-col gap-1">
-                  <span className="text-sm text-text">
-                    Warehouse<span className="text-danger">*</span>
-                  </span>
+                  {/* live: "Warehouse", no star; the page does not stop a save without one */}
+                  <span className="text-sm text-text">Warehouse</span>
                   <select value={warehouse} onChange={(e) => setWarehouse(e.target.value)} className={inputClasses}>
                     <option value="">Select a warehouse</option>
                     {warehouseList.map((w) => (
@@ -930,7 +913,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                     selectAvailabilityDelay()/selectShippingMethod()/select_conditions_paiements() calls read.
                     Bank account and Shipping method pre-select the chosen customer's own stored default
                     (useCustomerDefaults) when one exists, same as legacy's customer-change auto-fill. */}
-                <Field label="Bank Account">
+                <Field label="Bank account">
                   <select value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)} className={inputClasses}>
                     <option value="">Select a bank account</option>
                     {bankAccounts?.map((b) => (
@@ -941,9 +924,9 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                     ))}
                   </select>
                 </Field>
-                <Field label="Availability Delay">
+                <Field label="Availability delay">
                   <select value={availabilityId} onChange={(e) => setAvailabilityId(e.target.value)} className={inputClasses}>
-                    <option value="">Select an availability delay</option>
+                    <option value="">Select a availability delay</option>
                     {availabilityDelays?.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.text}
@@ -951,7 +934,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                     ))}
                   </select>
                 </Field>
-                <Field label="Shipping Method">
+                <Field label="Shipping method">
                   <select value={shippingMethodId} onChange={(e) => setShippingMethodId(e.target.value)} className={inputClasses}>
                     <option value="">Select a shipping method</option>
                     {shippingMethods?.map((s) => (
@@ -964,7 +947,7 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
                 </Field>
                 <Field label="Payment Terms">
                   <select value={paymentTermId} onChange={(e) => setPaymentTermId(e.target.value)} className={inputClasses}>
-                    <option value="">Select payment terms</option>
+                    <option value="">Select a payment terms</option>
                     {paymentTerms?.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.text}
@@ -1021,15 +1004,18 @@ export function OrderCreateForm({ fixedCustomerId, backTo }: { fixedCustomerId?:
               </div>
             </div>
           </Card>
-          <Card className="!h-auto shrink-0">
+          {/* flex-1: the Notes card takes the rest of the column, so its bottom lines up with the Additional Information card on the left; the two boxes share that height */}
+          <Card className="!h-auto min-h-0 flex-1">
             <h3 className="font-semibold text-text! mb-3">Notes</h3>
-            <div className="space-y-3">
-              <Field label="Note (public)">
-                <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} placeholder="Add any additional notes here..." rows={2} className={inputClasses} />
-              </Field>
-              <Field label="Note (private)">
-                <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} rows={2} className={inputClasses} />
-              </Field>
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <label className="flex flex-1 flex-col gap-1">
+                <span className="text-sm text-text">Note (public)</span>
+                <textarea value={notePublic} onChange={(e) => setNotePublic(e.target.value)} placeholder="Add any additional notes here..." rows={2} className={`${inputClasses} min-h-[72px] flex-1 resize-none`} />
+              </label>
+              <label className="flex flex-1 flex-col gap-1">
+                <span className="text-sm text-text">Note (private)</span>
+                <textarea value={notePrivate} onChange={(e) => setNotePrivate(e.target.value)} rows={2} className={`${inputClasses} min-h-[72px] flex-1 resize-none`} />
+              </label>
             </div>
           </Card>
         </div>

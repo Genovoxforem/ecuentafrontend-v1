@@ -88,6 +88,15 @@ const prefetchMap: Record<string, () => Promise<unknown>> = {
   // Reports
   '/reports': () => import('../modules/reports/ReportsModule').then((m) => ({ default: m.ReportsModule })),
 
+  // Layby (one file holds every page)
+  '/installments/dashboard': () => import('../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentDashboardModule })),
+  '/installments/list': () => import('../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentListModule })),
+  '/installments/new': () => import('../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentNewModule })),
+  '/installments/existing': () => import('../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentExistingModule })),
+  '/installments/payments': () => import('../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentPaymentsModule })),
+  '/installments/reports': () => import('../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentReportsModule })),
+  '/installments/settings': () => import('../modules/installments/InstallmentModules').then((m) => ({ default: m.InstallmentSettingsModule })),
+
   // Agenda
   '/agenda': () => import('../modules/agenda/AgendaModule').then((m) => ({ default: m.AgendaModule })),
 }
@@ -105,6 +114,11 @@ const dataPrefetchMap: Record<string, () => Promise<unknown>> = {
   '/services/area': () =>
     Promise.all([import('../features/products/productAreaDashboard.data'), import('../api/queryClient')]).then(([m, q]) => m.prefetchProductArea(q.queryClient, 1)),
 }
+
+// The Layby list and dashboard: the first request starts on hover with the same query the page asks first (same key), so the page finds it under way.
+const layby = () => Promise.all([import('../features/installments/installments.data'), import('../api/queryClient')])
+dataPrefetchMap['/installments/list'] = () => layby().then(([m, q]) => m.prefetchLaybyList(q.queryClient))
+dataPrefetchMap['/installments/dashboard'] = () => layby().then(([m, q]) => m.prefetchLaybyDashboard(q.queryClient))
 
 export function prefetchRoute(path: string): void {
   dataPrefetchMap[path]?.().catch(() => {

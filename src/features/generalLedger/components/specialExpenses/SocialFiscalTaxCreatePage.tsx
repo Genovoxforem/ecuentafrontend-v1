@@ -12,18 +12,18 @@ export function SocialFiscalTaxCreatePage() {
       load={loadSocialChargeForm}
       save={saveSocialCharge}
       icon={Landmark}
-      title="New Social/Fiscal Tax"
+      title="New social/fiscal tax"
       queryKey="/compta/sociales/card.php"
       submitLabel="Add"
       redirectTo={ROUTES.ledgerSocialFiscalTaxesList}
       fields={[
         { name: 'label', label: 'Label', required: true },
         { name: 'actioncode', label: 'Type', required: true },
-        { name: 'ech', label: 'Due date', kind: 'date', required: true },
+        { name: 'ech', label: 'Date', kind: 'date', required: true },
         { name: 'period', label: 'End date for period', kind: 'date', required: true },
         { name: 'amount', label: 'Amount', required: true },
         { name: 'fk_project', label: 'Project' },
-        { name: 'mode_reglement_id', label: 'Payment type' },
+        { name: 'mode_reglement_id', label: 'Payment Type' },
         { name: 'fk_account', label: 'Bank account' },
       ]}
     />

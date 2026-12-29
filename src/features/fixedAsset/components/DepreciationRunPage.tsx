@@ -137,31 +137,19 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
               {result ? (
                 <b className="text-text!">Result</b>
               ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Segmented
-                    label="Status"
-                    options={FILTERS}
-                    value={filter}
-                    onChange={(f) => {
-                      setFilter(f)
-                      paged.setPage(1)
-                    }}
-                  />
-                  <input
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.target.value)
-                      paged.setPage(1)
-                    }}
-                    placeholder="Search ref or asset…"
-                    aria-label="Search ref or asset"
-                    className={`${inputClasses} !w-56`}
-                  />
-                  {search && (
-                    <button type="button" className={GHOST_BTN} onClick={() => setSearch('')}>
-                      Clear
-                    </button>
-                  )}
+                <Segmented
+                  label="Status"
+                  options={FILTERS}
+                  value={filter}
+                  onChange={(f) => {
+                    setFilter(f)
+                    paged.setPage(1)
+                  }}
+                />
+              )}
+              {/* live acws-list toolbar right: rows per page, then the run's own button */}
+              <div className="flex flex-wrap items-center gap-2">
+                {!result && (
                   <PerPageSelect
                     value={perPage}
                     onChange={(n) => {
@@ -169,20 +157,47 @@ export function DepreciationRunPage({ icon }: { icon: ComponentType<{ size?: num
                       paged.setPage(1)
                     }}
                   />
-                </div>
-              )}
-              {result ? (
-                <button type="button" className={GHOST_BTN} onClick={backToPreview}>
-                  ← Back to preview
-                </button>
-              ) : data.can_post ? (
-                <button type="button" className={PRIMARY_BTN} onClick={doPost} disabled={selected.size === 0 || locked || post.isPending}>
-                  {post.isPending && <Loader2 size={14} className="animate-spin" />} Post {int(selected.size)} asset(s) · {money(selectedAmount)}
-                </button>
-              ) : (
-                <span className="text-sm text-text-muted">You need the “Run and post depreciation” right.</span>
-              )}
+                )}
+                {result ? (
+                  <button type="button" className={GHOST_BTN} onClick={backToPreview}>
+                    ← Back to preview
+                  </button>
+                ) : data.can_post ? (
+                  <button type="button" className={PRIMARY_BTN} onClick={doPost} disabled={selected.size === 0 || locked || post.isPending}>
+                    {post.isPending && <Loader2 size={14} className="animate-spin" />} Post {int(selected.size)} asset(s) · {money(selectedAmount)}
+                  </button>
+                ) : (
+                  <span className="text-sm text-text-muted">You need the “Run and post depreciation” right.</span>
+                )}
+              </div>
             </div>
+            {/* live acws-list filter bar: the search on its own row under the status tabs, with an always-shown Clear */}
+            {!result && (
+              <div className="flex shrink-0 items-center gap-2 border-b border-border p-3">
+                <input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value)
+                    paged.setPage(1)
+                  }}
+                  placeholder="Search ref or asset…"
+                  aria-label="Search ref or asset"
+                  className={`${inputClasses} !w-56`}
+                />
+                <button
+                  type="button"
+                  title="Clear all filters"
+                  className={`${GHOST_BTN} ml-auto`}
+                  onClick={() => {
+                    setSearch('')
+                    setFilter('')
+                    paged.setPage(1)
+                  }}
+                >
+                  <span aria-hidden="true">×</span> Clear
+                </button>
+              </div>
+            )}
 
             {result ? (
               <div className="flex-1 min-h-0 overflow-auto">

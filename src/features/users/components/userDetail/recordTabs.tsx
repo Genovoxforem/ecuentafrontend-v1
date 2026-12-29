@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Plus, Bell, Download, Trash2, Loader2, PhoneCall, Database } from 'lucide-react'
+import { Plus, Bell, BellOff, Download, Trash2, Loader2, PhoneCall, Database, CloudUpload, Paperclip, FolderOpen, CalendarPlus, History } from 'lucide-react'
 import { useUser, useUserDetail } from '../../users.queries'
 import { useUserNotes, useSaveUserNotes, useUserDocuments, useUploadUserDocument, useDeleteUserDocument, useUserAgenda, useCreateUserAgendaEvent, useUserNotifications, useAddUserNotification, useDeleteUserNotification } from '../../userDetailTabs.queries'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../../products/components/LegacyReportStates'
 import { Field, inputCls, primaryBtn } from './UserDetailShared'
+import { BackendFileLink } from '../../../../shared/components/BackendFileLink'
 
 function ReadOnlyNote({ children }: { children: string }) {
   return <p className="text-xs text-text-faint italic mt-1">{children}</p>
@@ -47,154 +48,245 @@ export function NotesTab({ userId }: { userId: string | undefined }) {
   )
 }
 
-// Real via userprofile/api/documents.php — lists actual files under this
-// user's dol_dir_list() output directory, real upload/delete.
+// Documents tab laid out as the live user profile (read 21 Dec 2026): an "Upload documents" card (Contracts, ID copies, certificates…) with a
+// drag-and-drop box that takes several files, then "Attached files" with the file count. Data and writes: userprofile/fapi/documents.php.
 export function DocumentsTab({ userId }: { userId: string | undefined }) {
   const { data, isLoading, isError, error, refetch } = useUserDocuments(userId)
   const upload = useUploadUserDocument(userId)
   const del = useDeleteUserDocument(userId)
+  const [dragging, setDragging] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const [uploading, setUploading] = useState(0)
 
   if (isLoading) return <LegacyLoadingCard label="Loading documents…" />
   if (isError || !data) return <LegacyErrorCard title="Couldn't load documents" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
 
+  async function uploadAll(files: FileList | File[] | null | undefined) {
+    const list = files ? Array.from(files) : []
+    if (list.length === 0) return
+    setUploadError('')
+    setUploading(list.length)
+    try {
+      for (const file of list) await upload.mutateAsync(file)
+    } catch (e) {
+      setUploadError(e instanceof Error ? e.message : 'Upload failed.')
+    } finally {
+      setUploading(0)
+    }
+  }
+
   return (
     <div className="space-y-4">
       {data.canEdit && (
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="file"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) upload.mutate(file)
-              e.target.value = ''
+        <section className="rounded-xl border border-border bg-surface-alt p-5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-text!">
+            <CloudUpload size={15} className="text-brand" /> Upload documents
+          </h3>
+          <p className="text-xs text-text-faint">Contracts, ID copies, certificates…</p>
+          <label
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragging(true)
             }}
-            className="text-sm text-text-muted"
-          />
-          {upload.isPending && (
-            <span className="flex items-center gap-1 text-xs text-text-faint">
-              <Loader2 size={12} className="animate-spin" /> Uploading…
-            </span>
-          )}
-        </div>
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDragging(false)
+              void uploadAll(e.dataTransfer.files)
+            }}
+            className={`mt-3 flex cursor-pointer flex-col items-center gap-1 rounded-lg border-2 border-dashed px-4 py-6 text-center ${dragging ? 'border-brand bg-brand/5' : 'border-border hover:border-brand/60'}`}
+          >
+            {uploading ? <Loader2 size={20} className="animate-spin text-brand" /> : <CloudUpload size={20} className="text-brand" />}
+            <span className="text-sm font-semibold text-text!">{uploading ? `Uploading ${uploading} file${uploading === 1 ? '' : 's'}…` : 'Drag & drop files here, or click to upload'}</span>
+            <span className="text-xs text-text-faint">You can pick several files at once.</span>
+            <input
+              type="file"
+              multiple
+              className="sr-only"
+              aria-label="Upload documents"
+              disabled={uploading > 0}
+              onChange={(e) => {
+                void uploadAll(e.target.files)
+                e.target.value = ''
+              }}
+            />
+          </label>
+          {uploadError && <p className="mt-2 text-sm text-danger">{uploadError}</p>}
+        </section>
       )}
-      {upload.isError && <p className="text-sm text-danger">{upload.error instanceof Error ? upload.error.message : 'Upload failed.'}</p>}
 
-      <div className="border border-border rounded-lg overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs text-text-faint uppercase tracking-wide bg-surface border-b border-border">
-              <th className="font-medium px-3 py-2">Name</th>
-              <th className="font-medium px-3 py-2">Size</th>
-              <th className="font-medium px-3 py-2">Date</th>
-              <th className="font-medium px-3 py-2 w-20"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.documents.length === 0 ? (
-              <tr>
-                <td className="px-3 py-3 text-text-faint italic" colSpan={4}>
-                  No documents uploaded.
-                </td>
-              </tr>
-            ) : (
-              data.documents.map((d) => (
-                <tr key={d.name} className="border-b border-border last:border-0">
-                  <td className="px-3 py-2 text-text!">{d.name}</td>
-                  <td className="px-3 py-2 text-text-muted whitespace-nowrap">{d.size}</td>
-                  <td className="px-3 py-2 text-text-muted whitespace-nowrap">{d.date}</td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <a href={d.downloadUrl} target="_blank" rel="noreferrer" title="Download" className="text-text-faint hover:text-brand">
-                        <Download size={14} />
-                      </a>
-                      {data.canEdit && (
-                        <button type="button" title="Delete" onClick={() => del.mutate(d.name)} disabled={del.isPending} className="text-text-faint hover:text-danger">
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <section className="rounded-xl border border-border bg-surface-alt p-5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-text!">
+            <Paperclip size={15} className="text-brand" /> Attached files
+          </h3>
+          <span className="rounded-full bg-surface-hover px-2.5 py-0.5 text-xs font-semibold text-text-muted">
+            {data.documents.length} {data.documents.length === 1 ? 'file' : 'files'}
+          </span>
+        </div>
+        {data.documents.length === 0 ? (
+          <div className="flex flex-col items-center gap-1 py-6 text-center">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface text-text-faint">
+              <FolderOpen size={18} />
+            </span>
+            <p className="text-sm font-semibold text-text!">No documents attached</p>
+            <p className="text-xs text-text-faint">Uploaded files will appear here.</p>
+          </div>
+        ) : (
+          <ul className="mt-3 divide-y divide-border">
+            {data.documents.map((d) => (
+              <li key={d.name} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="min-w-0 truncate text-text!">{d.name}</span>
+                <span className="flex shrink-0 items-center gap-3 text-xs text-text-muted">
+                  <span>{d.size}</span>
+                  <span className="whitespace-nowrap">{d.date}</span>
+                  <BackendFileLink href={d.downloadUrl} target="_blank" rel="noreferrer" title="Download" className="text-text-faint hover:text-brand">
+                    <Download size={14} />
+                  </BackendFileLink>
+                  {data.canEdit && (
+                    <button type="button" title="Delete" onClick={() => del.mutate(d.name)} disabled={del.isPending} className="text-text-faint hover:text-danger">
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   )
 }
 
-// Real via userprofile/api/agenda.php — full event list plus real create.
+// "YYYY-MM-DD HH:MM:SS" (or ISO) -> the day it falls on, for grouping the Recent activity list by date
+function agendaDay(raw: string): Date | null {
+  if (!raw) return null
+  const d = new Date(raw.replace(' ', 'T'))
+  return isNaN(d.getTime()) ? null : d
+}
+
+// Agenda tab laid out as the live user profile (read 21 Dec 2026): "Quick add / Create an agenda event" (Title, Start date + time, End date + time,
+// Notes, "Add event") beside "Recent activity" with the event count, grouped by day. userprofile/fapi/agenda.php lists and creates; it has no delete
+// action, so the live red delete button on each event is not offered. Live prints these days with day and month swapped (BUG-181); here they are the
+// real dates of the events.
 export function AgendaTab({ userId, canEdit }: { userId: string | undefined; canEdit: boolean }) {
   const { data: events, isLoading, isError, error, refetch } = useUserAgenda(userId)
   const create = useCreateUserAgendaEvent(userId)
-  const [form, setForm] = useState({ label: '', date: '', date_end: '', note: '' })
+  const empty = { label: '', startDate: '', startTime: '', endDate: '', endTime: '', note: '' }
+  const [form, setForm] = useState(empty)
 
   if (isLoading) return <LegacyLoadingCard label="Loading agenda…" />
   if (isError || !events) return <LegacyErrorCard title="Couldn't load agenda" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
 
+  const at = (date: string, time: string) => (date ? `${date}T${time || '00:00'}` : '')
+  const days = new Map<string, { day: Date | null; rows: typeof events }>()
+  for (const e of events) {
+    const d = agendaDay(e.dateRaw)
+    const key = d ? d.toDateString() : e.date || 'Unknown'
+    if (!days.has(key)) days.set(key, { day: d, rows: [] })
+    days.get(key)!.rows.push(e)
+  }
+  const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }))
+
   return (
-    <div className="space-y-4">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(240px,0.35fr)_1fr] items-start">
       {canEdit && (
-        <div className="border border-border rounded-lg p-3 space-y-2">
-          <p className="font-semibold text-text! text-sm">Add Event</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input placeholder="Label" value={form.label} onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))} className={inputCls} />
-            <input type="datetime-local" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} className={inputCls} />
-            <input type="datetime-local" value={form.date_end} onChange={(e) => setForm((f) => ({ ...f, date_end: e.target.value }))} className={inputCls} />
-            <input placeholder="Note" value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} className={inputCls} />
+        <section className="rounded-xl border border-border bg-surface-alt p-5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-text!">
+            <CalendarPlus size={15} className="text-brand" /> Quick add
+          </h3>
+          <p className="text-xs text-text-faint">Create an agenda event</p>
+          <div className="mt-3 space-y-3 text-xs text-text-faint">
+            <label className="block">
+              Title
+              <input value={form.label} onChange={set('label')} className={`${inputCls} mt-1`} />
+            </label>
+            <div>
+              Start
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <input type="date" aria-label="Start date" value={form.startDate} onChange={set('startDate')} className={inputCls} />
+                <input type="time" aria-label="Start time" value={form.startTime} onChange={set('startTime')} className={inputCls} />
+              </div>
+            </div>
+            <div>
+              End
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <input type="date" aria-label="End date" value={form.endDate} onChange={set('endDate')} className={inputCls} />
+                <input type="time" aria-label="End time" value={form.endTime} onChange={set('endTime')} className={inputCls} />
+              </div>
+            </div>
+            <label className="block">
+              Notes
+              <textarea rows={3} value={form.note} onChange={set('note')} className={`${inputCls} mt-1 resize-y`} />
+            </label>
+            <button
+              type="button"
+              disabled={create.isPending || !form.label || !form.startDate}
+              onClick={() =>
+                create.mutate(
+                  { label: form.label, date: at(form.startDate, form.startTime), date_end: at(form.endDate, form.endTime), note: form.note },
+                  { onSuccess: () => setForm(empty) },
+                )
+              }
+              className={`${primaryBtn} w-full justify-center`}
+            >
+              {create.isPending ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Add event
+            </button>
+            {create.isError && <p className="text-sm text-danger">{create.error instanceof Error ? create.error.message : 'Failed to create event.'}</p>}
           </div>
-          <button
-            type="button"
-            disabled={create.isPending || !form.label || !form.date}
-            onClick={() =>
-              create.mutate(form, {
-                onSuccess: () => setForm({ label: '', date: '', date_end: '', note: '' }),
-              })
-            }
-            className={primaryBtn}
-          >
-            {create.isPending ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Add Event
-          </button>
-          {create.isError && <p className="text-sm text-danger">{create.error instanceof Error ? create.error.message : 'Failed to create event.'}</p>}
-        </div>
+        </section>
       )}
 
-      <div className="border border-border rounded-lg overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-xs text-text-faint uppercase tracking-wide bg-surface border-b border-border">
-              <th className="font-medium px-3 py-2">Label</th>
-              <th className="font-medium px-3 py-2">Date</th>
-              <th className="font-medium px-3 py-2">Note</th>
-              <th className="font-medium px-3 py-2">Progress</th>
-            </tr>
-          </thead>
-          <tbody>
-            {events.length === 0 ? (
-              <tr>
-                <td className="px-3 py-3 text-text-faint italic" colSpan={4}>
-                  No events recorded.
-                </td>
-              </tr>
-            ) : (
-              events.map((e) => (
-                <tr key={e.id} className="border-b border-border last:border-0">
-                  <td className="px-3 py-2 text-text!">{e.label}</td>
-                  <td className="px-3 py-2 text-text-muted whitespace-nowrap">{e.date}</td>
-                  <td className="px-3 py-2 text-text-muted">{e.note || '—'}</td>
-                  <td className="px-3 py-2 text-text-muted">{e.percent}%</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <section className="rounded-xl border border-border bg-surface-alt p-5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-text!">
+            <History size={15} className="text-brand" /> Recent activity
+          </h3>
+          <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-semibold text-brand">
+            {events.length} {events.length === 1 ? 'event' : 'events'}
+          </span>
+        </div>
+        {events.length === 0 ? (
+          <p className="py-6 text-center text-sm text-text-faint">No events recorded.</p>
+        ) : (
+          <div className="mt-3 space-y-3">
+            {Array.from(days.entries()).map(([key, { day, rows }]) => (
+              <div key={key} className="grid grid-cols-[4.5rem_1fr] gap-3 border-t border-border pt-3 first:border-t-0 first:pt-0">
+                <div className="text-center">
+                  {day ? (
+                    <>
+                      <p className="text-[11px] font-semibold uppercase text-brand">{day.toLocaleDateString('en-US', { weekday: 'short' })}</p>
+                      <p className="text-xl font-bold leading-tight text-text!">{day.getDate()}</p>
+                      <p className="text-[11px] text-text-faint">{day.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}</p>
+                    </>
+                  ) : (
+                    <p className="text-xs text-text-faint">{key}</p>
+                  )}
+                  <span className="mt-1 inline-block rounded-full bg-surface-hover px-2 text-[11px] text-text-muted">{rows.length}</span>
+                </div>
+                <ul className="divide-y divide-border">
+                  {rows.map((e) => (
+                    <li key={e.id} className="py-2">
+                      <p className="text-sm font-semibold text-text!">{e.label}</p>
+                      {e.note && <p className="text-xs text-text-faint line-clamp-2">{e.note}</p>}
+                      <p className="text-[11px] text-text-faint">
+                        {e.date}
+                        {e.percent >= 0 && <span> · {e.percent}%</span>}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   )
 }
 
-// Real via userprofile/api/notify.php — llx_notify_def rows for this user.
+// Notifications tab laid out as the live user profile (read 21 Dec 2026): "Auto notifications / E-mails this user receives automatically when
+// business events happen" with the active count, "Add an event" picker + Add, and the subscriptions. Data and writes: userprofile/fapi/notify.php.
 export function NotificationsTab({ userId }: { userId: string | undefined }) {
   const { data, isLoading, isError, error, refetch } = useUserNotifications(userId)
   const add = useAddUserNotification(userId)
@@ -205,18 +297,25 @@ export function NotificationsTab({ userId }: { userId: string | undefined }) {
   if (isError || !data) return <LegacyErrorCard title="Couldn't load notifications" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
 
   return (
-    <div className="space-y-4 text-sm">
-      <div className="flex items-start gap-2 text-text-muted">
-        <Bell size={15} className="text-text-faint shrink-0 mt-0.5" />
-        <p>Email notifications sent automatically for Ecuenta events this user is subscribed to.</p>
+    <section className="rounded-xl border border-border bg-surface-alt p-5 text-sm">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-text!">
+            <Bell size={15} className="text-brand" /> Auto notifications
+          </h3>
+          <p className="text-xs text-text-faint">E-mails this user receives automatically when business events happen</p>
+        </div>
+        <span className="shrink-0 rounded-full bg-surface-hover px-2.5 py-0.5 text-xs font-semibold text-text-muted">{data.assigned.length} active</span>
       </div>
 
       {data.canEdit && (
-        <div>
-          <p className="font-semibold text-text! mb-2 pb-1.5 border-b border-border">Subscribe to a new event</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <select value={selected} onChange={(e) => setSelected(e.target.value ? Number(e.target.value) : '')} className={`${inputCls} max-w-xs`}>
-              <option value="">Select event…</option>
+        <div className="mt-3">
+          <label className="text-xs text-text-faint" htmlFor="notify-add">
+            Add an event
+          </label>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <select id="notify-add" value={selected} onChange={(e) => setSelected(e.target.value ? Number(e.target.value) : '')} className={`${inputCls} flex-1 min-w-48`}>
+              <option value="">—</option>
               {data.available.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.label}
@@ -234,30 +333,33 @@ export function NotificationsTab({ userId }: { userId: string | undefined }) {
               {add.isPending ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Add
             </button>
           </div>
-          {add.isError && <p className="text-sm text-danger mt-1">{add.error instanceof Error ? add.error.message : 'Failed to add.'}</p>}
+          {add.isError && <p className="mt-1 text-sm text-danger">{add.error instanceof Error ? add.error.message : 'Failed to add.'}</p>}
         </div>
       )}
 
-      <div>
-        <p className="font-semibold text-text! mb-2 pb-1.5 border-b border-border">Active subscriptions ({data.assigned.length})</p>
-        {data.assigned.length === 0 ? (
-          <p className="text-text-faint italic">None</p>
-        ) : (
-          <div className="space-y-1">
-            {data.assigned.map((a) => (
-              <div key={a.id} className="flex items-center justify-between rounded-md border border-border px-3 py-1.5">
-                <span className="text-text!">{a.label}</span>
-                {data.canEdit && (
-                  <button type="button" title="Remove" onClick={() => del.mutate(a.id)} disabled={del.isPending} className="text-text-faint hover:text-danger">
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+      {data.assigned.length === 0 ? (
+        <div className="flex flex-col items-center gap-1 py-6 text-center">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface text-text-faint">
+            <BellOff size={18} />
+          </span>
+          <p className="text-sm font-semibold text-text!">No automatic notifications</p>
+          <p className="text-xs text-text-faint">Pick an event above to e-mail this user when it happens.</p>
+        </div>
+      ) : (
+        <ul className="mt-3 space-y-1">
+          {data.assigned.map((a) => (
+            <li key={a.id} className="flex items-center justify-between rounded-md border border-border px-3 py-1.5">
+              <span className="text-text!">{a.label}</span>
+              {data.canEdit && (
+                <button type="button" title="Remove" onClick={() => del.mutate(a.id)} disabled={del.isPending} className="text-text-faint hover:text-danger">
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 

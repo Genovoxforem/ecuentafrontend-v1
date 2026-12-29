@@ -48,6 +48,7 @@ export interface FapiDdOrderLine {
 }
 export interface DdOrderLineRow {
   id: number
+  order: string
   line: string
   invoiceId: number
   invoice: string
@@ -60,6 +61,7 @@ export interface DdOrderLineRow {
 export const mapDdOrderLines = (d: FapiPaged<FapiDdOrderLine>): DdOrderLineRow[] =>
   d.items.map((l) => ({
     id: l.line_id,
+    order: l.order_ref ?? '',
     line: l.line_number,
     invoiceId: l.invoice_id,
     invoice: l.invoice_ref,

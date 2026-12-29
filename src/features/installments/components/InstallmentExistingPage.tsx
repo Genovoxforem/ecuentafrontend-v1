@@ -20,7 +20,7 @@ export function InstallmentExistingPage({ icon }: { icon: ComponentType<{ size?:
   const [page, setPage] = useState(1)
   const list = useOpenInvoices(q, page)
   const zra = useLaybyZraEnabled().data === true
-  const reserve = useInstallmentTemplates().data?.settings?.reserve_stock
+  const reserve = useInstallmentTemplates(!!list.data).data?.settings?.reserve_stock
   const [picked, setPicked] = useState<InvoiceForPlan | null>(null)
   const [error, setError] = useState('')
   const items = list.data?.items ?? []

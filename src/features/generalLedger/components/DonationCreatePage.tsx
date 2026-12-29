@@ -7,6 +7,7 @@ import { SearchableSelect } from '../../../shared/components/forms/SearchableSel
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 import { ROUTES } from '../../../routes'
 import { toIso, toUs } from '../../../utils/dates'
+import { useCustomerLookups } from '../../customers/thirdPartyOptions.queries'
 import { useCreateDonation, useDonationCreateForm, type DonationCreateForm, type DonationInput } from '../donationCreate.queries'
 
 const inputCls = 'h-9 w-full px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
@@ -50,6 +51,9 @@ const EMPTY: Values = {
 // own "Field 'X' is required" messages (Date and Amount are the required ones).
 function DonationForm({ data }: { data: DonationCreateForm }) {
   const navigate = useNavigate()
+  // live shows the currency by name beside Amount ("Zambian Kwacha"); the name comes from the multicurrency list ("Zambian Kwacha (ZMW)")
+  const curLabel = useCustomerLookups().data?.currencies.find((c) => c.code === data.currency)?.name
+  const currencyName = curLabel ? curLabel.replace(/\s*\([^)]*\)\s*$/, '') : data.currency
   const create = useCreateDonation()
   const [v, setV] = useState<Values>(EMPTY)
   const set = (p: Partial<Values>) => setV((s) => ({ ...s, ...p }))
@@ -110,7 +114,7 @@ function DonationForm({ data }: { data: DonationCreateForm }) {
           <Field label="Amount" required>
             <div className="flex">
               <input value={v.amount} onChange={(e) => set({ amount: e.target.value })} inputMode="decimal" className={`${inputCls} rounded-r-none`} />
-              {data.currency && <span className="grid h-9 shrink-0 place-items-center rounded-r-md border border-l-0 border-input-border bg-surface px-3 text-sm text-text-muted">{data.currency}</span>}
+              {data.currency && <span className="grid h-9 shrink-0 place-items-center rounded-r-md border border-l-0 border-input-border bg-surface px-3 text-sm text-text-muted">{currencyName}</span>}
             </div>
           </Field>
 

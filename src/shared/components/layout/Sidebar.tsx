@@ -10,7 +10,7 @@ import { useTheme } from '../../../context/ThemeContext'
 import { getNavItemIcon, getNavItemIconTileClass } from '../../nav/getNavItemIcon'
 import { ROUTES } from '../../../routes'
 import { detailParentLocation } from './Breadcrumb'
-import { CurrentNavItem, NavSectionKey, navContains, pickCurrentItem, pickCurrentSection, rememberNavClick, reportsMenuHolds } from './sidebarCurrent'
+import { CurrentNavItem, NavSectionKey, navContains, pickCurrentItem, pickCurrentSection, rememberNavClick, reportsMenuHolds, sameQuery, sectionScore, usersMenuHolds } from './sidebarCurrent'
 
 // Kept as one pair so the rail's width and the collapsed flyout's left-offset
 // (which must butt up against the rail) can never drift out of sync.
@@ -25,7 +25,7 @@ function pathMatchesLocation(path: string | undefined, pathname: string, current
   const queryIndex = path.indexOf('?')
   const itemPathname = queryIndex < 0 ? path : path.slice(0, queryIndex)
   const search = queryIndex < 0 ? '' : path.slice(queryIndex)
-  return pathname === itemPathname && (!search || currentSearch === search)
+  return pathname === itemPathname && (!search || sameQuery(currentSearch, search))
 }
 
 function filterNavItems(items: NavItem[], query: string): NavItem[] {
@@ -228,7 +228,7 @@ function SidebarNavItem({
               <ItemIcon size={14} strokeWidth={2} />
             </span>
           )}
-          <span className="truncate" title={item.label}>{item.label}</span>
+          <span className="block min-w-0 truncate" title={item.label}>{item.label}</span>
         </button>
         <button
           type="button"
@@ -310,7 +310,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
   const visibleItems = useMemo(() => filterNavItems(active.items, blueMetal ? menuSearch : ''), [active.items, blueMetal, menuSearch])
   // The one menu that is current when several list the same page; the other menus' panels show no highlight for it (see pickCurrentSection).
   const currentSectionKey = useMemo(
-    () => pickCurrentSection(SECTIONS.filter((section) => reportsMenuHolds(section.key, location.pathname) || emptySectionHolds(section, location.pathname) || section.items.some((item) => itemContainsPath(item, location))))?.key,
+    () => pickCurrentSection(SECTIONS.filter((section) => reportsMenuHolds(section.key, location.pathname) || usersMenuHolds(section.key, location.pathname) || emptySectionHolds(section, location.pathname) || section.items.some((item) => itemContainsPath(item, location))), (s) => sectionScore(s.items, location))?.key,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [SECTIONS, location.pathname, location.search],
   )
@@ -330,10 +330,10 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
     // Several menus can list the same page (a report entry and the ledger page it opens, a heading and its own first child…). The menu the user is in
     // keeps the page, and when the page was reached from another menu that menu is the one shown; only a page reached by its address falls to the
     // first menu that holds it. Without this the panel jumped to another menu and two menus looked current.
-    const holding = SECTIONS.filter((section) => reportsMenuHolds(section.key, location.pathname) || emptySectionHolds(section, location.pathname) || section.items.some((item) => itemContainsPath(item, location)))
+    const holding = SECTIONS.filter((section) => reportsMenuHolds(section.key, location.pathname) || usersMenuHolds(section.key, location.pathname) || emptySectionHolds(section, location.pathname) || section.items.some((item) => itemContainsPath(item, location)))
     if (holding.length > 0) {
       // Home is what the sidebar starts on, so it does not count as "the menu the user is in": a click made in Home is remembered anyway.
-      setActiveKey((prev) => (prev !== 'home' && holding.some((s) => s.key === prev) ? prev : (pickCurrentSection(holding) ?? holding[0]).key))
+      setActiveKey((prev) => (prev !== 'home' && holding.some((s) => s.key === prev) ? prev : (pickCurrentSection(holding, (s) => sectionScore(s.items, location)) ?? holding[0]).key))
       return
     }
     // A ledger detail page (a transaction, an account card) is not a menu item of its own, but it
@@ -432,7 +432,7 @@ export function Sidebar({ open = true, onClose, onOpen }: { open?: boolean; onCl
                   if (!open && onOpen) onOpen()
                   if (section.items.length === 0 && EMPTY_SECTION_HOME_PATH[section.key]) navigate(EMPTY_SECTION_HOME_PATH[section.key])
                 }}
-                className={`cursor-pointer group/rail flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-xs leading-3 transition-colors ${
+                className={`cursor-pointer group/rail flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-[0.59535rem] leading-3 transition-colors ${
                   isActive ? 'text-brand' : 'text-text-faint hover:text-brand'
                 }`}
               >

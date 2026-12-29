@@ -48,7 +48,7 @@ export function richRowFromListItem(item: ProductListItem): RichProductRow {
     toBatch: item.tobatch ?? null,
     hasUnit: (item.unit?.id ?? 0) > 0,
     zraOk: item.zra?.code === '000',
-    stockAlert: Number(item.stock_alert) || 0,
+    stockAlert: item.stock_alert === null || item.stock_alert === undefined ? null : Number(item.stock_alert) || 0,
     avatarBg: null,
     avatarColor: null,
   }

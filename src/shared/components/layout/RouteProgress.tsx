@@ -1,53 +1,92 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 
-// Top progress bar that animates on every route change — gives immediate
-// visual feedback when a menu item or any link is clicked, covering the
-// lazy-load chunk download time. Self-contained: starts on pathname change,
-// auto-completes after a short delay, and cleans up its own timers.
+// Top progress bar for a page change. It starts the moment the address changes (history.pushState / popstate: the page on screen stays until the next
+// one is ready, so the bar is the only sign that the click was taken), creeps towards 90% while the page's file and first render are pending, and
+// fills and hides when the new page is on screen (the router location changes only when it commits). A link to the page already open, or a change
+// of the query string alone, does not start it.
+const STEPS: Array<[number, number]> = [
+  [0, 30],
+  [150, 55],
+  [600, 72],
+  [1500, 83],
+  [3500, 90],
+]
+const GIVE_UP_MS = 20000
+
 export function RouteProgress() {
   const location = useLocation()
   const [progress, setProgress] = useState(0)
   const [visible, setVisible] = useState(false)
   const timersRef = useRef<number[]>([])
-  const prevPathRef = useRef(location.pathname)
+  const shownPath = useRef(location.pathname)
+  const pending = useRef(false)
 
-  useEffect(() => {
-    // Clear any pending timers from a previous transition
+  const clear = () => {
     timersRef.current.forEach((t) => clearTimeout(t))
     timersRef.current = []
+  }
 
-    if (prevPathRef.current === location.pathname) return
-    prevPathRef.current = location.pathname
+  // The address changed to a page other than the one on screen.
+  useEffect(() => {
+    const start = () => {
+      if (window.location.pathname === shownPath.current) {
+        // back to the page that is still on screen before the other one arrived: nothing is pending any more
+        if (pending.current) {
+          pending.current = false
+          clear()
+          setVisible(false)
+          setProgress(0)
+        }
+        return
+      }
+      if (pending.current) return
+      pending.current = true
+      clear()
+      setVisible(true)
+      for (const [delay, value] of STEPS) timersRef.current.push(window.setTimeout(() => setProgress(value), delay))
+      timersRef.current.push(
+        window.setTimeout(() => {
+          pending.current = false
+          setVisible(false)
+          setProgress(0)
+        }, GIVE_UP_MS),
+      )
+    }
+    const { pushState, replaceState } = window.history
+    window.history.pushState = function patched(this: History, ...args: Parameters<History['pushState']>) {
+      const r = pushState.apply(this, args)
+      start()
+      return r
+    }
+    window.history.replaceState = function patched(this: History, ...args: Parameters<History['replaceState']>) {
+      const r = replaceState.apply(this, args)
+      start()
+      return r
+    }
+    window.addEventListener('popstate', start)
+    return () => {
+      window.history.pushState = pushState
+      window.history.replaceState = replaceState
+      window.removeEventListener('popstate', start)
+      clear()
+    }
+  }, [])
 
-    // Start: show bar, jump to ~30% quickly
-    setVisible(true)
-    setProgress(30)
-
-    // Increment to 60% after 100ms
-    timersRef.current.push(
-      window.setTimeout(() => setProgress(60), 100),
-    )
-    // Increment to 80% after 300ms
-    timersRef.current.push(
-      window.setTimeout(() => setProgress(80), 300),
-    )
-    // Complete to 100% after 500ms
-    timersRef.current.push(
-      window.setTimeout(() => setProgress(100), 500),
-    )
-    // Hide after the fill animation completes
+  // The new page is on screen: fill the bar and hide it.
+  useEffect(() => {
+    if (shownPath.current === location.pathname) return
+    shownPath.current = location.pathname
+    if (!pending.current) return
+    pending.current = false
+    clear()
+    setProgress(100)
     timersRef.current.push(
       window.setTimeout(() => {
         setVisible(false)
         setProgress(0)
-      }, 700),
+      }, 250),
     )
-
-    return () => {
-      timersRef.current.forEach((t) => clearTimeout(t))
-      timersRef.current = []
-    }
   }, [location.pathname])
 
   if (!visible && progress === 0) return null

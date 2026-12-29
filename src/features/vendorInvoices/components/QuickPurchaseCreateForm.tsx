@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Calculator, FileText, Layers, LoaderCircle, PlusCircle, ShoppingCart, SlidersHorizontal, Truck, Lock } from 'lucide-react'
+import { Calculator, FileText, Layers, LoaderCircle, PlusCircle, ShoppingCart, SlidersHorizontal, Truck } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
+import { BannerNote, InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Field, inputClasses } from '../../../shared/components/forms/FormField'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import { useVendorOptions } from '../../customers/customerOptions'
@@ -102,17 +102,18 @@ export function QuickPurchaseCreateForm() {
   return (
     <StickyFormShell
       scrollsInternally={false}
+      // live's title line ("New purchase invoice / Create a new invoice for your supplier") is the banner's title and note; the header bar
+      // itself would only hold those portals, so it is not drawn
+      headerClassName="hidden"
       header={
-        <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-            <Lock size={20} className="text-brand" /> New purchase invoice <span className="text-sm font-normal text-text-muted">Create a new invoice for your supplier</span>
-          </h2>
+        <>
+          <BannerNote>Create a new invoice for your supplier</BannerNote>
           <InBanner>
             <button type="button" onClick={reset} className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
               <PlusCircle size={14} /> New Purchase
             </button>
           </InBanner>
-        </div>
+        </>
       }
       footerLeft={
         <div className="text-sm leading-tight text-text!">

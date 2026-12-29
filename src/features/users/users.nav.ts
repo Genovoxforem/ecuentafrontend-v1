@@ -54,6 +54,8 @@ export const nav: NavSection = {
     {
       label: 'Events',
       items: [
+        // Users > Events opens the calendar (live comm/action/index.php); the Agenda menu's own Events entry (comm/action/workspace) is mapped
+        // by legacyRoute.ts to the Event Workspace (?view=recent). This label also names the Users entry, so it keeps the calendar.
         { label: 'Events', path: ROUTES.agenda },
         { label: 'New Event', path: `${ROUTES.agenda}?new=1` },
         {

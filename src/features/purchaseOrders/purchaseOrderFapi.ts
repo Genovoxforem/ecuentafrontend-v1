@@ -114,7 +114,9 @@ export function mapPurchaseOrderGet(d: any, id: number, options?: PurchaseOrderF
     canCreateReception: allowed('receive'),
     // The classic "Classify Reception" has no fapi action; it stays a legacy GET for the two statuses that show it.
     canClassifyReception: statusCode === 3 || statusCode === 4,
-    canCreateBill: statusCode !== null && statusCode >= 2 && statusCode !== 7 && !billed,
+    // Live card-spa-v2.js shows "Create invoice" on every validated order, billed or not; the dialog then
+    // reads the invoices the order already has (API #685) before a new one is started.
+    canCreateBill: statusCode !== null && statusCode > 0,
     canClassifyBilled: allowed('classify_billed'),
     canClone: allowed('clone'),
     canDelete: allowed('delete'),

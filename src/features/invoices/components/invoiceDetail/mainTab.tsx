@@ -14,6 +14,7 @@ import { usePaymentTypeOptions, useBankAccountOptions, useRecordSalesPayment, us
 import { ActionButton, TabTitle, inputCls, selectCls } from './InvoiceDetailShared'
 import { InvoiceActionButtons, PosTicketModal } from './actionButtons'
 import { CustomerCard, InvoiceDetailsCard, PriceDetailsCard } from './summaryCards'
+import { BackendFileLink } from '../../../../shared/components/BackendFileLink'
 
 // inv.payment_status_class from the real API is a literal Bootstrap class
 // (bg-success/bg-secondary/etc) — mapped the same way as statusBadgeCls.
@@ -380,13 +381,13 @@ export function LinkedFilesMiniCard({ data }: { data: SalesInvoiceData }) {
                   </p>
                 </div>
                 {f.view_url && (
-                  <a href={f.view_url} target="_blank" rel="noreferrer" title="Preview" aria-label={`Preview ${f.name}`} className="rounded-md border border-input-border p-1.5 text-brand hover:bg-surface-hover">
+                  <BackendFileLink href={f.view_url} target="_blank" rel="noreferrer" title="Preview" aria-label={`Preview ${f.name}`} className="rounded-md border border-input-border p-1.5 text-brand hover:bg-surface-hover">
                     <Search size={13} />
-                  </a>
+                  </BackendFileLink>
                 )}
-                <a href={f.download_url} download title="Download" aria-label={`Download ${f.name}`} className="rounded-md border border-input-border p-1.5 text-text-muted hover:bg-surface-hover">
+                <BackendFileLink href={f.download_url} download title="Download" aria-label={`Download ${f.name}`} className="rounded-md border border-input-border p-1.5 text-text-muted hover:bg-surface-hover">
                   <Download size={13} />
-                </a>
+                </BackendFileLink>
                 <button
                   type="button"
                   title="Delete"
@@ -874,6 +875,8 @@ function ItemTableCard({ data }: { data: SalesInvoiceData }) {
                         <span className="font-medium text-text!">{l.label}</span>
                       )}
                       {l.product_ref && <div className="text-xs text-text-faint">Ref: {l.product_ref}</div>}
+                      {/* live (invoice-v2.js DL.meta uom): the line's packing unit under the ref, and after the quantity */}
+                      {l.packing_unit_label && <div className="text-xs text-text-faint">{l.packing_unit_label}</div>}
                     </div>
                   </div>
                 </td>
@@ -896,7 +899,7 @@ function ItemTableCard({ data }: { data: SalesInvoiceData }) {
                   {l.pu_ttc_f}
                   {foreignAmount((Number(l.multicurrency_subprice) * (1 + Number(l.tva_tx) / 100)).toFixed(2), l)}
                 </td>
-                <td className="px-4 py-2.5 text-right text-text-muted">{l.qty}</td>
+                <td className="px-4 py-2.5 text-right text-text-muted">{l.packing_unit_label ? `${l.qty} ${l.packing_unit_label}` : l.qty}</td>
                 <td className="px-4 py-2.5 text-right text-text-muted">{l.remise_percent !== '' ? `${Number(l.remise_percent)}%` : '0.00'}</td>
                 <td className="px-4 py-2.5 text-right font-semibold text-text!">
                   {l.total_ttc_f}

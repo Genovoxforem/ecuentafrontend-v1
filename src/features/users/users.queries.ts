@@ -1,8 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '../../api/axios'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 import { formatDateTimeAmPm, formatServerDateTime } from '../../utils/format'
-import { preferNewApi } from '../salesOrders/orderApi'
 import { clearUserDirectory, loadUserDirectory } from './userDirectory.data'
 
 export interface LanguageOption {
@@ -10,53 +8,18 @@ export interface LanguageOption {
   label: string
 }
 
-// POSIX-style locale ("en_US") -> a human label ("English (United States)")
-// via the browser's own Intl.DisplayNames, since GET /api/languages/ (below)
-// returns bare codes with no display names of its own. Falls back to the
-// raw code on anything Intl can't resolve (older browsers, odd locales)
-// rather than throwing.
-function languageLabel(code: string): string {
-  try {
-    const [langSubtag, regionSubtag] = code.replace('_', '-').split('-')
-    // Feeding just the bare language subtag (not the full "sq-AL" tag) to
-    // the "language" DisplayNames lookup matters: some Intl implementations
-    // already fold the region into that name for a full locale tag (e.g.
-    // "Albanian (Albania)"), which then duplicated once this appended its
-    // own "(region)" on top — "Albanian (Albania) (Albania)".
-    const lang = new Intl.DisplayNames(['en'], { type: 'language' }).of(langSubtag)
-    const region = regionSubtag ? new Intl.DisplayNames(['en'], { type: 'region' }).of(regionSubtag) : undefined
-    return lang && region ? `${lang} (${region})` : (lang ?? code)
-  } catch {
-    return code
-  }
-}
-
-interface LanguagesResponse {
-  success: boolean
-  available_languages: string[]
-}
-
-// core/fapi/languages.php: every locale the backend supports with the label the backend prints for it
+// core/fapi/languages.php (key API): every locale the backend supports with the label the backend prints for it
 // ("English (United States)", "French"), so the New User / third party / Display / PDF language lists show the classic
-// wording. The old GET /api/languages/ (api/language/index.php) answers bare codes only, which is why the fallback below
-// builds a label from the browser's Intl names.
-async function fetchLanguagesFapi(): Promise<LanguageOption[]> {
+// wording (98 on newecuenta, 28 Dec 2026). The old classic GET /api/languages/ fallback is no longer called.
+async function fetchLanguages(): Promise<LanguageOption[]> {
   const d = await fapiGet<{ items?: LanguageOption[] }>('/core/fapi/languages.php')
   return (d.items ?? []).map((l) => ({ code: l.code, label: l.label }))
-}
-
-async function fetchLanguagesLegacy(): Promise<LanguageOption[]> {
-  const { data } = await api.get<LanguagesResponse>('/languages/')
-  return data.available_languages.map((code) => ({ code, label: languageLabel(code) }))
 }
 
 export function useLanguageOptions() {
   return useQuery({
     queryKey: ['languages', 'options'],
-    queryFn: async (): Promise<LanguageOption[]> => {
-      const list = await preferNewApi('languages', fetchLanguagesFapi, fetchLanguagesLegacy)
-      return list.sort((a, b) => a.label.localeCompare(b.label))
-    },
+    queryFn: async (): Promise<LanguageOption[]> => (await fetchLanguages()).sort((a, b) => a.label.localeCompare(b.label)),
     staleTime: 1000 * 60 * 60,
   })
 }
@@ -132,13 +95,19 @@ export function toRow(item: RawUserItem): UserRow {
   }
 }
 
-export function useUsersSummary() {
+// includeDisabled: the Users list page. core/fapi/users.php answers only the enabled users unless it is sent status=all (checked 21 Dec 2026: 5 rows
+// without it, 6 with it, the sixth being the disabled user E2E5; the stat cards already count 6), so without it the "All" and "Disabled" tabs of the
+// list left the disabled user out. The pickers (supervisor, validators, payroll forms) keep the shared enabled-only directory.
+export function useUsersSummary(options: { includeDisabled?: boolean } = {}) {
+  const includeDisabled = !!options.includeDisabled
   return useQuery({
-    queryKey: [...QUERY_KEY, 'fapi'],
+    queryKey: includeDisabled ? [...QUERY_KEY, 'fapi', 'all'] : [...QUERY_KEY, 'fapi'],
     queryFn: async (): Promise<UsersSummary> => {
       const [stats, list] = await Promise.all([
         fapiGet<{ stats: { total_users: number; admins: number; superadmins: number; active_users: number; today_login_users: number; pos_users?: number; kot_users?: number } }>('/core/fapi/user_meta.php', { action: 'stats' }),
-        loadUserDirectory().then((items) => ({ items: items as unknown as RawUserItem[] })),
+        includeDisabled
+          ? fapiGet<{ items?: RawUserItem[] }>('/core/fapi/users.php', { limit: 500, status: 'all' }).then((d) => ({ items: d.items ?? [] }))
+          : loadUserDirectory().then((items) => ({ items: items as unknown as RawUserItem[] })),
       ])
       return {
         totalUsers: stats.stats.total_users,
@@ -537,6 +506,8 @@ export function useEmployeeCount() {
 // cookie authenticated like userprofile/api/user.php elsewhere in this file.
 export interface UserWizardOptions {
   canCreate: boolean
+  // kitchen_enabled: the classic wizard shows the KOT User box only when it is on
+  kitchenEnabled: boolean
   designations: string[]
   devices: Array<{ id: number; name: string; brand: string | null }>
   civilities: Array<{ id: string; name: string }>
@@ -546,6 +517,7 @@ export interface UserWizardOptions {
 }
 interface RawWizardOptions {
   can_create: boolean
+  kitchen_enabled?: boolean
   designations: string[]
   devices: Array<{ id: number; device_name?: string; name?: string; brand: string | null }>
   civilities: Array<{ id: string; name: string }>
@@ -561,6 +533,7 @@ export function useUserWizardOptions() {
       const data = await fapiGet<RawWizardOptions>('/core/fapi/user_meta.php', { action: 'wizard_options' })
       return {
         canCreate: data.can_create,
+        kitchenEnabled: !!data.kitchen_enabled,
         designations: data.designations ?? [],
         devices: (data.devices ?? []).map((d) => ({ id: d.id, name: d.device_name ?? d.name ?? '', brand: d.brand })),
         civilities: data.civilities ?? [],
@@ -603,15 +576,21 @@ export interface NewUserInput {
   lastname: string
   email: string
   civilityCode?: string
-  gender?: 'man' | 'woman' | ''
+  gender?: string
   userMobile?: string
-  officePhone?: string
   officeFax?: string
   employee: boolean
   isAdmin: boolean
+  superAdmin?: boolean
+  login?: string
+  password?: string
+  employeeNrc?: string
   job: string
   deviceId?: number
   uid?: string
+  // live: every device row with a device and a UID, and the TPIN (round 20, BUG-263)
+  deviceUids?: Array<{ device_id: number; uid: string }>
+  taxId?: string
   address?: string
   zip?: string
   town?: string
@@ -619,6 +598,7 @@ export interface NewUserInput {
   stateId?: number
   supervisorId?: number
   expenseValidatorId?: number
+  holidayValidatorId?: number
   isPosUser?: boolean
   isKotUser?: boolean
   apiKey?: string
@@ -640,9 +620,15 @@ interface CreateUserResponse {
   id?: number
   login?: string
   password?: string
+  executed?: boolean
+  dry_run?: boolean
 }
 
 // The 3-step "New user" wizard's create (basic / professional / social, the classic field names).
+// Body checked against the live wizard's create call (userprofile/list.php?create=1 -> api/users.php, captured and aborted 21 Dec 2026):
+// job also in basic, POS / KOT as 0 / 1, superadmin (0 unless an admin is ticked Super Administrator), login and password (empty = the server makes them),
+// accountancy_code (Employee NRC), the leave validator, the colour without "#". Live sends TPIN as basic.tax_id and no office_phone; round 20
+// (28 Dec 2026) made user.php read tax_id and device_uids, so both are sent as live sends them.
 export function useCreateUserReal() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -655,14 +641,19 @@ export function useCreateUserReal() {
           civility_code: input.civilityCode ?? '',
           gender: input.gender ?? '',
           user_mobile: input.userMobile ?? '',
-          office_phone: input.officePhone ?? '',
           office_fax: input.officeFax ?? '',
           employee: input.employee ? 1 : 0,
           admin: input.isAdmin ? 1 : 0,
-          is_pos_user: !!input.isPosUser,
-          is_kot_user: !!input.isKotUser,
+          superadmin: input.isAdmin && input.superAdmin && !input.isPosUser && !input.isKotUser ? 1 : 0,
+          login: input.login ?? '',
+          password: input.password ?? '',
+          is_pos_user: input.isPosUser ? 1 : 0,
+          is_kot_user: input.isKotUser ? 1 : 0,
+          job: input.job,
           device: input.deviceId ?? 0,
           uid: input.uid ?? '',
+          device_uids: input.deviceUids ?? [],
+          tax_id: input.taxId ?? '',
           address: input.address ?? '',
           zip: input.zip ?? '',
           town: input.town ?? '',
@@ -670,11 +661,13 @@ export function useCreateUserReal() {
           state_id: input.stateId ?? 0,
           fk_user: input.supervisorId ?? 0,
           fk_user_expense_validator: input.expenseValidatorId ?? 0,
+          fk_user_holiday_validator: input.holidayValidatorId ?? 0,
           api_key: input.apiKey ?? '',
         },
         professional: {
+          accountancy_code: input.employeeNrc ?? '',
           job: input.job,
-          color: input.color ?? '',
+          color: (input.color ?? '').replace(/^#/, ''),
           default_lang: input.defaultLang ?? '',
           note: input.note ?? '',
           signature: input.signature ?? '',
@@ -689,7 +682,10 @@ export function useCreateUserReal() {
       // userprofile/fapi/user.php action=create (API document, 4 Dec 2026): the classic wizard endpoint's create, real, 201 {id, login, password};
       // 422 for names / e-mail / job / a login in use. The backend compared it with the classic endpoint on whtest (identical llx_user rows); not
       // run on newecuenta. It replaces core/fapi/user.php?action=create, which was read from code and never run.
-      const data = await fapiPost<Omit<CreateUserResponse, 'ok'>>('/userprofile/fapi/user.php', { action: 'create', ...body })
+      // confirm: the userprofile fapi writers answer a dry run ({executed: false}) without it (API list 4 Dec 2026), which is not a saved user.
+      const data = await fapiPost<Omit<CreateUserResponse, 'ok'> | null>('/userprofile/fapi/user.php', { action: 'create', confirm: true, ...body })
+      if (data?.executed === false || data?.dry_run) throw new Error('The server did not create the user (it answered a dry run).')
+      if (!data?.id) throw new Error('The server did not return the new user id, so the user may not have been created.')
       return { ok: true, ...data } as CreateUserResponse
     },
     onSuccess: () => {

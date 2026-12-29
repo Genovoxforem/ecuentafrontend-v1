@@ -125,7 +125,8 @@ export function HotelMaintenance() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-end gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold text-text!">Maintenance Tickets</h3>
         <button type="button" onClick={() => setModal({ ticket: null })} className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
           + Report issue
         </button>

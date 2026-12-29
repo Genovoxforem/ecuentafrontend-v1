@@ -5,7 +5,7 @@ import { Home } from 'lucide-react'
 import type { NavItem, NavSection } from '../../../features/navTypes'
 import { ROUTES } from '../../../routes'
 import { nav as membersNav } from '../../../features/members/members.nav'
-import { pickCurrentSection, reportsMenuHolds } from './sidebarCurrent'
+import { pickCurrentSection, reportsMenuHolds, sameQuery } from './sidebarCurrent'
 
 // The backend menu (core/fapi/menu.php, checked 4 Dec 2026) has only the top-level "members" entry with no children, so the Members section
 // arrives empty and no Members page was found for the trail. For the breadcrumb only, an empty section listed here takes its pages from the
@@ -55,6 +55,18 @@ function firstPath(item: NavItem): string | null {
 function itemMatchesPath(item: NavItem, pathname: string): boolean {
   if (item.path === pathname) return true
   return 'items' in item && !!item.items && item.items.some((sub) => itemMatchesPath(sub, pathname))
+}
+
+// The entries down to the first one `hit` accepts (for a page told apart by its query string, e.g. Agenda's /agenda?view=list&status=todo).
+function findItemsWhere(items: NavItem[], hit: (item: NavItem) => boolean): NavItem[] | null {
+  for (const item of items) {
+    if (hit(item)) return [item]
+    if ('items' in item && item.items) {
+      const nested = findItemsWhere(item.items, hit)
+      if (nested) return [item, ...nested]
+    }
+  }
+  return null
 }
 
 function sectionContainsPath(section: NavSection, pathname: string): boolean {
@@ -197,15 +209,33 @@ function tidy(trail: BreadcrumbTrail | null): BreadcrumbTrail | null {
   return { ...trail, crumbs, crumbPaths }
 }
 
-export function buildBreadcrumb(sections: NavSection[], pathname: string): BreadcrumbTrail | null {
-  return tidy(buildTrail(withLocalItems(sections), pathname))
+export function buildBreadcrumb(sections: NavSection[], pathname: string, search = ''): BreadcrumbTrail | null {
+  return tidy(buildTrail(withLocalItems(sections), pathname, search))
 }
 
-function buildTrail(sections: NavSection[], pathname: string): BreadcrumbTrail | null {
+function buildTrail(sections: NavSection[], pathname: string, search: string): BreadcrumbTrail | null {
   if (pathname === '/dashboard' || pathname === '/') {
     return { sectionLabel: 'Home', sectionKey: 'home', crumbs: ['Main Dashboard'] }
   }
   const resolved = resolvePath(pathname)
+  // A menu entry with this page's exact query string (any order) names it better than a plain link to the same path.
+  if (search && search !== '?') {
+    const hit = (item: NavItem) => {
+      const i = item.path?.indexOf('?') ?? -1
+      return !!item.path && i >= 0 && item.path.slice(0, i) === resolved && sameQuery(item.path.slice(i), search)
+    }
+    const exact = pickCurrentSection(sections.filter((section) => !!findItemsWhere(section.items, hit)))
+    if (exact) {
+      const items = findItemsWhere(exact.items, hit) ?? []
+      return {
+        sectionLabel: exact.label,
+        sectionKey: exact.key,
+        sectionPath: exact.items.map(firstPath).find((p) => p) ?? null,
+        crumbs: items.map((item) => item.label),
+        crumbPaths: items.map(firstPath),
+      }
+    }
+  }
   // Several menus can list the same page: the trail follows the menu the user clicked in (see pickCurrentSection), not the first one that holds it.
   const holding = pickCurrentSection(sections.filter((section) => sectionContainsPath(section, resolved)))
   if (holding) {
@@ -255,7 +285,7 @@ export function Breadcrumb({ sections, isModern }: { sections: NavSection[]; isM
   const location = useLocation()
   const navigate = useNavigate()
 
-  const trail = useMemo(() => buildBreadcrumb(sections, location.pathname), [sections, location.pathname])
+  const trail = useMemo(() => buildBreadcrumb(sections, location.pathname, location.search), [sections, location.pathname, location.search])
 
   if (!trail) return null
 

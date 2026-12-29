@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { LoaderCircle, X, Settings } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { LoaderCircle, X } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 import {
@@ -12,8 +12,6 @@ import {
   useHotelConvertQuote,
   useHotelDelQuote,
   useHotelQuoteDetail,
-  useHotelQuoteCfg,
-  useHotelSaveQuoteCfg,
   useHotelToken,
 } from '../hotel.queries'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
@@ -238,60 +236,7 @@ function QuoteDetailModal({ id, onClose }: { id: string; onClose: () => void }) 
   )
 }
 
-// r=quotecfg + a=savequotecfg — the default validity window & boilerplate
-// terms every new quote (QuoteModal above) is pre-filled from.
-function QuoteCfgModal({ onClose }: { onClose: () => void }) {
-  const { data: token } = useHotelToken()
-  const { data: cfg } = useHotelQuoteCfg()
-  const save = useHotelSaveQuoteCfg()
-  const [days, setDays] = useState('')
-  const [terms, setTerms] = useState('')
-
-  useEffect(() => {
-    if (cfg) {
-      setDays(String(cfg.validity_days ?? ''))
-      setTerms(cfg.terms ?? '')
-    }
-  }, [cfg])
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-lg bg-surface border border-border shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-4 border-b border-border">
-          <h3 className="font-semibold text-text!">Quotation Settings</h3>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-md text-text-faint hover:bg-surface-hover hover:text-text">
-            <X size={16} />
-          </button>
-        </div>
-        <div className="p-4 space-y-3">
-          <label className="block">
-            <span className="block text-xs text-text-faint mb-1">Default validity (days)</span>
-            <input type="number" min={1} value={days} onChange={(e) => setDays(e.target.value)} className={`w-full ${fieldCls}`} />
-          </label>
-          <label className="block">
-            <span className="block text-xs text-text-faint mb-1">Default terms</span>
-            <textarea value={terms} onChange={(e) => setTerms(e.target.value)} rows={4} className="w-full px-3 py-2 rounded-md border border-input-border bg-input-bg text-text text-sm" />
-          </label>
-          {save.isError && <p className="text-xs text-danger-fg">{save.error instanceof Error ? save.error.message : 'Failed.'}</p>}
-        </div>
-        <div className="flex items-center justify-end gap-2 p-4 border-t border-border">
-          <button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={!token || save.isPending}
-            onClick={() => token && save.mutate({ validityDays: Number(days) || 2, terms, token }, { onSuccess: onClose })}
-            className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
-          >
-            {save.isPending && <LoaderCircle size={13} className="animate-spin" />} Save
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
+// The quotation defaults (r=quotecfg / a=savequotecfg) are edited in Settings → Quotations, as on live app.php.
 // Real via custom/hotel/api.php?r=quotes|quotecatalog|quote|quotecfg, plus
 // a=savequote/quotestatus/sendquote/convertquote/delquote/savequotecfg —
 // the Hotel Suite app's own Quotations view.
@@ -307,7 +252,6 @@ export function HotelQuotes() {
   const del = useHotelDelQuote()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [viewingId, setViewingId] = useState<string | null>(null)
-  const [showCfg, setShowCfg] = useState(false)
 
   const filtered = (quotes ?? []).filter((q) => !filter || q.state === filter)
 
@@ -329,9 +273,6 @@ export function HotelQuotes() {
             <option value="expired">Expired</option>
             <option value="converted">Converted</option>
           </select>
-          <button type="button" onClick={() => setShowCfg(true)} title="Quotation settings" className="rounded-md border border-input-border p-2 text-text-muted hover:bg-surface-hover">
-            <Settings size={15} />
-          </button>
           <button type="button" onClick={() => setShowModal(true)} className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-hover">
             + New Quotation
           </button>
@@ -455,7 +396,6 @@ export function HotelQuotes() {
 
       {showModal && <QuoteModal onClose={() => setShowModal(false)} onSaved={() => setShowModal(false)} />}
       {viewingId && <QuoteDetailModal id={viewingId} onClose={() => setViewingId(null)} />}
-      {showCfg && <QuoteCfgModal onClose={() => setShowCfg(false)} />}
     </div>
   )
 }

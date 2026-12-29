@@ -28,6 +28,7 @@ import {
   useQuotationAgenda,
 } from '../quotationDetail.queries'
 import { selectCls, InfoRow, type TabKey } from './QuotationDetailShared'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 function ContactsTab({ id }: { id: string }) {
   const { data, isLoading, isError } = useQuotationContacts(id)
@@ -360,17 +361,17 @@ function DocumentsTab({ id }: { id: string }) {
                 {files.map((doc) => (
                   <tr key={doc.url} className="border-b border-border last:border-0">
                     <td className="py-2 pr-3">
-                      <a href={doc.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                      <BackendFileLink href={doc.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">
                         {doc.name}
-                      </a>
+                      </BackendFileLink>
                     </td>
                     <td className="py-2 pr-3 text-text-muted">{doc.size}</td>
                     <td className="py-2 text-text-muted">{doc.date}</td>
                     <td className="py-2 pl-3">
                       <div className="flex items-center justify-center gap-2">
-                        <a href={doc.url} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text">
+                        <BackendFileLink href={doc.url} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text">
                           <Eye size={14} />
-                        </a>
+                        </BackendFileLink>
                       </div>
                     </td>
                   </tr>

@@ -64,7 +64,7 @@ export function HotelBookingReportPage() {
   function getExportData() {
     return {
       headers: ['Booking Number', 'Booking Date', 'Booking Source', 'Booking Type', 'Room Number', 'Customer Name', 'Check In', 'Check Out', 'Due Amount', 'Status'],
-      rows: filtered.map((b) => [b.num, '—', b.src || '—', b.btype || '—', roomByBooking.get(b.num) || '—', b.guest || '—', b.ci, b.co, String(b.bal ?? 0), STATUS_LABEL[b.status.toLowerCase()] ?? b.status]),
+      rows: filtered.map((b) => [b.num, '—', b.src || '—', b.btype || '—', roomByBooking.get(b.num) || '—', b.guest || '—', b.ci, b.co, String(b.outstanding ?? b.bal ?? 0), STATUS_LABEL[b.status.toLowerCase()] ?? b.status]),
     }
   }
 
@@ -213,7 +213,7 @@ export function HotelBookingReportPage() {
                         <td className="px-3 py-2.5 text-text-muted">{b.guest || '—'}</td>
                         <td className="px-3 py-2.5 text-text-muted">{b.ci}</td>
                         <td className="px-3 py-2.5 text-text-muted">{b.co}</td>
-                        <td className="px-3 py-2.5 text-right text-text!">K{Number(b.bal ?? 0).toLocaleString()}</td>
+                        <td className="px-3 py-2.5 text-right text-text!">K{Number(b.outstanding ?? b.bal ?? 0).toLocaleString()}</td>
                         <td className="px-3 py-2.5">
                           <span className="text-xs px-2 py-0.5 rounded-full bg-neutral-bg text-neutral-fg">{STATUS_LABEL[b.status.toLowerCase()] ?? b.status}</span>
                         </td>

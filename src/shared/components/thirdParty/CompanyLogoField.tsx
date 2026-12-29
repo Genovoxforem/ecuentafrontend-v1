@@ -9,12 +9,15 @@ export function CompanyLogoField({
   currentUrl,
   remove,
   onRemove,
+  hint,
 }: {
   file: File | null
   onFile: (f: File | null) => void
   currentUrl: string
   remove: boolean
   onRemove: (v: boolean) => void
+  // the line under the picker (live: "PNG or JPG, shown on documents")
+  hint?: string
 }) {
   const [preview, setPreview] = useState('')
   useEffect(() => {
@@ -28,7 +31,7 @@ export function CompanyLogoField({
   }, [file])
   const shown = preview || (remove ? '' : currentUrl)
   return (
-    <div className="mt-4 max-w-md">
+    <div className="max-w-md">
       <label className="mb-1 block text-xs font-medium text-text-muted" htmlFor="tp-logo">
         Company logo
       </label>
@@ -45,6 +48,7 @@ export function CompanyLogoField({
           className="min-w-0 flex-1 text-sm text-text file:mr-3 file:rounded-md file:border file:border-border file:bg-surface file:px-3 file:py-1.5 file:text-sm file:text-text"
         />
       </div>
+      {hint && <span className="mt-1 block text-xs text-text-faint">{hint}</span>}
       {currentUrl && !file && (
         <label className="mt-2 flex items-center gap-2 text-xs text-text-muted">
           <input type="checkbox" checked={remove} onChange={(e) => onRemove(e.target.checked)} /> Remove current logo

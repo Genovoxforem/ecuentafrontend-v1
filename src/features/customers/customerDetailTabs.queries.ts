@@ -101,9 +101,57 @@ export interface ActivityListResponse {
   items: ActivityItem[]
   open: ActivityItem[]
   closed: ActivityItem[]
+  // societe/fapi/activities.php counts (read live 26 Dec 2026): total / open / closed / today / upcoming / overdue
+  counts?: { total: number; open: number; closed: number; today: number; upcoming: number; overdue: number }
 }
 
 export type ActivityType = 'tasks' | 'meetings' | 'calls'
+
+// "Link To Member" of the live customer information card (comm/card.php): adherents/fapi/list.php?socid= gives the members linked to the third
+// party (round 20; read on newecuenta 28 Dec 2026: 1 member in all, unlinked, and 0 for customers 1 and 39). null = no member is linked.
+export function useCustomerLinkedMember(socid: string | undefined) {
+  return useQuery({
+    queryKey: ['customers', 'detail', socid, 'linkedMember'],
+    queryFn: async () => {
+      const d = await fapiGet<{ items?: Array<{ ref?: string; name?: string; socid?: number | null }> }>('/adherents/fapi/list.php', { socid, limit: 1 })
+      const hit = (d.items ?? []).find((m) => String(m.socid ?? '') === socid)
+      return hit ? { ref: hit.ref ?? '', name: hit.name ?? '' } : null
+    },
+    enabled: !!socid,
+  })
+}
+
+// The customer's shipments for the card's "Latest Shipments" block: expedition/fapi/list.php filters on socid (live 26 Dec 2026: socid=39 -> 1, socid=44 -> 0).
+export interface CustomerShipmentRow {
+  id: number
+  ref: string
+  status_label: string
+  date_creation: string | null
+}
+
+export function useCustomerShipments(socid: string | undefined) {
+  return useQuery({
+    queryKey: ['customers', 'detail', socid, 'shipments'],
+    queryFn: async () => {
+      const d = await fapiGet<{ items?: CustomerShipmentRow[]; pagination?: { total?: number } }>('/expedition/fapi/list.php', { socid, limit: 100 })
+      return { rows: d.items ?? [], total: d.pagination?.total ?? (d.items ?? []).length }
+    },
+    enabled: !!socid,
+  })
+}
+
+// The customer reference of each invoice ("IN-V-26-0121 (122)" on the card): societe/fapi/customer.php's invoice rows do not carry it, the invoice
+// list does (compta/facture/fapi/list.php?socid=, newest first; read live 26 Dec 2026).
+export function useCustomerInvoiceRefs(socid: string | undefined) {
+  return useQuery({
+    queryKey: ['customers', 'detail', socid, 'invoiceRefs'],
+    queryFn: async () => {
+      const d = await fapiGet<{ items?: Array<{ id: number; ref_client?: string }> }>('/compta/facture/fapi/list.php', { socid, limit: 10 })
+      return new Map((d.items ?? []).map((i) => [i.id, i.ref_client ?? '']))
+    },
+    enabled: !!socid,
+  })
+}
 
 export function useCustomerActivities(socid: string | undefined, type: ActivityType) {
   return useQuery({
@@ -513,9 +561,13 @@ export interface CustomerTabButton {
 }
 
 export interface CustomerTabDocRow {
+  id?: number
   ref?: string
   date?: string
   total_ht?: number
+  total_ttc?: number
+  already_paid?: number
+  status?: number
   status_label?: string
 }
 
@@ -529,6 +581,13 @@ export interface CustomerTabResponse {
   proposals_kpi: { total_ht: number; opened: number }
   orders_kpi: { total_ht: number; opened: number }
   advance: number
+  // societe/fapi/customer.php also sends the limit, the part of the advance already used and the capital (null when none is set)
+  advance_used?: number
+  // round 20 (28 Dec 2026): an advance in another currency also in the company currency (customer 43: USD 10 = 10 ZMW, rate 1)
+  advance_detail?: { base_currency: string; base_amount: number; currency: string; rate: number; amount: number } | null
+  capital?: number | null
+  capital_paid?: number
+  outstanding_limit?: number | null
   sales_reps: string[]
   categories: string[]
   prospect_levels: Array<{ code: string; label: string }>
@@ -639,6 +698,8 @@ export interface AgendaFilterOption {
 
 export interface AgendaResponse {
   timeline: AgendaDay[]
+  // the number of events, the badge of the live card's "Events / Agenda" entry (agenda.php count 13 / 1 / 1 = the live badges of customers 39 / 44 / 43, 26 Dec 2026)
+  count?: number
   filters: {
     types: AgendaFilterOption[]
     users: AgendaFilterOption[]
@@ -952,6 +1013,8 @@ export interface AccountingSummary {
   total_invoiced: number
   total_paid: number
   total_open: number
+  // the part of the open amount whose due date has passed (societe/fapi/accounting_ar.php, read live 26 Dec 2026: 46.80 of 46.80 for customer 39)
+  total_overdue?: number
   invoice_count: number
   open_count: number
 }

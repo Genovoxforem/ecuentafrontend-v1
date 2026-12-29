@@ -15,32 +15,53 @@ import type {
   ReceiptData,
   ReportData,
   SettingsData,
+  StockInfo,
   TemplateList,
+  WizardBootstrap,
 } from './installmentModels'
 
 // Every Installment Sales query lives under this key, so one call refreshes them all after a write (a payment changes the plan, the lists,
 // the dashboard and every report at once).
 export const INSTALLMENT_KEY = ['installments'] as const
 
-// Whether ZRA is switched on for this company (the live pages show the Invoice No / ZRA columns only then): wizard.php?action=bootstrap -> zra_enabled.
-export function useLaybyZraEnabled() {
+// wizard.php?action=bootstrap: ZRA on/off (the live pages show the Invoice No / ZRA columns only then), the currencies and the warehouses of + Create.
+export function useLaybyBootstrap() {
   return useQuery({
-    queryKey: [...INSTALLMENT_KEY, 'zraEnabled'],
-    queryFn: async () => Boolean(Number((await installmentGet<{ zra_enabled?: number | boolean }>('wizard.php', { action: 'bootstrap' })).zra_enabled)),
+    queryKey: [...INSTALLMENT_KEY, 'bootstrap'],
+    queryFn: ({ signal }) => installmentGet<WizardBootstrap>('wizard.php', { action: 'bootstrap' }, signal),
     staleTime: 10 * 60_000,
   })
 }
+
+// The same request as useLaybyBootstrap (one query key), so a page that needs both sends it once.
+export function useLaybyZraEnabled() {
+  return useQuery({
+    queryKey: [...INSTALLMENT_KEY, 'bootstrap'],
+    queryFn: ({ signal }) => installmentGet<WizardBootstrap>('wizard.php', { action: 'bootstrap' }, signal),
+    staleTime: 10 * 60_000,
+    select: (b) => Boolean(Number(b.zra_enabled)),
+  })
+}
+
+// The exchange rate of a currency on the invoice date (1 company currency in that currency), as the live create.js asks it.
+export const fetchRate = (code: string, date: string) => installmentGet<{ rate: number }>('wizard.php', { action: 'get_rate', code, date })
+
+// Stock of the products in one warehouse: reel, reserved and available per product.
+export const fetchStock = (products: number[], warehouseId: number) => installmentGet<StockInfo>('plans.php', { action: 'stock', products: products.join(','), warehouse_id: warehouseId })
 
 export function invalidateInstallments(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: INSTALLMENT_KEY })
 }
 
 // ---- reads ---------------------------------------------------------------------------------------------------------------------------
-export function useInstallmentTemplates() {
+// enabled: a page that only needs the templates for a filter list waits for its main data first, so that request is not queued behind this one
+// (the app sends at most 4 API requests at a time; on newecuenta each takes about 0.8 s).
+export function useInstallmentTemplates(enabled = true) {
   return useQuery({
     queryKey: [...INSTALLMENT_KEY, 'templates'],
     queryFn: ({ signal }) => installmentGet<TemplateList>('plans.php', { action: 'templates' }, signal),
     staleTime: 1000 * 60,
+    enabled,
   })
 }
 
@@ -70,6 +91,15 @@ export function useInstallmentDashboard(f: DashboardFilter) {
   })
 }
 
+// What the dashboard asks first when it opens (no filter): started early on hover of its menu entry (routePrefetch.ts).
+export const LAYBY_DASHBOARD_DEFAULT: DashboardFilter = { from: '', to: '', customer: '', template: '', currency: '', status: '' }
+export function prefetchLaybyDashboard(queryClient: QueryClient) {
+  void queryClient.prefetchQuery({
+    queryKey: [...INSTALLMENT_KEY, 'dashboard', LAYBY_DASHBOARD_DEFAULT],
+    queryFn: ({ signal }) => installmentGet<DashboardData>('reports.php', { action: 'dashboard', ...LAYBY_DASHBOARD_DEFAULT }, signal),
+  })
+}
+
 export interface PlanQuery {
   q: string
   status: string
@@ -91,6 +121,12 @@ export function usePlanList(p: PlanQuery) {
     queryFn: ({ signal }) => installmentGet<PlanList>('plans.php', { action: 'list', ...p }, signal),
     placeholderData: keepPreviousData,
   })
+}
+
+// The plan list as it opens (no search, no filter, newest first); the same object shape as the list page builds, so the keys are equal.
+export function prefetchLaybyList(queryClient: QueryClient) {
+  const p: PlanQuery = { q: '', status: '', due_from: '', due_to: '', from: '', to: '', template: '', currency: '', page: 1, limit: 25, sort: 'created', dir: 'desc' }
+  void queryClient.prefetchQuery({ queryKey: [...INSTALLMENT_KEY, 'plans', p], queryFn: ({ signal }) => installmentGet<PlanList>('plans.php', { action: 'list', ...p }, signal) })
 }
 
 export function usePlanDetail(id: number) {

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Bell, ChevronRight, CreditCard, Gift, LineChart, Plus, Scissors, User, Clock, Calendar } from 'lucide-react'
+import { Bell, ChevronRight, CreditCard, LineChart, Plus, Scissors, User, Clock, Calendar } from 'lucide-react'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useAuth } from '../../auth/AuthContext'
 import { useSalonBoot, useSalonDashboard, useSalonDay, useSalonInventory, useSalonRequests, useSalonReviewStats, useSalonWaitlist } from '../salon.queries'
@@ -59,7 +59,7 @@ function NeedsAttention() {
   const reqN = req.data?.requests.length
   if (reqN) items.push({ tone: 'info', label: 'Online booking requests', n: reqN, to: 'online' })
   const wlN = wl.data?.waitlist.length
-  if (wlN) items.push({ tone: 'info', label: 'Waitlist waiting', n: wlN, to: 'messaging' })
+  if (wlN) items.push({ tone: 'info', label: 'Waitlist waiting', n: wlN, to: 'waitlist' })
   const low = (inv.data?.items ?? []).filter((i) => i.low)
   if (low.length) items.unshift({ tone: 'bad', label: `Low stock: ${low.slice(0, 2).map((i) => `only ${i.stock} ${i.label}`).join(', ')}${low.length > 2 ? ` +${low.length - 2} more` : ''}`, n: low.length, to: 'stock' })
   const noAlert = (inv.data?.items ?? []).filter((i) => i.type === 'product' && !((i.alert ?? 0) > 0)).length
@@ -101,7 +101,7 @@ export function SalonDashboard() {
   const uname = boot.data?.user.name || user?.login || ''
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
-  const today = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
   const appts = [...(day.data?.appointments ?? [])].sort((a, b) => toMin(a.start) - toMin(b.start))
   const upcoming = appts.filter((a) => a.status !== 'completed' && a.status !== 'cancelled' && a.status !== 'no_show')
   const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-text hover:bg-surface-hover'
@@ -175,7 +175,6 @@ export function SalonDashboard() {
               {[
                 ['clients', 'Clients', User],
                 ['services', 'Services', Scissors],
-                ['packages', 'Packages', Gift],
                 ['messaging', 'Messaging', Bell],
               ].map(([id, label, Icon]) => {
                 const I = Icon as typeof User

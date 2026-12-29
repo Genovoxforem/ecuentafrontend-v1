@@ -1,58 +1,42 @@
 import { Link } from 'react-router-dom'
+import { ChartLineIcon, CheckCircleIcon, FolderOpenIcon } from '@phosphor-icons/react'
 import { ListKpiCard } from '../../../shared/components/ListKpiCard'
-import { Bars, Box, Empty } from '../../../shared/components/dashboard/PanelKit'
+import { Box } from '../../../shared/components/dashboard/PanelKit'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
-import { useGeneralSettings } from '../../settings/settings.queries'
-import { useQuery } from '@tanstack/react-query'
 import { formatDate, formatMoney } from '../../../utils/format'
 import { ROUTES } from '../../../routes'
-import { useProjectsList, type ProjectRow } from '../projects.queries'
-import { useTasksList } from '../tasks.queries'
-import { loadTimeSpentSummary } from '../projectStatsApi.data'
-import { dashboardFigures, isLateTask } from '../projectDashboard.data'
+import { durationOf, useProjectAppDashboard, useProjectBoot } from '../projectApp.data'
+import { ProjectAppEmpty } from './ProjectAppEmpty'
 import { ProjectTabs } from './ProjectTabs'
+import { StatsBarChart } from './StatsBarChart'
 
 const detail = (id: number) => ROUTES.projectDetail.replace(':id', String(id))
+const STATUS = ['Draft', 'Open', 'Closed']
+const th = 'py-1.5 pr-3 text-left text-xs font-semibold uppercase tracking-wide text-text-muted'
 
-// The live #dashboard tab. Its own endpoint (projet/app/api/app.php?action=dashboard) takes the browser session only, so the tiles are worked
-// out from the project list, the task list and projet/fapi/time_spent.php (see projectDashboard.data.ts and the bug list, BUG-227).
+// The live #dashboard tab (projet/js/app-dashboard.js) on projet/fapi/app.php?action=dashboard, the key copy of the live app's own call: the same
+// seven figures, "+ New project / Record time / Statistics", Leads by status (only when the module follows leads), Late tasks and Recently created.
 export function ProjectDashboardPage() {
-  const projects = useProjectsList('all')
-  const tasks = useTasksList()
-  const currency = useGeneralSettings().data?.currency ?? ''
-  const now = new Date()
-  const time = useQuery({ queryKey: ['projects', 'timeSpent', 'month', now.getFullYear()], queryFn: () => loadTimeSpentSummary('month', now.getFullYear()) })
-
-  const error = projects.error ?? tasks.error
-  const rows = projects.data?.items
-  const f = dashboardFigures(rows ?? [], tasks.data?.items ?? [], now)
-  const monthHours = time.data?.buckets.find((b) => b.bucket === now.getMonth() + 1)?.duration_hours
-  const money = (n: number) => formatMoney(n)
+  const { data: d, isLoading, error, refetch } = useProjectAppDashboard()
+  const currency = useProjectBoot().data?.config.currency ?? d?.config.currency ?? ''
+  const money = (n: number | null | undefined) => formatMoney(Number(n) || 0)
+  const useOpp = !!d?.config.use_opportunities
 
   return (
     <div className="space-y-4">
       <ProjectTabs view="dashboard" />
-      {(projects.isLoading || tasks.isLoading) && <LegacyLoadingCard label="Loading dashboard…" />}
-      {error && (
-        <LegacyErrorCard
-          title="Couldn't load the dashboard"
-          message={error instanceof Error ? error.message : 'Unknown error.'}
-          onRetry={() => {
-            projects.refetch()
-            tasks.refetch()
-          }}
-        />
-      )}
-      {rows && tasks.data && (
+      {isLoading && <LegacyLoadingCard label="Loading dashboard…" />}
+      {error && <LegacyErrorCard title="Couldn't load the dashboard" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}
+      {d && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-7">
-            <ListKpiCard label="Open projects" value={String(f.open)} caption={`${f.draft} draft · ${f.closed} closed`} />
-            <ListKpiCard label="My open projects" value="—" caption="not available" />
-            <ListKpiCard label="Open leads" value={String(f.leads.length)} caption={`Pipeline ${money(f.pipeline)} ${currency}`} />
-            <ListKpiCard label="Weighted pipeline" value={money(f.weighted)} caption={`${currency} (amount × probability)`} tone="ok" />
-            <ListKpiCard label="Open budget" value={money(f.openBudget)} caption={`${currency} on draft + open projects`} />
-            <ListKpiCard label="Open tasks" value={String(f.openTasks)} caption={f.late.length ? `${f.late.length} late` : 'None late'} tone={f.late.length ? 'warn' : 'ok'} />
-            <ListKpiCard label="Time this month" value={monthHours === undefined ? '—' : `${monthHours.toFixed(2)} h`} caption="Mine: not available" />
+            <ListKpiCard label="Open projects" value={String(d.kpi.open)} caption={`${d.kpi.draft} draft · ${d.kpi.closed} closed`} />
+            <ListKpiCard label="My open projects" value={String(d.kpi.mine)} caption={`${d.kpi.new_month} created this month`} />
+            {useOpp && <ListKpiCard label="Open leads" value={String(d.kpi.leads_open)} caption={`Pipeline ${money(d.kpi.opp_amount)} ${currency}`} />}
+            {useOpp && <ListKpiCard label="Weighted pipeline" value={money(d.kpi.opp_weighted)} caption={`${currency} (amount × probability)`} tone="ok" />}
+            <ListKpiCard label="Open budget" value={money(d.kpi.budget_open)} caption={`${currency} on draft + open projects`} />
+            <ListKpiCard label="Open tasks" value={String(d.tasks.open)} caption={d.tasks.late ? `${d.tasks.late} late` : 'None late'} tone={d.tasks.late ? 'warn' : 'ok'} />
+            <ListKpiCard label="Time this month" value={`${durationOf(d.time.month_seconds)} h`} caption={`Mine: ${durationOf(d.time.mine_seconds)} h`} />
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <Link to={ROUTES.projectCreate} className="rounded-md bg-brand px-3 py-1.5 text-sm font-medium !text-white hover:bg-brand-hover">
@@ -65,79 +49,87 @@ export function ProjectDashboardPage() {
               Statistics
             </Link>
           </div>
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            <Box title="Leads by status">
-              {f.byStatus.length ? (
-                <>
-                  <Bars rows={f.byStatus} />
-                  <table className="mt-3 w-full text-sm">
-                    <tbody>
-                      {f.byStatus.map((s) => (
-                        <tr key={s.label} className="border-t border-border">
-                          <td className="py-1.5">{s.label}</td>
-                          <td className="py-1.5 text-right tabular-nums">
-                            {money(s.amount)} {currency}
-                          </td>
+          {/* live: Leads by status two thirds, Late tasks one third (acws-twocol) */}
+          <div className={`grid grid-cols-1 gap-4 ${useOpp ? 'xl:grid-cols-[2fr_1fr]' : ''}`}>
+            {useOpp && (
+              <Box title="Leads by status">
+                {d.by_opp.length ? (
+                  <>
+                    <StatsBarChart chart={{ title: '', type: 'doughnut', centerLabel: 'Amount', labels: d.by_opp.map((r) => r.label), datasets: [{ label: 'Amount', data: d.by_opp.map((r) => Number(r.amount) || r.count) }] }} />
+                    <table className="mt-3 w-full text-sm">
+                      <thead>
+                        <tr>
+                          <th className={th}>Status</th>
+                          <th className={`${th} text-right`}>Leads</th>
+                          <th className={`${th} text-right`}>Amount</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </>
-              ) : (
-                <Empty>No open lead</Empty>
-              )}
-            </Box>
+                      </thead>
+                      <tbody>
+                        {d.by_opp.map((r) => (
+                          <tr key={r.label} className="border-t border-border">
+                            <td className="py-1.5">{r.label}</td>
+                            <td className="py-1.5 text-right tabular-nums">{r.count}</td>
+                            <td className="py-1.5 text-right tabular-nums">{money(r.amount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </>
+                ) : (
+                  <ProjectAppEmpty icon={<ChartLineIcon size={32} weight="bold" />} title="No open lead" />
+                )}
+              </Box>
+            )}
             <Box title="Late tasks">
-              {f.late.length ? (
+              {d.late_tasks.length ? (
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-left text-xs uppercase text-text-muted">
-                      <th className="py-1">Task</th>
-                      <th className="py-1">Project</th>
-                      <th className="py-1">Due</th>
-                      <th className="py-1 text-right">Progress</th>
+                    <tr>
+                      <th className={th}>Task</th>
+                      <th className={th}>Project</th>
+                      <th className={th}>Due</th>
+                      <th className={`${th} text-right`}>Progress</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {f.late.filter(isLateTask).map((t) => (
+                    {d.late_tasks.map((t) => (
                       <tr key={t.id} className="border-t border-border">
                         <td className="py-1.5">
                           <b>{t.ref}</b> {t.label}
                         </td>
                         <td className="py-1.5">
-                          {t.projectId ? (
-                            <Link to={detail(t.projectId)} className="text-brand hover:underline">
-                              {t.projectRef}
-                            </Link>
-                          ) : (
-                            t.projectRef
-                          )}
+                          <Link to={detail(t.project_id)} className="text-brand hover:underline">
+                            {t.project_ref}
+                          </Link>
                         </td>
-                        <td className="py-1.5">{formatDate(t.dateEnd)}</td>
-                        <td className="py-1.5 text-right tabular-nums">{t.progress ?? 0}%</td>
+                        <td className="py-1.5">{t.date_end ? formatDate(t.date_end) : '—'}</td>
+                        <td className="py-1.5 text-right tabular-nums">{t.progress == null ? '—' : `${t.progress}%`}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               ) : (
-                <Empty>No late task. Everything is on schedule.</Empty>
+                <ProjectAppEmpty icon={<CheckCircleIcon size={32} weight="fill" />} title="No late task">
+                  Everything is on schedule.
+                </ProjectAppEmpty>
               )}
             </Box>
           </div>
-          <Box title="Recently created">
-            {f.recent.length ? (
+          {/* !flex-none: the theme stretches the last card of a page to the bottom; live keeps this box its own height */}
+          <Box title="Recently created" className="!flex-none">
+            {d.recent.length ? (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-left text-xs uppercase text-text-muted">
-                    <th className="py-1">Ref</th>
-                    <th className="py-1">Label</th>
-                    <th className="py-1">Third party</th>
-                    <th className="py-1">Created</th>
-                    <th className="py-1">Status</th>
+                  <tr>
+                    <th className={th}>Ref</th>
+                    <th className={th}>Label</th>
+                    <th className={th}>Third party</th>
+                    <th className={th}>Created</th>
+                    <th className={th}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {f.recent.map((p: ProjectRow) => (
+                  {d.recent.map((p) => (
                     <tr key={p.id} className="border-t border-border">
                       <td className="py-1.5">
                         <Link to={detail(p.id)} className="font-semibold text-brand hover:underline">
@@ -145,31 +137,19 @@ export function ProjectDashboardPage() {
                         </Link>
                       </td>
                       <td className="py-1.5">{p.title}</td>
-                      <td className="py-1.5">{p.thirdPartyName}</td>
-                      <td className="py-1.5">{p.creationDate}</td>
-                      <td className="py-1.5">{p.statusLabel}</td>
+                      <td className="py-1.5">{p.third_party}</td>
+                      <td className="py-1.5">{p.date_creation ? formatDate(p.date_creation) : '—'}</td>
+                      <td className="py-1.5">{STATUS[p.status] ?? `#${p.status}`}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ) : (
-              <Empty>No project yet</Empty>
+              <ProjectAppEmpty icon={<FolderOpenIcon size={32} weight="fill" />} title="No project yet" />
             )}
           </Box>
         </>
       )}
-    </div>
-  )
-}
-
-// The live #gantt and #settings tabs: both read the session-only app endpoints.
-export function ProjectUnavailablePage({ view }: { view: 'gantt' | 'settings' }) {
-  return (
-    <div className="space-y-4">
-      <ProjectTabs view={view} />
-      <Box title={view === 'gantt' ? 'Gantt' : 'Settings'}>
-        <Empty>Not available: the server has no JSON API for {view === 'gantt' ? 'the Gantt chart' : 'the project settings'} that the app can call.</Empty>
-      </Box>
     </div>
   )
 }

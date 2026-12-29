@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, FileCheck, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ExternalLink, FileCheck, Loader2 } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 import { ListKpiCard, ListKpiRow } from '../../../shared/components/ListKpiCard'
+import { BannerNote, InBanner } from '../../../shared/components/layout/bannerSlot'
 import { useClosureLedger, type Sum } from '../closureLedger.data'
 import {
   useFinancialClosureForm,
@@ -37,6 +38,26 @@ const PENDING_ROUTE: Record<string, string> = {
 
 // A month can only be ticked once nothing is left to bind or journalize in it (the backend page
 // refuses the tick with "There is some journal need to be journalized").
+// Live (closure.js) shows three issue kinds a month: "N doc(s) with unbound lines" (the binding groups), "N doc(s) not in ledger" (sales,
+// purchase and expense journals) and "N bank line(s) not in ledger" (the finance journal); the counts are the endpoint's.
+type IssueKind = 'unbound' | 'notjournal' | 'bank'
+const issueKind = (label: string): IssueKind => (/binding/i.test(label) ? 'unbound' : /finance/i.test(label) ? 'bank' : 'notjournal')
+const ISSUE_TEXT: Record<IssueKind, (n: number) => string> = {
+  unbound: (n) => `${n} doc(s) with unbound lines →`,
+  notjournal: (n) => `${n} doc(s) not in ledger →`,
+  bank: (n) => `${n} bank line(s) not in ledger →`,
+}
+function monthIssues(m: FinancialClosureMonth) {
+  const out: Array<{ kind: IssueKind; count: number; to?: string }> = []
+  for (const item of m.pending.flatMap((g) => g.items).filter((i) => i.count > 0)) {
+    const kind = issueKind(item.label)
+    const row = out.find((o) => o.kind === kind)
+    if (row) row.count += item.count
+    else out.push({ kind, count: item.count, to: PENDING_ROUTE[item.label.toLowerCase()] })
+  }
+  const order: IssueKind[] = ['unbound', 'notjournal', 'bank']
+  return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+}
 const pendingCount = (m: FinancialClosureMonth) => m.pending.reduce((sum, g) => sum + g.items.reduce((s, i) => s + i.count, 0), 0)
 
 const money = (v: number) => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -47,7 +68,7 @@ const Badge = ({ tone, children }: { tone: 'ok' | 'bad' | 'neutral' | 'warn'; ch
 
 function MonthCard({ month, sum, ticked, onTick }: { month: FinancialClosureMonth; sum?: Sum; ticked: boolean; onTick: () => void }) {
   const future = !!month.from && month.from > new Date().toISOString().slice(0, 10)
-  const items = month.pending.flatMap((g) => g.items).filter((i) => i.count > 0)
+  const items = monthIssues(month)
   return (
     <div className={`flex flex-col gap-1.5 rounded-xl border p-3 ${ticked ? 'border-success/50' : 'border-border'}`}>
       <div className="flex items-center justify-between gap-2">
@@ -67,13 +88,12 @@ function MonthCard({ month, sum, ticked, onTick }: { month: FinancialClosureMont
         </p>
       ))}
       {items.map((item) => {
-        const to = PENDING_ROUTE[item.label.toLowerCase()]
-        const text = `${item.label}: ${item.count} →`
+        const text = ISSUE_TEXT[item.kind](item.count)
         const cls = 'rounded-md bg-danger-bg px-2 py-1 text-xs font-medium text-danger'
-        return to ? (
-          <Link key={item.label} to={to} className={`${cls} hover:underline`}>{text}</Link>
+        return item.to ? (
+          <Link key={item.kind} to={item.to} className={`${cls} hover:underline`}>{text}</Link>
         ) : (
-          <span key={item.label} className={cls}>{text}</span>
+          <span key={item.kind} className={cls}>{text}</span>
         )
       })}
       <label className="mt-auto flex items-center gap-1.5 pt-1 text-sm text-text">
@@ -130,7 +150,7 @@ function ClosureForm({ form }: { form: FinancialClosureForm }) {
   const lineCount = form.months.reduce((sum, m) => sum + Number(m.movements || 0), 0)
   const readyMonths = form.months.filter((m) => pendingCount(m) === 0)
   const openIssues = form.months.reduce((sum, m) => sum + pendingCount(m), 0)
-  const openBinding = form.months.reduce((sum, m) => sum + m.pending.filter((g) => /binding/i.test(g.title)).reduce((n, g) => n + g.items.reduce((x, i) => x + i.count, 0), 0), 0)
+  const issueSum = (kind: IssueKind) => form.months.reduce((sum, m) => sum + monthIssues(m).filter((i) => i.kind === kind).reduce((n, i) => n + i.count, 0), 0)
   const totals = ledger.data?.total
   const difference = totals ? totals.debit - totals.credit : 0
   const balanced = Math.abs(difference) < 0.005
@@ -193,8 +213,8 @@ function ClosureForm({ form }: { form: FinancialClosureForm }) {
 
       <ListKpiRow count={4}>
         <ListKpiCard label="Ledger lines" value={String(lineCount)} caption={totals ? `${totals.locked} locked` : '—'} />
-        <ListKpiCard label="Ready months" value={`${readyMonths.length}/12`} caption="nothing left to bind or journalize" tone={readyMonths.length === 12 ? 'ok' : 'warn'} />
-        <ListKpiCard label="Open issues" value={String(openIssues)} caption={`${openBinding} to bind · ${openIssues - openBinding} to journalize`} tone={openIssues ? 'warn' : 'ok'} />
+        <ListKpiCard label="Ready months" value={`${readyMonths.length}/12`} caption="no unbound or untransferred docs" tone={readyMonths.length === 12 ? 'ok' : 'warn'} />
+        <ListKpiCard label="Open issues" value={String(openIssues)} caption={`${issueSum('unbound')} unbound · ${issueSum('notjournal')} not transferred · ${issueSum('bank')} bank`} tone={openIssues ? 'warn' : 'ok'} />
         <ListKpiCard
           label="Trial balance"
           value={!totals ? '—' : balanced ? 'Balanced' : money(difference)}
@@ -500,10 +520,13 @@ export function CreateFinancialClosurePage() {
 
   return (
     <div className="space-y-4">
+      <BannerNote>Check every month, close it, then approve and lock the fiscal year.</BannerNote>
+      <InBanner>
+        <Link to={ROUTES.ledgerByAccount} className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-brand hover:bg-surface-hover">
+          General ledger <ExternalLink size={12} />
+        </Link>
+      </InBanner>
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-          <FileCheck size={20} className="text-brand" /> Financial closure
-        </h2>
         <div className="flex items-center gap-1">
           <button type="button" onClick={() => setYear((y) => y - 1)} className="p-1.5 rounded-md text-brand hover:bg-surface-hover" aria-label="Previous year">
             <ChevronLeft size={18} />

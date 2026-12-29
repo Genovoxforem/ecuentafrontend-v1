@@ -359,11 +359,11 @@ function Toggle({ checked, onChange, label, hint, disabled }: { checked: boolean
 // flex-1 wins over the height property for sizing, so this only ever grows
 // the card into real leftover space bounded by that flex column's own
 // height, never an unrelated grid row like the earlier attempt on this page).
-function SectionCard({ title, cols = 3, grow = false, children }: { title: string; cols?: 3 | 4; grow?: boolean; children: React.ReactNode }) {
+function SectionCard({ title, cols = 3, grow = false, children }: { title: string; cols?: 2 | 3 | 4; grow?: boolean; children: React.ReactNode }) {
   return (
     <Card className={`!h-auto ${grow ? 'flex-1' : ''}`}>
       <h3 className="font-semibold text-text! mb-3">{title}</h3>
-      <div className={`grid grid-cols-1 sm:grid-cols-2 ${cols === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3'} gap-x-4 gap-y-3 items-start`}>{children}</div>
+      <div className={`grid grid-cols-1 sm:grid-cols-2 ${cols === 4 ? 'xl:grid-cols-4' : cols === 3 ? 'xl:grid-cols-3' : ''} gap-x-4 gap-y-3 items-start`}>{children}</div>
     </Card>
   )
 }
@@ -407,7 +407,10 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
   const [classificationCode, setClassificationCode] = useState('')
   // the live New product form starts on Raw Material
   const [finished, setFinished] = useState(isService ? '3' : '1')
-  const [countryId, setCountryId] = useState('')
+  // The live New product / New service form opens on Country of origin "Zambia (ZM)" and VAT "A-16.5%" (checked 28 Dec 2026); both come from
+  // product/fapi/form_options.php defaults (country_id 239, tva_tx "16.5 (A)") until the user picks another value.
+  const [pickedCountry, setCountryId] = useState<string | null>(null)
+  const countryId = pickedCountry ?? options?.defaults.country_id ?? ''
   // Real, country-reactive list (llx_c_departements through societe/fapi/meta.php?action=states, the one the Customer form uses). Its id is sent as state_id
   // (BUG-53, 9 Dec 2026: custom/zra/fapi/ajax_products.php stores it in fk_state).
   const { data: stateOptions } = useStatesByCountry(countryId || undefined)
@@ -421,7 +424,8 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
   const [price, setPrice] = useState('')
   const [priceBaseType, setPriceBaseType] = useState<'HT' | 'TTC'>('TTC')
   const [priceMin, setPriceMin] = useState('')
-  const [vatCategory, setVatCategory] = useState('')
+  const [pickedVat, setVatCategory] = useState<string | null>(null)
+  const vatCategory = pickedVat ?? options?.defaults.tva_tx ?? ''
   const [iplCategory, setIplCategory] = useState('')
   const [tourismCategory, setTourismCategory] = useState('')
   const [exciseCategory, setExciseCategory] = useState('')
@@ -549,14 +553,9 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
 
 
 
-  const stepContent: Record<number, React.ReactNode> = {
+  const stepContent: Record<number | 'image' | 'variants', React.ReactNode> = {
     0: (
       <>
-        {/* No items-start: default align-items: stretch here is a contained, 2-cell grid
-            row (not stretched by an outer forced height), so it just matches the shorter
-            "Product Image" card to the taller "Product Information" one — Product Image
-            drops its !h-auto below to actually respond to that stretch. */}
-        <div className="grid grid-cols-1 xl:grid-cols-[1fr_260px] gap-4 flex-1">
           <SectionCard title="Product Information">
             <Field label="Label" required>
               <input value={label} onChange={(e) => setLabel(e.target.value)} className={inputCls} placeholder="ProductTitle" />
@@ -573,8 +572,11 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
               </Field>
             </div>
           </SectionCard>
-
-          <Card>
+      </>
+    ),
+    // the right column of the live form (lg:col-5): Product Image, then Organize
+    image: (
+          <Card className="!h-auto">
             <h3 className="font-semibold text-text! mb-3">Product Image</h3>
             <label className="flex flex-col items-center justify-center gap-2 h-36 rounded-lg border-2 border-dashed border-border hover:border-brand/40 cursor-pointer text-center px-3">
               {imagePreview ? (
@@ -590,9 +592,10 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             </label>
             <p className="text-sm text-text-faint mt-2">Preview only — no image upload endpoint exists yet, so nothing here is saved.</p>
           </Card>
-        </div>
-
-        <SectionCard title="Variants" grow>
+    ),
+    variants: (
+      <>
+        <SectionCard title="Variants">
           <Field label="Status (Sell)" required>
             <select value={statut} onChange={(e) => setStatut(e.target.value)} className={selectCls}>
               <option value="1">For sale</option>
@@ -618,7 +621,13 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
               }}
             />
           </Field>
-          <Toggle checked={useLotSerial} onChange={setUseLotSerial} label="Use lot/serial number" />
+          {/* live: a select (status_batch) with these two choices */}
+          <Field label="Manage lot / serial">
+            <select value={useLotSerial ? '1' : '0'} onChange={(e) => setUseLotSerial(e.target.value === '1')} className={inputCls}>
+              <option value="0">No (lot/serial not used)</option>
+              <option value="1">Track stock by lot / serial numbers</option>
+            </select>
+          </Field>
           <Field label="Public URL">
             <input value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} className={inputCls} placeholder="https://…" />
           </Field>
@@ -626,8 +635,8 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
       </>
     ),
     1: (
-      <SectionCard title="Pricing" cols={4} grow>
-        <Field label="Base price" required>
+      <SectionCard title="Pricing">
+        <Field label="BasePrice" required>
           <div className="flex gap-1.5">
             <input value={price} onChange={(e) => setPrice(e.target.value)} className={inputCls + ' flex-1 min-w-0'} placeholder="Price" />
             <div className="flex rounded-md border border-input-border overflow-hidden shrink-0" role="group" aria-label="Price tax basis">
@@ -648,7 +657,7 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             </div>
           </div>
         </Field>
-        <Field label="Discounted Price">
+        <Field label="DiscountedPrice">
           <input value={priceMin} onChange={(e) => setPriceMin(e.target.value)} className={inputCls} placeholder="Min. selling price" />
         </Field>
         <Field label="VAT category Code">
@@ -659,6 +668,22 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
         </Field>
         <Field label="Tourism levy Code">
           <Select value={tourismCategory} onChange={setTourismCategory} options={options?.tourismCategories ?? []} placeholder="Select Tax Category" />
+        </Field>
+        {/* live svcCatCd ("F-10%"): the list comes from product/fapi/form_options.php zra.service_charge_categories (round 21, BUG-279). The
+            save is documented only as svc_cat_code on product/fapi/product.php; this form creates through custom/zra/fapi/ajax_products.php,
+            which names no service-charge field, so it stays off until the backend says which field that file takes. */}
+        <Field label="Statutory Service Charge (ZRA cat. F, 10%)" hint="cannot be saved from this form yet">
+          <select value="0" disabled className={`${inputCls} cursor-not-allowed opacity-60`}>
+            <option value="0">Select Tax Category</option>
+            {(options?.serviceChargeCategories ?? []).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-text-faint">
+            When set, 10% of this product's net (VAT &amp; levy-exclusive) value is added as the Statutory Service Charge on hotel bookings, room folios and POS bills, and reported to ZRA under tax category F.
+          </p>
         </Field>
         <Field label="Excise tax category code">
           <Select value={exciseCategory} onChange={setExciseCategory} options={options?.exciseCategories ?? []} placeholder="Select Tax Category" />
@@ -785,7 +810,7 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
       </Card>
     ),
     3: (
-      <SectionCard title="Organize" cols={4} grow>
+      <SectionCard title="Organize" cols={2}>
         <Field label="Vendor / Country of origin" required>
           <Select
             value={countryId}
@@ -802,7 +827,7 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
         <Field label="Manufacturer / Vendor">
           <SearchableSelect value={manufacturer} onChange={setManufacturer} options={(vendors ?? []).map((v) => ({ value: v.id, label: v.name }))} placeholder={vendorsLoading ? 'Loading…' : 'Select a vendor'} />
         </Field>
-        <Field label="State/Province of origin">
+        <Field label="State|Province of origin">
           <select value={stateProvince} onChange={(e) => setStateProvince(e.target.value)} className={selectCls}>
             <option value="">{countryId ? 'Select…' : 'Select a country first'}</option>
             {stateOptions?.map((s) => (
@@ -812,15 +837,15 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
             ))}
           </select>
         </Field>
-        <Field label="Customs/Commodity/HS code">
+        <Field label="Customs|Commodity|HS code">
           <input value={customsHsCode} onChange={(e) => setCustomsHsCode(e.target.value)} maxLength={32} className={inputCls} />
         </Field>
-        <div className="sm:col-span-2 xl:col-span-4">
+        <div className="sm:col-span-2">
           <Field label="Tag/category">
             <CategoryMultiSelect value={categories} onChange={setCategories} options={options?.categories ?? []} />
           </Field>
         </div>
-        <div className="sm:col-span-2 xl:col-span-4">
+        <div className="sm:col-span-2">
           <button
             type="button"
             onClick={() => setShowAccounting((v) => !v)}
@@ -874,11 +899,20 @@ export function ProductServiceCreateForm({ prodType }: { prodType: 0 | 1 }) {
         <div className="flex-1 flex flex-col gap-4 min-w-0 shrink-0">
           {success && <Card className="!h-auto shrink-0 !bg-success-bg border-success/40 text-success-fg text-sm font-medium">Created — redirecting to the list…</Card>}
           {error && <Card className="!h-auto shrink-0 !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{error}</Card>}
-          {/* one page, as on the live form: every section at once, one Save */}
-          {stepContent[0]}
-          {stepContent[1]}
-          {stepContent[2]}
-          {stepContent[3]}
+          {/* one page, as on the live form (product/card.php?action=create, read 28 Dec 2026): every section at once, one Save, in two columns:
+              lg:col-7 Product Information, Variants, Pricing, Inventory; lg:col-5 Product Image, Organize */}
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+            <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
+              {stepContent[0]}
+              {stepContent.variants}
+              {stepContent[1]}
+              {stepContent[2]}
+            </div>
+            <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+              {stepContent.image}
+              {stepContent[3]}
+            </div>
+          </div>
         </div>
       </StickyFormShell>
     </>

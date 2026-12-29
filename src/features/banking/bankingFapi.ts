@@ -586,6 +586,8 @@ export interface FapiAccountOptions {
   accounting_accounts: Array<{ id: number; account_number: string; label: string }>
   countries: Array<{ id: number; code: string; label: string }>
   states: Array<{ id?: number; value?: number | string; label?: string; name?: string }>
+  // round 20 (BUG-58): the states are those of ?country_id= (default: the company country); 239 Zambia gives its 10 provinces
+  states_country_id?: number
   default_country: { id: number; code: string }
   currency_default: string
   zra_enabled?: number | boolean
@@ -633,6 +635,10 @@ export const mapAccountOptions = (d: FapiAccountOptions): BankAccountFormContext
 })
 
 export const loadAccountOptions = async () => mapAccountOptions(await fapiGet<FapiAccountOptions>('/compta/bank/fapi/account.php', { action: 'form_options' }))
+
+// The State/Province list of another country: the same form_options with ?country_id= (round 20, BUG-58).
+export const loadAccountStates = async (countryId: string): Promise<BankAccountFormContext['states']> =>
+  mapAccountOptions(await fapiGet<FapiAccountOptions>('/compta/bank/fapi/account.php', { action: 'form_options', country_id: countryId })).states
 
 export interface NewBankAccountBody {
   ref: string

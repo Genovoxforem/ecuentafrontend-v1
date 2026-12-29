@@ -1,12 +1,13 @@
-// The Salon & Spa workspace's own backend (custom/salon/app.php is a single-page app that talks to custom/salon/api/index.php?action=<name>).
-// Observed on newecuenta (GET only, 25 Nov 2026): the API does NOT take the app's X-API-Key (401 token_missing / token_invalid with the login's key,
-// JWT or token as Authorization bearer). app.php prints a per-session token in `window.SALON = {"token":…,"base":…,"user":…}` and the page sends it as
-// `Authorization: Bearer <token>` next to the legacy PHP session cookie. This client does the same, through the same-origin proxy (/custom/*), the way the
-// Hotel Suite does (hotelApi.ts). The token is read once from app.php and read again once when the API says it is missing or invalid.
-import { looksLikeLegacyLoginPageText, NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
+// The Salon & Spa workspace's backend. Since 22 Dec 2026 the backend has a key-authenticated copy of the Salon API: custom/salon/fapi/index.php?action=<name>
+// (#670; the same action registry, rights and handlers as the session API custom/salon/api/index.php, only the sign-in differs). It takes the same
+// X-API-Key as every other fapi, so no classic session cookie and no page token (window.SALON in app.php) is needed any more: the screens work right after
+// sign-in and after a reload. Answers keep the Salon format ({"ok":true,...} or {"error","message"}), not the fapi envelope. GET reads; writes are POST and
+// are wired one screen at a time with salonPost below (Expense types first). Checked on newecuenta, 22 Dec 2026 (GET only): no key -> 401 api_key_missing; with the key boot, bookingList, invoiceList, dashboard,
+// purchaseList, bankAccounts, clientGroups and staffList answer; a right the user card lacks answers 403 forbidden with its message.
+import { getStoredToken } from '../../api/axios'
+import { resolveBackendUrl } from '../../api/backends'
 
-const APP_PAGE = '/custom/salon/app.php?mainmenu=salon&leftmenu=salon_workspace'
-const API = '/custom/salon/api/index.php'
+const API = '/custom/salon/fapi/index.php'
 
 export class SalonApiError extends Error {
   status: number
@@ -21,50 +22,18 @@ export class SalonApiError extends Error {
 
 type Params = Record<string, string | number | undefined>
 
-let tokenRead: Promise<string> | null = null
-
-async function fetchToken(): Promise<string> {
-  let html: string
-  try {
-    html = await (await fetch(APP_PAGE, { credentials: 'include' })).text()
-  } catch {
-    throw new SalonApiError(0, 'offline', 'Could not reach the salon service.')
-  }
-  if (looksLikeLegacyLoginPageText(html)) throw new SalonApiError(401, 'not_signed_in', NOT_SIGNED_IN_MESSAGE)
-  const m = /window\.SALON\s*=\s*(\{[^\n]*?\});/.exec(html)
-  let token = ''
-  if (m) {
-    try {
-      token = String((JSON.parse(m[1]) as { token?: unknown }).token ?? '')
-    } catch {
-      /* the object is read below as a failure */
-    }
-  }
-  if (!token) throw new SalonApiError(0, 'no_token', 'The salon page did not give a session token. Sign in again to open its session.')
-  return token
-}
-
-function readToken(force = false): Promise<string> {
-  if (!force && tokenRead) return tokenRead
-  const p = fetchToken()
-  tokenRead = p
-  p.catch(() => {
-    if (tokenRead === p) tokenRead = null
-  })
-  return p
-}
-
 function query(params: Params): string {
   const q = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') q.set(k, String(v))
   return q.toString()
 }
 
-async function request<T>(action: string, params: Params, retried: boolean): Promise<T> {
-  const token = await readToken(retried)
+export async function salonGet<T>(action: string, params: Params = {}): Promise<T> {
+  const key = getStoredToken()
+  if (!key) throw new SalonApiError(401, 'api_key_missing', 'Sign in again to open the salon.')
   let res: Response
   try {
-    res = await fetch(`${API}?${query({ action, ...params })}`, { credentials: 'include', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } })
+    res = await fetch(resolveBackendUrl(`${API}?${query({ action, ...params })}`), { headers: { 'X-API-Key': key, Accept: 'application/json' } })
   } catch {
     throw new SalonApiError(0, 'offline', 'Could not reach the salon service.')
   }
@@ -73,13 +42,67 @@ async function request<T>(action: string, params: Params, retried: boolean): Pro
   try {
     body = text ? JSON.parse(text) : {}
   } catch {
-    // The login page comes back when there is no legacy session cookie.
-    throw new SalonApiError(res.status, 'not_json', looksLikeLegacyLoginPageText(text) ? NOT_SIGNED_IN_MESSAGE : 'The salon service did not answer with data.')
+    throw new SalonApiError(res.status, 'not_json', 'The salon service did not answer with data.')
   }
   const code = String(body.error ?? '')
-  if (res.status === 401 && (code === 'token_missing' || code === 'token_invalid') && !retried) return request<T>(action, params, true)
   if (!res.ok || body.ok === false || body.error) throw new SalonApiError(res.status, code || `http_${res.status}`, String(body.message ?? body.error ?? `Request failed (${res.status})`))
   return body as T
 }
 
-export const salonGet = <T>(action: string, params: Params = {}) => request<T>(action, params, false)
+// A write: POST, form-encoded like the classic screens, with an idempotency key so a repeated click is not saved twice.
+// A user who must enter a staff PIN first (error staff_pin_required) gets the server's message; the PIN box is not built.
+export async function salonPost<T>(action: string, params: Params = {}): Promise<T> {
+  const key = getStoredToken()
+  if (!key) throw new SalonApiError(401, 'api_key_missing', 'Sign in again to open the salon.')
+  const body = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) body.set(k, String(v))
+  const uid = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now() + Math.random())
+  let res: Response
+  try {
+    res = await fetch(resolveBackendUrl(`${API}?${query({ action })}`), {
+      method: 'POST',
+      headers: { 'X-API-Key': key, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded', 'X-Idempotency-Key': `${action}:${uid}` },
+      body: body.toString(),
+    })
+  } catch {
+    throw new SalonApiError(0, 'offline', 'Could not reach the salon service.')
+  }
+  const text = await res.text()
+  let out: Record<string, unknown>
+  try {
+    out = text ? JSON.parse(text) : {}
+  } catch {
+    throw new SalonApiError(res.status, 'not_json', 'The salon service did not answer with data.')
+  }
+  const code = String(out.error ?? '')
+  if (!res.ok || out.ok === false || out.error) {
+    const err = new SalonApiError(res.status, code || `http_${res.status}`, String(out.message ?? out.error ?? `Request failed (${res.status})`))
+    ;(err as SalonApiError & { field?: string; data?: unknown }).field = typeof out.field === 'string' ? out.field : ''
+    // Extra details of the refusal (for example the rows an attendance save refused) are kept for the screen.
+    ;(err as SalonApiError & { data?: unknown }).data = out.data ?? out
+    throw err
+  }
+  return out as T
+}
+
+// A write that sends a file (the company logo): multipart, same key and idempotency header as salonPost.
+export async function salonUpload<T>(action: string, form: FormData): Promise<T> {
+  const key = getStoredToken()
+  if (!key) throw new SalonApiError(401, 'api_key_missing', 'Sign in again to open the salon.')
+  const uid = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now() + Math.random())
+  let res: Response
+  try {
+    res = await fetch(resolveBackendUrl(`${API}?${query({ action })}`), { method: 'POST', headers: { 'X-API-Key': key, Accept: 'application/json', 'X-Idempotency-Key': `${action}:${uid}` }, body: form })
+  } catch {
+    throw new SalonApiError(0, 'offline', 'Could not reach the salon service.')
+  }
+  const text = await res.text()
+  let out: Record<string, unknown>
+  try {
+    out = text ? JSON.parse(text) : {}
+  } catch {
+    throw new SalonApiError(res.status, 'not_json', 'The salon service did not answer with data.')
+  }
+  if (!res.ok || out.ok === false || out.error) throw new SalonApiError(res.status, String(out.error ?? `http_${res.status}`), String(out.message ?? out.error ?? 'Upload failed'))
+  return out as T
+}

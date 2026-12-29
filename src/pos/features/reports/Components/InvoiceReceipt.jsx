@@ -26,12 +26,9 @@ import ecuentaLogo from "../../../assets/Ecuenta_logo_png 1.png?inline";
 // historical sale, so those rows just don't appear there.
 //
 // ZRA SDC fiscal e-invoicing data (Receipt No/Internal Data/Invoice
-// Signature/SDC ID/MRC + verify QR code) IS shown when present — but only
-// ever comes from the api/invoices/index.php fallback path (see
-// receiptApi.js's receiptFromInvoiceDetail), not from the primary
-// api/pos/receipt/index.php endpoint, which doesn't return this field at
-// all. So on a server where the primary endpoint works, this section won't
-// appear even for an invoice that was ZRA-uploaded.
+// Signature/SDC ID/MRC + verify QR code) IS shown when present: it comes
+// from takeposnew/fapi/receipt.php's zra block (receiptApi.js's
+// receiptFromFapi), only for an invoice that was uploaded to ZRA.
 const esc = (v) =>
     String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 

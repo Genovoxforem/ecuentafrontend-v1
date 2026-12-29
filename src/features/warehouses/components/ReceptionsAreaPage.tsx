@@ -89,7 +89,7 @@ export function ReceptionsAreaPage() {
         <Kpi label="Orders to receive" value={data.ordersToReceive} icon={PackageOpen} to={ROUTES.receptionCreate} tone="warn" />
       </div>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-7 [&>*]:!h-full">
           <Panel
             title="Recent receptions"
             extra={

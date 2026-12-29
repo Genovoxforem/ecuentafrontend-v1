@@ -5,6 +5,7 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ListPagination } from '../../../shared/components/ListPagination'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Avatar } from '../../../shared/components/Avatar'
+import { Tooltip } from '../../../shared/components/Tooltip'
 import { formatDateTimeAmPm } from '../../../utils/format'
 import { useAuth } from '../../auth/AuthContext'
 import { AddEventModal } from './AddEventModal'
@@ -36,20 +37,24 @@ function toDateInputValue(d: Date) {
 // Dot + title/time pill, matching the reference design's calendar-cell
 // event style (a colored dot keyed to the real type color, not the old
 // left-border-bar treatment).
-function EventChip({ ev, onOpen }: { ev: CalendarEvent; onOpen: (id: number) => void }) {
+// Hover tooltip as live (comm/action/index.php renderMonth / renderWeek: data-geo="<label> - <datep_formatted>", e.g. "Invoice SI2612-0001
+// validated - 12/15/2026 09:55 AM"), drawn by the shared white Tooltip. The date text is the server's own datep_formatted. Live's Day view
+// (renderDay) has no tooltip, so the Day view passes tip={false}.
+function EventChip({ ev, onOpen, tip = true }: { ev: CalendarEvent; onOpen: (id: number) => void; tip?: boolean }) {
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(ev.id)}
-      title={`${ev.typeLabel}${ev.location ? ' · ' + ev.location : ''}`}
-      className="flex w-full items-start gap-1.5 rounded-md bg-surface px-1.5 py-1 text-left text-sm leading-tight hover:bg-surface-hover"
-    >
-      <span className="mt-1 w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: ev.typeColor }} />
-      <span className="min-w-0">
-        <span className="block truncate font-semibold text-text!">{ev.label}</span>
-        <span className="block text-text-faint">{ev.fullDayEvent ? 'All day' : fmtTime(ev.startMs)}</span>
-      </span>
-    </button>
+    <Tooltip content={ev.startFormatted ? `${ev.label} - ${ev.startFormatted}` : ev.label} className="block w-full" disabled={!tip}>
+      <button
+        type="button"
+        onClick={() => onOpen(ev.id)}
+        className="flex w-full items-start gap-1.5 rounded-md bg-surface px-1.5 py-1 text-left text-sm leading-tight hover:bg-surface-hover"
+      >
+        <span className="mt-1 w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: ev.typeColor }} />
+        <span className="min-w-0">
+          <span className="block truncate font-semibold text-text!">{ev.label}</span>
+          <span className="block text-text-faint">{ev.fullDayEvent ? 'All day' : fmtTime(ev.startMs)}</span>
+        </span>
+      </button>
+    </Tooltip>
   )
 }
 
@@ -723,7 +728,7 @@ export function AgendaOverview() {
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                     {eventsOn(anchor).map((ev) => (
-                      <EventChip key={ev.id} ev={ev} onOpen={setViewEventId} />
+                      <EventChip key={ev.id} ev={ev} onOpen={setViewEventId} tip={false} />
                     ))}
                   </div>
                 )}
@@ -782,7 +787,7 @@ export function AgendaOverview() {
                           <td className="px-4 py-3 text-text-muted whitespace-nowrap">
                             {ev.thirdpartyName ? (
                               <span className="flex items-center gap-1.5">
-                                <Avatar name={ev.thirdpartyName} size={18} className="text-xs" color="bg-teal-500" /> {ev.thirdpartyName}
+                                <Avatar name={ev.thirdpartyName} size={18} className="text-xs" color="bg-teal-700" /> {ev.thirdpartyName}
                               </span>
                             ) : (
                               '—'

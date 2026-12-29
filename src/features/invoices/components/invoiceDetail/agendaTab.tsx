@@ -16,7 +16,8 @@ function agendaNativeRouteForUrl(url: string): string | null {
   if (url.includes('/comm/propal/')) return ROUTES.quotationList
   if (url.includes('/commande/card.php')) return ROUTES.orderList
   if (url.includes('/fourn/commande')) return ROUTES.purchaseOrderList
-  if (url.includes('/fourn/facture')) return ROUTES.vendorInvoiceList
+  // fourn/purchase/card.php is the vendor invoice card since 29 Dec 2026 (fourn/facture/card.php forwards there).
+  if (url.includes('/fourn/facture') || url.includes('/fourn/purchase/card.php')) return ROUTES.vendorInvoiceList
   return null
 }
 

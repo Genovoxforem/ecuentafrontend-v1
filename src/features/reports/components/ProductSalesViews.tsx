@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BarChart3, X } from 'lucide-react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
@@ -6,7 +6,7 @@ import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
 import { ROUTES } from '../../../routes'
 import { reportPath } from '../reportsStructure'
-import { stars, useProductSales, type ProductSale } from '../productSales.data'
+import { stars, useProductSaleDocs, useProductSales, type ProductSale } from '../productSales.data'
 import { Badge, inputCls, KpiCard, ReportError, ReportLoading } from './ReportWidgets'
 import { RadioPills } from './RadioPills'
 
@@ -186,20 +186,23 @@ export function BestSellingProductsView() {
 }
 
 function ProductPanel({ product: p, index, count, onClose }: { product: ProductSale; index: number; count: number; onClose: () => void }) {
+  // the product's invoices, read when it is opened (profitper_product.php?id=)
+  const docsQ = useProductSaleDocs(p.id)
+  const allDocs = useMemo(() => docsQ.data ?? [], [docsQ.data])
   // last 12 months with sales, as YY/MM
   const months = useMemo(() => {
     const m = new Map<string, number>()
-    for (const d of p.docs) {
+    for (const d of allDocs) {
       const k = `${d.date.slice(2, 4)}/${d.date.slice(5, 7)}`
       m.set(k, (m.get(k) ?? 0) + d.qty)
     }
     return [...m.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).slice(-12)
-  }, [p])
+  }, [allDocs])
   const maxQty = Math.max(1, ...months.map(([, v]) => v))
-  const docs = [...p.docs].sort((a, b) => (a.date < b.date ? 1 : -1))
+  const docs = [...allDocs].sort((a, b) => (a.date < b.date ? 1 : -1))
   const customers = useMemo(() => {
     const m = new Map<number, { name: string; invoices: Set<number>; qty: number; amount: number; last: string }>()
-    for (const d of p.docs) {
+    for (const d of allDocs) {
       const c = m.get(d.customerId) ?? { name: d.customer, invoices: new Set<number>(), qty: 0, amount: 0, last: '' }
       c.invoices.add(d.invoiceId)
       c.qty += d.qty
@@ -208,7 +211,7 @@ function ProductPanel({ product: p, index, count, onClose }: { product: ProductS
       m.set(d.customerId, c)
     }
     return [...m.entries()].filter(([, c]) => c.invoices.size > 1).sort(([, a], [, b]) => b.amount - a.amount)
-  }, [p])
+  }, [allDocs])
   return (
     <Card className="!h-auto space-y-4">
       <div className="flex items-start justify-between gap-3">
@@ -423,11 +426,26 @@ export function ProfitPerProductListView() {
   )
 }
 
+// The live status badges of the Lines dialog (profitper_product.php's script, ST map, read 28 Dec 2026); any other status is printed as sent.
+const LINE_STATUS: Record<string, string> = {
+  draft: 'Draft',
+  cancelled: 'Cancelled',
+  pending: 'Pending',
+  partial: 'Partially paid',
+  paid: 'Paid',
+  overdue: 'Overdue',
+  'credit note': 'Credit note',
+}
+
+// One row per invoice line, as the live Lines dialog: Invoice, Date, Customer, Qty, Unit price, Unit cost, Selling, Cost, Profit, Status, and a
+// "Total (N lines)" footer.
 function LinesDialog({ product: p, onClose }: { product: ProductSale; onClose: () => void }) {
-  const t = p.docs.reduce((a, d) => ({ qty: a.qty + d.qty, selling: a.selling + d.selling, cost: a.cost + d.cost, profit: a.profit + d.profit }), { qty: 0, selling: 0, cost: 0, profit: 0 })
+  const docsQ = useProductSaleDocs(p.id)
+  const rows = useMemo(() => (docsQ.data ?? []).flatMap((d) => d.lines.map((l) => ({ d, l }))), [docsQ.data])
+  const t = rows.reduce((a, { l }) => ({ qty: a.qty + l.qty, selling: a.selling + l.selling, cost: a.cost + l.cost, profit: a.profit + l.profit }), { qty: 0, selling: 0, cost: 0, profit: 0 })
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label={`Invoice lines — ${p.ref} ${p.label}`}>
-      <Card className="!h-auto max-h-[85vh] w-full max-w-4xl overflow-auto">
+      <Card className="!h-auto max-h-[85vh] w-full max-w-5xl overflow-auto">
         <div className="mb-3 flex items-center justify-between">
           <p className="text-lg font-semibold text-text!">
             Invoice lines — {p.ref} {p.label}
@@ -437,55 +455,74 @@ function LinesDialog({ product: p, onClose }: { product: ProductSale; onClose: (
           </button>
         </div>
         <p className="mb-3 text-sm text-text-muted">Profit = selling − qty × buy price.</p>
-        <table className="w-full text-sm">
+        <table className="w-full text-sm" aria-label="Invoice lines">
           <thead>
             <tr className="border-b border-border text-left">
               <th className={th}>Invoice</th>
               <th className={th}>Date</th>
               <th className={th}>Customer</th>
-              {['Qty', 'Selling', 'Cost', 'Profit'].map((h) => (
+              {['Qty', 'Unit price', 'Unit cost', 'Selling', 'Cost', 'Profit'].map((h) => (
                 <th key={h} className={`${th} text-right`}>
                   {h}
                 </th>
               ))}
+              <th className={th}>Status</th>
             </tr>
           </thead>
           <tbody>
-            {p.docs.map((d) => (
-              <Fragment key={d.invoiceId}>
-                <tr className="border-b border-border">
-                  <td className="px-3 py-1.5">
-                    <Link to={ROUTES.invoiceDetail.replace(':id', String(d.invoiceId))} className="text-brand hover:underline">
-                      {d.invoiceRef}
+            {docsQ.isLoading && (
+              <tr>
+                <td colSpan={10} className="px-3 py-4 text-center text-text-faint">
+                  Loading…
+                </td>
+              </tr>
+            )}
+            {!docsQ.isLoading && rows.length === 0 && (
+              <tr>
+                <td colSpan={10} className="px-3 py-4 text-center text-text-faint">
+                  No lines.
+                </td>
+              </tr>
+            )}
+            {rows.map(({ d, l }) => (
+              <tr key={`${d.invoiceId}-${l.lineId}`} className={`border-b border-border ${l.profit < 0 ? 'bg-danger/5' : ''}`}>
+                <td className="px-3 py-1.5">
+                  <Link to={ROUTES.invoiceDetail.replace(':id', String(d.invoiceId))} className="text-brand hover:underline">
+                    {d.invoiceRef}
+                  </Link>
+                </td>
+                <td className="whitespace-nowrap px-3 py-1.5">{d.date}</td>
+                <td className="px-3 py-1.5">
+                  {d.customerId ? (
+                    <Link to={ROUTES.customerDetail.replace(':id', String(d.customerId))} className="text-brand hover:underline">
+                      {d.customer}
                     </Link>
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-1.5">{d.date}</td>
-                  <td className="px-3 py-1.5">
-                    {d.customerId ? (
-                      <Link to={ROUTES.customerDetail.replace(':id', String(d.customerId))} className="text-brand hover:underline">
-                        {d.customer}
-                      </Link>
-                    ) : (
-                      d.customer
-                    )}
-                  </td>
-                  <td className={num}>{qtyText(d.qty)}</td>
-                  <td className={num}>{money(d.selling)}</td>
-                  <td className={num}>{money(d.cost)}</td>
-                  <td className={`${num} font-semibold`}>{money(d.profit)}</td>
-                </tr>
-              </Fragment>
+                  ) : (
+                    d.customer
+                  )}
+                </td>
+                <td className={num}>{qtyText(l.qty)}</td>
+                <td className={num}>{money(l.unitPrice)}</td>
+                <td className={num}>{money(l.unitCost)}</td>
+                <td className={num}>{money(l.selling)}</td>
+                <td className={num}>{money(l.cost)}</td>
+                <td className={`${num} font-semibold`}>{money(l.profit)}</td>
+                <td className="px-3 py-1.5">{LINE_STATUS[l.status] ?? l.status}</td>
+              </tr>
             ))}
           </tbody>
           <tfoot>
             <tr className="font-semibold text-text!">
               <td colSpan={3} className="px-3 py-2 text-xs uppercase">
-                Total ({p.docs.length} lines)
+                Total ({rows.length} lines)
               </td>
               <td className={num}>{qtyText(t.qty)}</td>
+              <td />
+              <td />
               <td className={num}>{money(t.selling)}</td>
               <td className={num}>{money(t.cost)}</td>
               <td className={num}>{money(t.profit)}</td>
+              <td />
             </tr>
           </tfoot>
         </table>

@@ -77,7 +77,8 @@ export function ContactListPage({ kind = 'customer' }: { kind?: ContactKind }) {
           query={query}
           onQueryChange={setQuery}
           pageInfo={list.data ? { page: list.data.pagination.page, pages: list.data.pagination.pages, filtered: list.data.pagination.total } : undefined}
-          perPageOptions={[10, 15, 25, 50, 100, 250]}
+          // contact/fapi/list.php answers at most 100 rows a page (limit=500 returns limit 100), so 250 / All (live) cannot be offered
+          perPageOptions={[10, 15, 25, 50, 100]}
           searchPlaceholder="Search…"
           getRowId={(r) => String(r.id)}
           emptyTitle="Nothing here yet"

@@ -35,6 +35,9 @@ export interface DictionaryConfig {
 const s = (v: unknown) => (v === null || v === undefined ? '' : String(v))
 const yn = (v: unknown) => (v === 1 || v === '1' || v === true ? 'Yes' : 'No')
 const withLabel = (code: unknown, label: unknown) => [s(code), s(label)].filter(Boolean).join(' - ')
+// live dict.php prints the country as "ZM - Zambia"; a local tax type 0 (none) is printed blank
+const country = (r: Record<string, unknown>) => [s(r.country_code), s(r.country)].filter(Boolean).join(' - ')
+const taxType = (v: unknown) => (s(v) === '0' ? '' : s(v))
 
 export const DICTIONARIES: Record<AccountDictionary, DictionaryConfig> = {
   vat: {
@@ -43,28 +46,32 @@ export const DICTIONARIES: Record<AccountDictionary, DictionaryConfig> = {
     keyField: 'rowid',
     // Include tax 2 / Rate 2 / Include tax 3 / Rate 3 are localtax1_type / localtax1 / localtax2_type / localtax2 (answered since 11 Nov 2026; the type is the stored code,
     // its words are not in the answer)
-    headers: ['Country', 'Code', 'Rate', 'Include tax 2', 'Rate 2', 'Include tax 3', 'Rate 3', 'Recoverable only', 'Note', 'Accounting account (sales)', 'Accounting account (purchases)', 'Active'],
+    // live admin/dict.php?id=10 column order and wording (29 Dec 2026)
+    headers: ['Country', 'Code', 'Rate', 'Include Tax 2', 'Rate 2', 'Include Tax 3', 'Rate 3', 'NPR', 'Sale Account. Code', 'Purchase Account. Code', 'Note', 'Status'],
     codeFields: [
-      { name: 'accountancy_code_sell', label: 'Accounting account (sales)' },
-      { name: 'accountancy_code_buy', label: 'Accounting account (purchases)' },
+      { name: 'accountancy_code_sell', label: 'Sale Account. Code' },
+      { name: 'accountancy_code_buy', label: 'Purchase Account. Code' },
     ],
-    toCells: (r) => [s(r.country), s(r.code), s(r.rate), s(r.localtax1_type), s(r.localtax1), s(r.localtax2_type), s(r.localtax2), yn(r.recuperableonly), s(r.note), withLabel(r.accountancy_code_sell, r.sell_account_label), withLabel(r.accountancy_code_buy, r.buy_account_label), yn(r.active)],
+    toCells: (r) => [country(r), s(r.code), s(r.rate), taxType(r.localtax1_type), s(r.localtax1), taxType(r.localtax2_type), s(r.localtax2), yn(r.recuperableonly), withLabel(r.accountancy_code_sell, r.sell_account_label), withLabel(r.accountancy_code_buy, r.buy_account_label), s(r.note), yn(r.active)],
   },
   tax: {
     url: '/accountancy/fapi/tax_accounts.php',
     title: 'Tax accounts',
     keyField: 'id',
-    headers: ['Country', 'Code', 'Label', 'Deductible', 'Module', 'Accounting account', 'Active'],
+    // live admin/dict.php?id=7: Code | Label | Country | Rate % | Module/Application | Taxtype code | Accounting account | Deductible | Status; the API
+    // answers no rate or taxtype code (asked for in the GL fapi report), so those two are not shown
+    headers: ['Code', 'Label', 'Country', 'Module/Application', 'Accounting account', 'Deductible', 'Status'],
     codeFields: [{ name: 'accountancy_code', label: 'Accounting account' }],
-    toCells: (r) => [s(r.country), s(r.code), s(r.label), yn(r.deductible), s(r.module), withLabel(r.accountancy_code, r.accountancy_label), yn(r.active)],
+    toCells: (r) => [s(r.code), s(r.label), country(r), s(r.module), withLabel(r.accountancy_code, r.accountancy_label), yn(r.deductible), yn(r.active)],
   },
   expense: {
     url: '/accountancy/fapi/expensereport_accounts.php',
     title: 'Expense report accounts',
     keyField: 'id',
-    headers: ['Code', 'Label', 'Type', 'Accounting account', 'Active'],
+    // live admin/dict.php?id=17: Code | Label | Accounting account | Status
+    headers: ['Code', 'Label', 'Accounting account', 'Status'],
     codeFields: [{ name: 'accountancy_code', label: 'Accounting account' }],
-    toCells: (r) => [s(r.code), s(r.label), s(r.type), withLabel(r.accountancy_code, r.accountancy_label), yn(r.active)],
+    toCells: (r) => [s(r.code), s(r.label), withLabel(r.accountancy_code, r.accountancy_label), yn(r.active)],
   },
 }
 
@@ -82,7 +89,9 @@ export function useAccountDictionary(d: AccountDictionary) {
     queryFn: async (): Promise<DictionaryData> => {
       const a = await fapiGet<{ items: Array<Record<string, unknown>>; options?: Array<{ number: string; label: string }> }>(c.url)
       return {
-        rows: a.items.map((r) => ({ key: Number(r[c.keyField]), cells: c.toCells(r), codes: c.codeFields.map((f) => s(r[f.name])) })),
+        rows: [...a.items]
+          .sort((x, y) => s(x.code).localeCompare(s(y.code), undefined, { numeric: true }))
+          .map((r) => ({ key: Number(r[c.keyField]), cells: c.toCells(r), codes: c.codeFields.map((f) => s(r[f.name])) })),
         accounts: (a.options ?? []).map((o) => ({ value: o.number, label: o.label })),
       }
     },

@@ -143,12 +143,12 @@ export function ItemTable({ lines, setLines, vendorChosen, noVendorText, default
   const row = (l: ItemLine, on: (p: Partial<ItemLine>) => void, action: ReactNode, isEntry = false) => (
     <tr key={isEntry ? 'entry' : l.key} className="border-b border-border/60 align-top">
       <td className="min-w-[240px] px-2 py-2">
+        {/* live shows the product search at once, with its "select a supplier first" line under it until a vendor is chosen */}
         {isEntry ? (
-          vendorChosen ? (
-            <SearchableSelect value={l.productId} onChange={pick} options={productOptions} placeholder="Search product or service" />
-          ) : (
-            <p className="py-2 text-sm text-text-muted">{noVendorText}</p>
-          )
+          <>
+            <SearchableSelect value={l.productId} onChange={pick} options={productOptions} placeholder="Search product or service" disabled={!vendorChosen} />
+            {!vendorChosen && <p className="mt-1 text-xs font-medium text-text-muted">{noVendorText}</p>}
+          </>
         ) : null}
         <input value={l.label} disabled={isEntry && !vendorChosen} onChange={(e) => on({ label: e.target.value })} placeholder="Description" className={`${inputClasses} mt-1 disabled:opacity-50`} />
         <input value={l.supplierRef} disabled={isEntry && !vendorChosen} onChange={(e) => on({ supplierRef: e.target.value })} placeholder="Supplier Ref" className={`${inputClasses} mt-1 disabled:opacity-50`} />

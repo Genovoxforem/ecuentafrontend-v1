@@ -133,6 +133,10 @@ export interface ContractListItem {
 
 export interface ContractListParams2 extends ContractListParams {
   status?: number | string
+  // the classic report's filters, accepted since round 20 (BUG-270): the user contact, a product tag and the technical representative
+  search_user?: number
+  search_product_category?: number
+  commercial_techsup_id?: number
 }
 
 export async function fetchContracts(params: ContractListParams2 = {}, signal?: AbortSignal): Promise<{

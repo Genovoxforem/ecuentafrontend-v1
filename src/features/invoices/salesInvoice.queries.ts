@@ -14,11 +14,27 @@ function splitVat(v: string): { tva_tx: number; vat_src_code?: string } {
   return { tva_tx: Number(m?.[1]) || 0, vat_src_code: m?.[2] || undefined }
 }
 
+// A credit note's second header pill on the live card: "Value Credit Note (amount only)" when custom/zra/fapi/rebate_list.php lists it for the
+// customer (the value credit notes), otherwise "Credit Note (goods return)" (newecuenta 28 Dec 2026: CR-V-26-0001 is the only value note and live
+// labels it so; CR-V-26-0002 / 0006 / 0007 / 0008 are goods returns). No pill when the list cannot be read.
+async function creditKind(id: string, socid: string): Promise<string> {
+  try {
+    const list = await fapiGet<{ items?: Array<{ id: number | string }> }>('/custom/zra/fapi/rebate_list.php', { socid })
+    return (list.items ?? []).some((r) => String(r.id) === id) ? 'Value Credit Note (amount only)' : 'Credit Note (goods return)'
+  } catch {
+    return ''
+  }
+}
+
 // compta/facture/fapi/get.php, reshaped for the card by fapiToSalesInvoice().
 export function useSalesInvoice(facid: string | undefined) {
   return useQuery<SalesInvoiceData>({
     queryKey: ['salesInvoice', facid],
-    queryFn: async () => fapiToSalesInvoice(await fapiGet<Record<string, unknown>>('/compta/facture/fapi/get.php', { id: facid })),
+    queryFn: async () => {
+      const data = fapiToSalesInvoice(await fapiGet<Record<string, unknown>>('/compta/facture/fapi/get.php', { id: facid }))
+      if (data.invoice.type === '2') data.invoice.credit_kind = await creditKind(data.invoice.id, data.invoice.socid)
+      return data
+    },
     enabled: !!facid,
   })
 }

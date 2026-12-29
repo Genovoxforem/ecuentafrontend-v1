@@ -217,15 +217,21 @@ export interface PurchaseListAnswer {
 // The filter values are the live page's own radio / select values (read 18 Dec 2026): expenses 0 Unpaid / 1 Paid, ZRA 0 Pending / 1 Converted / fail Not Succeeded,
 // ASYCUDA 2 Pending / 3 Approved / 4 Canceled; search_declref is the ASYCUDA Declaration ref box, vendorid the Vendor select (expenses + zra).
 // Checked by GET: ZRA 0 = 74 rows, 1 = 230; ASYCUDA 2 = 285, 3 = 114, search_declref=EQUIP001 = 1. fail and 4 answer 304 / 0 rows (not shown by the server as different).
+// query_ok / query_error (round 20, BUG-257): when the server says its query failed, the page shows that error, not an empty table. Read on newecuenta
+// 28 Dec 2026: expensepurchasereport.php answered query_ok false ("Unknown column 'f.date_creation'"); fixed in round 21 (29 Dec 2026, GET):
+// query_ok true, date_from / date_to applied and echoed (period 2026-12-01..15), 0 rows: no vendor invoice is flagged as an internal expense.
 export function usePurchaseList(kind: PurchaseListKind, start: string, end: string, status = '', vendorId = '', declRef = '') {
   return useQuery({
     queryKey: ['reports', 'serverPurchases', kind, start, end, status, vendorId, declRef],
     queryFn: async (): Promise<PurchaseListAnswer> => {
-      const d = await fapiGet<{ kpis?: Record<string, unknown>; items?: Array<Record<string, unknown>> }>(`${BASE}/${PURCHASE_FILE[kind]}`, { date_from: start, date_to: end, search_status: status || undefined, vendorid: vendorId || undefined, search_declref: declRef || undefined })
+      const d = await fapiGet<{ kpis?: Record<string, unknown>; items?: Array<Record<string, unknown>>; query_ok?: boolean; query_error?: string | null }>(`${BASE}/${PURCHASE_FILE[kind]}`, { date_from: start, date_to: end, search_status: status || undefined, vendorid: vendorId || undefined, search_declref: declRef || undefined })
+      if (d.query_ok === false) throw new Error(`The server could not run this report${d.query_error ? `: ${d.query_error}` : '.'}`)
       const kpis: Record<string, number> = {}
       for (const [k, v] of Object.entries(d.kpis ?? {})) kpis[k] = Number(v) || 0
       return { kpis, rows: d.items ?? [] }
     },
+    // a failed server query answers the same again: no retries
+    retry: (n, e) => n < 3 && !(e instanceof Error && e.message.startsWith('The server could not run this report')),
     staleTime: 60_000,
   })
 }

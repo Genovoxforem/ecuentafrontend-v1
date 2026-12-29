@@ -52,7 +52,8 @@ export function SalesOverview({ summary, onYearChange }: { summary: SalesSummary
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <TodayStatCard label="Today's invoices" value={fmtZMW(summary.todaysInvoiceAmount)} caption={`${summary.todaysInvoiceCount} invoice(s) today`} icon={Banknote} color="blue" />
-            <TodayStatCard label="Today's refunds" value={fmtZMW(summary.todaysRefundAmount)} caption={`${summary.todaysCreditNoteCount} credit note(s) today`} icon={Receipt} color="amber" />
+            {/* live prints the refunds as a negative amount ("-155.00 ZMW") */}
+            <TodayStatCard label="Today's refunds" value={fmtZMW(summary.todaysRefundAmount ? -summary.todaysRefundAmount : 0)} caption={`${summary.todaysCreditNoteCount} credit note(s) today`} icon={Receipt} color="amber" />
             <TodayStatCard
               label="Net today"
               value={fmtZMW(summary.todaysInvoiceAmount - summary.todaysRefundAmount)}
@@ -134,6 +135,8 @@ export function SalesOverview({ summary, onYearChange }: { summary: SalesSummary
           years={onYearChange ? YEARS : undefined}
           onYearChange={onYearChange}
           productHref={(row) => (row.id ? ROUTES.productDetail.replace(':id', String(row.id)) : undefined)}
+          total={summary.topProducts.length ? summary.topProductsTotal : undefined}
+          liveCase
         />
         <ActionGroupCard
           icon={Zap}

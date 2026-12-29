@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Image, ImageUp, Trash2, Wrench } from 'lucide-react'
-import { resolveBackendAsset } from '../../../api/backends'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useGeneralSettings, useCompanyAccountDetails } from '../settings.queries'
 import { useCurrencyDictionary } from '../currencyDictionary.data'
 import { useCustomerLookups } from '../../customers/thirdPartyOptions.queries'
-import { constId, useCompanyConstants, useCountryStates, type CompanyConstant } from '../companySetup.data'
+import { constId, useCompanyConstants, useCountryStates } from '../companySetup.data'
+import { useSaveConstant } from '../adminSetup.data'
 import { SetupShell } from './SetupShell'
 
 function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: React.ReactNode }) {
@@ -83,6 +84,48 @@ const COMPANY_CONSTS = {
   optionTva: 'FACTURE_TVAOPTION',
 } as const
 
+// What Save calls each field in its message.
+const FIELD_LABELS: Record<string, string> = {
+  name: 'Company name',
+  address: 'Address',
+  zip: 'Zip',
+  town: 'Town',
+  countryId: 'Country',
+  stateId: 'State/Province',
+  currency: 'Main currency',
+  phone: 'Phone',
+  fax: 'Fax',
+  email: 'EMail',
+  web: 'Web',
+  licenseKey: 'License Key',
+  barcode: 'Barcode',
+  note: 'Note',
+  managers: 'Manager(s) name',
+  gdpr: 'Data Protection Officer',
+  capital: 'Capital',
+  formeJuridique: 'Business entity type',
+  tpin: 'Tpin',
+  vrn: 'VRN Number',
+  trackingId: 'Tracking Id',
+  profId3: 'Professional ID 3',
+  profId4: 'Professional ID 4',
+  profId5: 'Professional ID 5',
+  profId6: 'Professional ID 6',
+  invoiceBackDate: 'Invoice Back Date',
+  tva: 'VAT ID',
+  object: 'Object of the company',
+  fiscalMonth: 'Starting month of the fiscal year',
+  limitTot: 'Limit For TOT',
+  optionTva: 'Type of sales tax',
+  'acct.countryId': 'Accountant country',
+  'acct.stateId': 'Accountant state/province',
+  'acct.commission': 'Sales Profit Commission %',
+}
+
+// a select whose empty choice is stored as "0" (no state, no business entity type)
+const ZERO_WHEN_EMPTY = new Set(['stateId', 'acct.stateId', 'formeJuridique'])
+const normalised = (key: string, value: string | undefined) => (ZERO_WHEN_EMPTY.has(key) && !value ? '0' : (value ?? ''))
+
 const ACCOUNTANT_FIELDS = [
   ['name', 'Company name', 'NAME'],
   ['address', 'Address', 'ADDRESS'],
@@ -96,10 +139,12 @@ const ACCOUNTANT_FIELDS = [
   ['note', 'Note', 'NOTE'],
 ] as const
 
-function LogoUpload({ label, imageUrl }: { label: string; imageUrl?: string }) {
+// No key API serves the stored company logo (core/fapi/company.php has none; the old /api/general/ URL served a stock placeholder,
+// 28 Dec 2026), so the box shows only a file picked here.
+function LogoUpload({ label }: { label: string }) {
   const [preview, setPreview] = useState<string | null>(null)
   const [fileName, setFileName] = useState('')
-  const displayedUrl = preview ?? (imageUrl ? resolveBackendAsset(imageUrl) : null)
+  const displayedUrl = preview
 
   useEffect(() => {
     return () => {
@@ -156,6 +201,42 @@ function LogoUpload({ label, imageUrl }: { label: string; imageUrl?: string }) {
   )
 }
 
+// The setting constant a field is stored in (the same names the form is read from). Address, Zip, Town, Phone, EMail and VRN come from
+// core/fapi/company.php and have no constant row on newecuenta, so the name they are saved under is not known: null.
+function constantOf(key: string): string | null {
+  if (key === 'name') return 'MAIN_INFO_SOCIETE_NOM'
+  if (key === 'countryId') return 'MAIN_INFO_SOCIETE_COUNTRY'
+  if (key === 'stateId') return 'MAIN_INFO_SOCIETE_STATE'
+  if (key === 'currency') return 'MAIN_MONNAIE'
+  if (key === 'licenseKey') return 'MAIN_INFO_LICENSE_KEY'
+  if (key in COMPANY_CONSTS) return COMPANY_CONSTS[key as keyof typeof COMPANY_CONSTS]
+  if (key.startsWith('hours.')) return `MAIN_INFO_OPENINGHOURS_${key.slice(6).toUpperCase()}`
+  if (key === 'acct.countryId') return 'MAIN_INFO_ACCOUNTANT_COUNTRY'
+  if (key === 'acct.stateId') return 'MAIN_INFO_ACCOUNTANT_STATE'
+  if (key.startsWith('acct.')) {
+    const field = ACCOUNTANT_FIELDS.find(([k]) => `acct.${k}` === key)
+    return field ? `MAIN_INFO_ACCOUNTANT_${field[2]}` : null
+  }
+  if (key.startsWith('social.')) {
+    const [, net, part] = key.split('.')
+    return part === 'url' ? `MAIN_INFO_SOCIETE_${net.toUpperCase()}_URL` : `MAIN_INFO_SOCIETE_${net.toUpperCase()}`
+  }
+  return null
+}
+
+function labelOf(key: string): string {
+  if (FIELD_LABELS[key]) return FIELD_LABELS[key]
+  if (key.startsWith('hours.')) return `Opening hours ${key.slice(6)}`
+  if (key.startsWith('acct.')) return `Accountant ${(ACCOUNTANT_FIELDS.find(([k]) => `acct.${k}` === key)?.[1] ?? key.slice(5)).toLowerCase()}`
+  if (key.startsWith('social.')) {
+    const [, net, part] = key.split('.')
+    return `${net} ${part === 'url' ? 'URL' : 'ID'}`
+  }
+  return key
+}
+
+const listOf = (keys: string[]) => keys.map(labelOf).join(', ')
+
 function ErrorLine({ what, error, retry }: { what: string; error: unknown; retry: () => void }) {
   return (
     <p role="alert" className="rounded-md border border-danger/30 bg-danger-bg px-3 py-2 text-xs text-danger-fg">
@@ -186,6 +267,8 @@ export function CompanyOrganizationSetup() {
 
   const [tab, setTab] = useState<Tab>('Company')
   const [form, setForm] = useState<Record<string, string>>({})
+  // the values as stored on the server (as first read, then as last saved): Save sends only what differs from them
+  const [baseline, setBaseline] = useState<Record<string, string>>({})
   const [loadedFrom, setLoadedFrom] = useState<string>('')
   const set = (key: string, value: string) => setForm((cur) => ({ ...cur, [key]: value }))
   const v = (key: string) => form[key] ?? ''
@@ -210,6 +293,7 @@ export function CompanyOrganizationSetup() {
     }
     for (const [key, name] of Object.entries(COMPANY_CONSTS)) next[key] = c(name)
     if (!next.tva) next.tva = company.vatId
+    next.licenseKey = c('MAIN_INFO_LICENSE_KEY')
     for (const day of DAYS_OF_WEEK) next[`hours.${day}`] = c(`MAIN_INFO_OPENINGHOURS_${day.toUpperCase()}`)
     for (const [key, , suffix] of ACCOUNTANT_FIELDS) next[`acct.${key}`] = c(`MAIN_INFO_ACCOUNTANT_${suffix}`)
     next['acct.countryId'] = constId(c('MAIN_INFO_ACCOUNTANT_COUNTRY'))
@@ -219,10 +303,11 @@ export function CompanyOrganizationSetup() {
       next[`social.${net}.id`] = c(`MAIN_INFO_SOCIETE_${net.toUpperCase()}`)
     }
     setForm(next)
+    setBaseline(next)
     setLoadedFrom(stamp)
   }, [consts, company, settings, loadedFrom])
 
-  const licenseKey: CompanyConstant | undefined = consts?.MAIN_INFO_LICENSE_KEY
+  const licenseHidden = !!consts?.MAIN_INFO_LICENSE_KEY?.redacted
 
   const currencyOptions = useMemo(() => {
     const list = currencyDictionary && currencyDictionary.length ? currencyDictionary : BASE_CURRENCIES
@@ -246,20 +331,83 @@ export function CompanyOrganizationSetup() {
   const states = useCountryStates(v('countryId')).data ?? []
   const accountantStates = useCountryStates(v('acct.countryId')).data ?? []
 
-  const [saved, setSaved] = useState(false)
-  // Nothing on this page is saved yet: the values are read from the server, but the writes (admin/fapi/const_save.php for the constants,
-  // a logo upload) have not been wired or tested on the live server. Save says so and sends nothing.
-  function handleSave() {
-    setSaved(true)
-    setTimeout(() => setSaved(false), 4000)
+  // Save writes each changed field into its setting constant with admin/fapi/const_save.php (API #376; the backend named it the writer of these tabs
+  // under BUG-204), one call per field, sending back the row's own note, type and entity. Only a field whose constant already has a stored row is
+  // written: for the others (Address, Phone, Fax, ... are empty on newecuenta and have no row) the name is not confirmed, so they are listed as not saved.
+  // Country and State are stored as "239:ZM:Zambia" / "1505:CBT:Copperbelt", like the rows the classic page wrote. The logos have no upload API.
+  const queryClient = useQueryClient()
+  const saveConstant = useSaveConstant()
+  const [saving, setSaving] = useState(false)
+  const [saveResult, setSaveResult] = useState<{ saved: string[]; skipped: string[]; failed: string[]; error?: string } | null>(null)
+
+  const storedValue = (key: string, value: string): string => {
+    if (key === 'countryId') {
+      const c = (lookups?.countries ?? []).find((x) => String(x.id) === value)
+      return c ? `${c.id}:${c.code}:${c.label}` : value
+    }
+    if (key === 'stateId' && value !== '0') {
+      const st = states.find((x) => x.value === value)
+      return st ? `${st.value}:${st.code}:${st.name}` : value
+    }
+    return value
   }
+
+  async function handleSave() {
+    const changed = Object.keys(form).filter((k) => normalised(k, form[k]) !== normalised(k, baseline[k]))
+    if (changed.length === 0) {
+      setSaveResult({ saved: [], skipped: [], failed: [] })
+      return
+    }
+    const skipped = changed.filter((k) => {
+      const name = constantOf(k)
+      const row = name ? consts?.[name] : undefined
+      return !row || row.redacted
+    })
+    const toSave = changed.filter((k) => !skipped.includes(k))
+    const saved: string[] = []
+    const failed: string[] = []
+    let error: string | undefined
+    setSaving(true)
+    for (const key of toSave) {
+      const name = constantOf(key) as string
+      const row = consts![name]
+      try {
+        await saveConstant.mutateAsync({ name, value: storedValue(key, normalised(key, form[key])), note: row.note, type: row.type, entity: row.entity })
+        saved.push(key)
+      } catch (e) {
+        failed.push(key)
+        error ??= e instanceof Error ? e.message : 'Unknown error.'
+      }
+    }
+    setSaving(false)
+    if (saved.length) {
+      setBaseline((cur) => ({ ...cur, ...Object.fromEntries(saved.map((k) => [k, form[k]])) }))
+      void queryClient.invalidateQueries({ queryKey: ['settings', 'companyConstants'] })
+      void queryClient.invalidateQueries({ queryKey: ['settings', 'general'] })
+    }
+    setSaveResult({ saved, skipped, failed, error })
+  }
+
+  const saveMessage = saveResult && (
+    <span>
+      {saveResult.saved.length + saveResult.skipped.length + saveResult.failed.length === 0 && 'Nothing to save: no field was changed.'}
+      {saveResult.saved.length > 0 && `Saved: ${listOf(saveResult.saved)}. `}
+      {saveResult.skipped.length > 0 && <span className="text-warning-fg">Not saved (the server has no stored setting for it yet): {listOf(saveResult.skipped)}. </span>}
+      {saveResult.failed.length > 0 && (
+        <span className="text-danger-fg">
+          Could not save {listOf(saveResult.failed)}: {saveResult.error}
+        </span>
+      )}
+    </span>
+  )
 
   const loading = !loadedFrom && (constsQuery.isLoading || companyQuery.isLoading || settingsQuery.isLoading)
 
   const text = (key: string, label: string, opts: { required?: boolean; textarea?: boolean } = {}) => (
     <Field label={label} required={opts.required} key={key}>
       {opts.textarea ? (
-        <textarea value={v(key)} onChange={(e) => set(key, e.target.value)} rows={1} className={`${inputCls} min-h-7 resize-y py-1.5`} disabled={loading} />
+        // one line high with a resize grip, like the live boxes (the theme's 5rem textarea minimum is overridden here)
+        <textarea value={v(key)} onChange={(e) => set(key, e.target.value)} rows={1} className={`${inputCls} !min-h-9 resize-y py-1.5`} disabled={loading} />
       ) : (
         <input value={v(key)} onChange={(e) => set(key, e.target.value)} className={inputCls} disabled={loading} />
       )}
@@ -280,8 +428,10 @@ export function CompanyOrganizationSetup() {
           {t}
         </button>
       ))}
-      onSave={tab === 'Zra Info' ? undefined : handleSave}
-      saved={saved ? 'Not saved to the server: saving this page is not wired yet, so nothing was changed.' : undefined}
+      onSave={tab === 'Zra Info' ? undefined : () => void handleSave()}
+      saving={saving}
+      saveDisabled={saving || loading || !loadedFrom}
+      saved={saveMessage || undefined}
     >
       {settingsQuery.isError && <ErrorLine what="the company settings" error={settingsQuery.error} retry={() => void settingsQuery.refetch()} />}
       {companyQuery.isError && <ErrorLine what="the company details" error={companyQuery.error} retry={() => void companyQuery.refetch()} />}
@@ -334,14 +484,20 @@ export function CompanyOrganizationSetup() {
               {text('email', 'EMail')}
               {text('web', 'Web')}
               <Field label="License Key">
-                {/* admin/fapi/consts.php sends this constant redacted, so the key the classic page prints cannot be shown here */}
-                <input value="" readOnly placeholder={licenseKey?.redacted ? 'Not available: the server hides the license key' : 'Enter license key'} className={inputCls} />
+                {/* MAIN_INFO_LICENSE_KEY (admin/fapi/consts.php, entity 0): the key the classic page prints */}
+                <input
+                  value={v('licenseKey')}
+                  onChange={(e) => set('licenseKey', e.target.value)}
+                  placeholder={licenseHidden ? 'Not available: the server hides the license key' : 'Enter license key'}
+                  className={inputCls}
+                  disabled={loading}
+                />
               </Field>
               {text('barcode', 'Barcode')}
               {text('note', 'Note', { textarea: true })}
             </SectionGrid>
             <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <LogoUpload label="Logo" imageUrl={settings?.company_logo} />
+              <LogoUpload label="Logo" />
               <LogoUpload label="Logo (squarred)" />
             </div>
           </Card>

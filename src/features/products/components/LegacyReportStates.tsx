@@ -12,7 +12,7 @@ import { LegacyReconnectForm } from '../../../shared/components/LegacyReconnect'
 
 export function LegacyLoadingCard({ label }: { label: string }) {
   return (
-    <Card className="items-center justify-center gap-2 py-10 text-center">
+    <Card className="!h-auto items-center justify-center gap-2 py-10 text-center">
       <Loader2 size={20} className="animate-spin text-brand" />
       <p className="text-sm text-text-faint">{label}</p>
     </Card>

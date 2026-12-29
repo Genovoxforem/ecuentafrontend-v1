@@ -5,14 +5,15 @@ import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { StickyFormShell, WizardStep } from '../../../shared/components/layout/StickyFormShell'
 import { todayIso } from '../../../utils/dates'
-import { useBankAccountFormOptions, useCreateBankAccount } from '../banking.queries'
+import { useBankAccountFormOptions, useBankAccountStates, useCreateBankAccount } from '../banking.queries'
 
 const inputClasses = 'w-full text-sm rounded-md border border-input-border bg-input-bg text-text px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand/30'
 
+// the live select's order and values (compta/bank/card.php?action=create, read 28 Dec 2026)
 const ACCOUNT_TYPES = [
+  { value: '2', label: 'Savings account' },
   { value: '3', label: 'Current or credit card account' },
   { value: '1', label: 'Cash account' },
-  { value: '2', label: 'Savings account' },
 ]
 
 function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
@@ -59,6 +60,8 @@ export function BankAccountCreateForm() {
   const [accountingAccount, setAccountingAccount] = useState('')
   const [accountingJournal, setAccountingJournal] = useState('')
   const [formError, setFormError] = useState('')
+  // the provinces of the chosen country (Zambia: Central, Copperbelt, ... Western); a new country clears the chosen province
+  const states = useBankAccountStates(countryId)
 
   // Seed country/currency defaults once the real page's own selected values
   // (e.g. Zambia) are known — not on every render, so a user's own choice
@@ -112,7 +115,7 @@ export function BankAccountCreateForm() {
 
   return (
     <StickyFormShell
-      wizard={[{title:'Account Details',subtitle:'Ref, label & type'},{title:'Bank Details',subtitle:'Bank, IBAN & address'},{title:'Accounting',subtitle:'Ledger account'}]}
+      // live bank/card.php?action=create is one page, so the three sections are shown together, not as steps
       header={
         <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
           <Landmark size={20} className="text-brand" /> New Financial Account
@@ -170,7 +173,14 @@ export function BankAccountCreateForm() {
             </select>
           </Field>
           <Field label="Account country" required>
-            <select value={countryId} onChange={(e) => setCountryId(e.target.value)} className={inputClasses}>
+            <select
+              value={countryId}
+              onChange={(e) => {
+                setCountryId(e.target.value)
+                setStateId('')
+              }}
+              className={inputClasses}
+            >
               <option value="">{optionsLoading ? 'Loading…' : 'Select Country'}</option>
               {options?.countries.map((c) => (
                 <option key={c.value} value={c.value}>
@@ -182,8 +192,8 @@ export function BankAccountCreateForm() {
 
           <Field label="State/Province">
             <select value={stateId} onChange={(e) => setStateId(e.target.value)} className={inputClasses}>
-              <option value="">Select a state / province</option>
-              {options?.states.map((s) => (
+              <option value="">{states.isFetching ? 'Loading…' : 'Select a state / province'}</option>
+              {(states.data ?? options?.states ?? []).map((s) => (
                 <option key={s.value} value={s.value}>
                   {s.label}
                 </option>

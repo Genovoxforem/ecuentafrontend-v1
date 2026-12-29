@@ -5,7 +5,7 @@ import { ROUTES } from '../../../routes'
 import { Card, StatusPill, type PillTone } from '../../../shared/components/dashboard/DashboardKit'
 import { useTheme } from '../../../context/ThemeContext'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
-import { useInvoiceNotes, useInvoiceAgendaCount } from '../invoiceDetail.queries'
+import { useInvoiceAgendaCount } from '../invoiceDetail.queries'
 import { useSalesInvoice } from '../salesInvoice.queries'
 import { AgendaTab } from './invoiceDetail/agendaTab'
 import { DocumentsTab } from './invoiceDetail/documentsTab'
@@ -34,14 +34,12 @@ export function InvoiceDetail() {
   // compta/sales/api/invoice.php — the real, reliable JSON API backing
   // compta/sales/card.php (see salesInvoiceApi.ts) — is the source for the
   // header and the Customer Invoice tab; the other tabs load their own data
-  // (see invoiceDetail.queries.ts). The Notes and Events/Agenda badges are the
-  // classic tab bar's own counts — how many of the two notes are filled in,
-  // and how many events — read from those tabs' small JSON answers rather
-  // than by downloading compta/facture/card.php (1.5 MB) just for two numbers.
+  // (see invoiceDetail.queries.ts). The Events/Agenda badge is the live tab bar's
+  // event count, read from that tab's small JSON answer. The live card
+  // (compta/sales/card.php) puts no count on Notes, even when both notes are filled
+  // in (CR-V-26-0008, 28 Dec 2026), so neither does this one.
   const { data, isLoading, isError, error, refetch } = useSalesInvoice(id)
-  const { data: notes } = useInvoiceNotes(id)
   const { data: agendaCount } = useInvoiceAgendaCount(id)
-  const notesBadge = notes ? [notes.notePublic, notes.notePrivate].filter(Boolean).length : 0
 
   if (isLoading) {
     return (
@@ -77,6 +75,8 @@ export function InvoiceDetail() {
                   ) : (
                     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusBadgeCls(inv.status_color)}`}>{inv.status_label}</span>
                   ))}
+                  {/* live: badge-subtle theme-danger beside the status on a credit note */}
+                  {inv.credit_kind && <span className="inline-flex items-center rounded-full border border-danger/40 bg-danger/10 px-2.5 py-0.5 text-sm font-medium text-danger">{inv.credit_kind}</span>}
                 </div>
                 {/* The classic banner line: Ref., Ref. customer (only when set), Third-party and its "(Other invoices)" list. */}
                 <p className="text-xs text-text-faint mt-1">
@@ -110,9 +110,6 @@ export function InvoiceDetail() {
                   >
                     <Icon size={14} className="shrink-0" />
                     {label}
-                    {key === 'notes' && !!notesBadge && (
-                      <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-xs font-semibold">{notesBadge}</span>
-                    )}
                     {key === 'documents' && data.invoice.nb_files > 0 && (
                       <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-surface-hover text-text-muted text-xs font-semibold">{data.invoice.nb_files}</span>
                     )}

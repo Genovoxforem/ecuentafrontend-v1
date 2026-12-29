@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BookOpen, Pencil, ReceiptText, User } from 'lucide-react'
+import { BookOpen, ExternalLink, Gift, Pencil, ReceiptText, User } from 'lucide-react'
 import { ROUTES } from '../../../../routes'
 import { Card } from '../../../../shared/components/dashboard/DashboardKit'
 import { useEditSalesInvoiceField } from '../../salesInvoice.queries'
@@ -66,8 +66,8 @@ export function InvoiceDetailsCard({ data }: { data: SalesInvoiceData }) {
         <Field label="Type">{inv.type_label || '—'}</Field>
         {!!inv.fk_facture_source && (
           <Field label="Origin Invoice">
-            <Link to={ROUTES.invoiceDetail.replace(':id', String(inv.fk_facture_source))} className="text-brand hover:underline">
-              View origin invoice
+            <Link to={ROUTES.invoiceDetail.replace(':id', String(inv.fk_facture_source))} className="inline-flex items-center gap-1 font-semibold text-brand hover:underline">
+              {inv.origin_ref || `#${inv.fk_facture_source}`} <ExternalLink size={11} />
             </Link>
           </Field>
         )}
@@ -103,6 +103,8 @@ export function InvoiceDetailsCard({ data }: { data: SalesInvoiceData }) {
 export function CustomerCard({ data }: { data: SalesInvoiceData }) {
   const c = data.customer
   const currency = data.invoice.multicurrency_code || data.invoice.currency
+  const rw = data.zra?.reward ?? null
+  const rwUsed = !!rw && (rw.participate || rw.entered_draw === true || rw.entered_draw === 1 || rw.entered_draw === '1' || !!rw.message)
   return (
     <Card className="!h-auto">
       <h3 className="flex items-center gap-2 font-semibold text-text!">
@@ -122,6 +124,19 @@ export function CustomerCard({ data }: { data: SalesInvoiceData }) {
         <Field label="Branch">{c.branch || '—'}</Field>
         <Field label="Currency">{currency || '—'}</Field>
         <Field label="Phone">{c.phone || '—'}</Field>
+        {/* live renderCustomerCard (invoice-v2.js): with a reward block, "ZRA Reward" is the gift + mobile (or "Entered") when used, else
+            "Reward not used for this invoice" */}
+        {rw && (
+          <Field label="ZRA Reward">
+            {rwUsed ? (
+              <span className="flex items-center gap-1">
+                <Gift size={14} className="text-success" /> {rw.mobile || 'Entered'}
+              </span>
+            ) : (
+              <span className="font-normal text-text-faint">Reward not used for this invoice</span>
+            )}
+          </Field>
+        )}
       </div>
     </Card>
   )

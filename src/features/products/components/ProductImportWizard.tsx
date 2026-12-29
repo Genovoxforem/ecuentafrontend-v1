@@ -20,7 +20,8 @@ import {
 const inputCls = 'w-full text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand/30'
 const cellInputCls = 'w-full min-w-[90px] text-xs rounded border border-input-border bg-input-bg text-text px-1.5 py-1 focus:outline-none focus:ring-1 focus:ring-brand/40'
 const btn = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium disabled:opacity-50'
-const PAGE_SIZE = 25
+// The live wizard (product/product_import_wizard.php, read 28 Dec 2026): Rows 25 / 50 / 100 / 250, 50 first.
+const PAGE_SIZES = [25, 50, 100, 250]
 
 type StepKey = 'product' | 'uom' | 'stock' | 'price' | 'zra' | 'confirm'
 
@@ -108,10 +109,27 @@ export function ProductImportWizard() {
   const [notice, setNotice] = useState<Notice | null>(null)
   const [result, setResult] = useState<ImportCommitResult | null>(null)
   const [downloading, setDownloading] = useState('')
+  const [autoAdvance, setAutoAdvance] = useState(true)
+  const [rowSearch, setRowSearch] = useState('')
+  const [problemsOnly, setProblemsOnly] = useState(false)
+  const [pageSize, setPageSize] = useState(50)
 
   const current = STEPS[step]
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  const visible = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const stepName = (s: (typeof STEPS)[number]) => s.label.replace(/^\d+\.\s*/, '')
+  // Rows missing a mandatory value of this step (the live "Only rows with problems" filter and the "… rows · N with problems" count).
+  const problemRows = useMemo(() => {
+    const keys = new Set(current.columns.map(([k]) => k).filter((k) => MANDATORY.has(k)))
+    return new Set(rows.flatMap((r, i) => ([...keys].some((k) => !(r[k] ?? '').trim()) ? [i] : [])))
+  }, [rows, current])
+  const shownIdx = useMemo(() => {
+    const q = rowSearch.trim().toLowerCase()
+    return rows.flatMap((r, i) => ((!q || (r.ref ?? '').toLowerCase().includes(q) || (r.label ?? '').toLowerCase().includes(q)) && (!problemsOnly || problemRows.has(i)) ? [i] : []))
+  }, [rows, rowSearch, problemsOnly, problemRows])
+  const pages = Math.max(1, Math.ceil(shownIdx.length / pageSize))
+  const visibleIdx = shownIdx.slice(page * pageSize, (page + 1) * pageSize)
+  const doneCount = STEPS.filter((s) => confirmed.has(s.key)).length
+  const pct = Math.round((doneCount / STEPS.length) * 100)
+  const badge = parse.isPending || commit.isPending ? 'Processing' : rows.length === 0 ? 'Waiting for file' : doneCount === STEPS.length ? 'Ready to create' : confirmed.has(current.key) ? 'Confirmed' : 'In progress'
   const warehouses = init.data?.warehouses ?? []
   const effectiveWarehouse = warehouseId || String(warehouses[0]?.id ?? '')
 
@@ -168,7 +186,7 @@ export function ProductImportWizard() {
     }
     setConfirmed((prev) => new Set(prev).add(current.key))
     setNotice({ tone: 'success', text: `${current.label} confirmed.` })
-    if (step < STEPS.length - 1) {
+    if (autoAdvance && step < STEPS.length - 1) {
       setStep(step + 1)
       setPage(0)
     }
@@ -211,6 +229,18 @@ export function ProductImportWizard() {
     } finally {
       setDownloading('')
     }
+  }
+
+  // Live "Clear Staged": nothing staged -> a note; otherwise a confirm, then the rows, step, confirmations and staged file are dropped (local only).
+  function clearStaged() {
+    if (rows.length === 0) return setNotice({ tone: 'info', text: 'Nothing is staged.' })
+    if (!window.confirm(`Remove all ${rows.length} staged rows? This cannot be undone.`)) return
+    setRows([])
+    setStep(0)
+    setPage(0)
+    setConfirmed(new Set())
+    setSaved({ file: '', name: '' })
+    setNotice({ tone: 'success', text: 'Staged rows cleared.' })
   }
 
   function exportStaged() {
@@ -286,11 +316,14 @@ export function ProductImportWizard() {
                 <button type="button" onClick={exportStaged} disabled={rows.length === 0} className={`${btn} border border-border text-text hover:bg-surface-hover`}>
                   <FileSpreadsheet size={14} /> Export Staged
                 </button>
+                <button type="button" onClick={clearStaged} className={`${btn} border border-danger/60 text-danger hover:bg-danger-bg`}>
+                  <Trash2 size={14} /> Clear Staged
+                </button>
               </div>
               <p className="text-xs text-text-faint">
-                Mandatory: Ref, Label, ZRA Class Code, ZRA Qty Unit Code, ZRA Pkg Unit Code, Opening Stock, VAT Src Code, Price Type.
+                Mandatory: Ref, Label, ZRA Class Code, ZRA Qty Unit Code, ZRA Pkg Unit Code, Opening Stock, VAT Src Code, Price Type. CSV / XLSX / XLS, max 10 MB.
                 <br />
-                Multiple UOM lines format: PACK:BASE:FACTOR:PRICE:BARCODE:NOTE | PACK:BASE:FACTOR. A row whose Ref already exists updates that product.
+                Multiple UOM Lines format: PACK:BASE:FACTOR:PRICE:BARCODE:NOTE | PACK:BASE:FACTOR
               </p>
             </div>
           )}
@@ -320,6 +353,10 @@ export function ProductImportWizard() {
                 <option value="0">Disabled — create locally only</option>
               </select>
             </label>
+            <label className="flex items-center gap-2 text-xs text-text">
+              <input type="checkbox" checked={autoAdvance} onChange={(e) => setAutoAdvance(e.target.checked)} />
+              Go to the next step automatically after confirming
+            </label>
             <p className="text-xs text-text-faint">Opening Stock is counted in the packaging unit; it is converted to base units via the UOM factor.</p>
             {init.isError && <p className="text-xs text-danger">{init.error instanceof Error ? init.error.message : 'Could not load the wizard settings.'}</p>}
           </div>
@@ -348,6 +385,21 @@ export function ProductImportWizard() {
         </Card>
       )}
 
+      <Card className="!h-auto space-y-2" aria-live="polite">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${badge === 'Ready to create' || badge === 'Confirmed' ? 'bg-success-bg text-success-fg' : 'bg-brand/15 text-brand'}`}>
+            {badge === 'Processing' ? <LoaderCircle size={12} className="animate-spin" /> : badge === 'Waiting for file' ? <Upload size={12} /> : <CheckCircle2 size={12} />} {badge}
+          </span>
+          <span className="font-semibold text-text!">
+            Now on step {step + 1} of {STEPS.length} — {stepName(current)}
+          </span>
+          <span className="ml-auto text-xs text-text-muted">
+            {doneCount} of {STEPS.length} steps confirmed · {pct}%{rows.length ? ` · ${rows.length} rows` : ''}
+          </span>
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-hover" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Wizard progress">
+          <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${pct}%` }} />
+        </div>
       <div className="flex flex-wrap gap-2">
         {STEPS.map((s, i) => (
           <button
@@ -363,10 +415,64 @@ export function ProductImportWizard() {
           </button>
         ))}
       </div>
+      </Card>
 
       <Card className="!h-auto !p-0 overflow-hidden">
         <div className="px-4 py-3 border-b border-border text-sm font-semibold text-text!">
-          Step {step + 1}: {current.label} — inline edit rows below
+          Step {step + 1}: {stepName(current)} — edit rows inline
+        </div>
+        <div className="flex flex-wrap items-center gap-3 px-4 py-2 border-b border-border">
+          <input
+            value={rowSearch}
+            onChange={(e) => {
+              setRowSearch(e.target.value)
+              setPage(0)
+            }}
+            placeholder="Search ref or label…"
+            aria-label="Search ref or label"
+            className={`${inputCls} !w-64`}
+          />
+          <label className="flex items-center gap-1.5 text-xs text-text">
+            <input
+              type="checkbox"
+              checked={problemsOnly}
+              onChange={(e) => {
+                setProblemsOnly(e.target.checked)
+                setPage(0)
+              }}
+            />
+            Only rows with problems
+          </label>
+          {rows.length > 0 && (
+            <span className="text-xs text-text-muted">
+              {shownIdx.length} of {rows.length} rows · {problemRows.size} with problems
+            </span>
+          )}
+          <div className="ml-auto flex items-center gap-2 text-xs text-text-muted">
+            <span>Rows</span>
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value))
+                setPage(0)
+              }}
+              aria-label="Rows per page"
+              className={`${inputCls} !w-auto`}
+            >
+              {PAGE_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <button type="button" aria-label="Previous page" disabled={page === 0 || rows.length === 0} onClick={() => setPage(page - 1)} className="px-2 py-1 rounded border border-border disabled:opacity-40">
+              ‹
+            </button>
+            <span className="tabular-nums">{rows.length === 0 ? '0 / 0' : `${page + 1} / ${pages}`}</span>
+            <button type="button" aria-label="Next page" disabled={page >= pages - 1 || rows.length === 0} onClick={() => setPage(page + 1)} className="px-2 py-1 rounded border border-border disabled:opacity-40">
+              ›
+            </button>
+          </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -386,12 +492,12 @@ export function ProductImportWizard() {
               {rows.length === 0 ? (
                 <tr>
                   <td colSpan={current.columns.length + 2} className="px-3 py-6 text-center text-text-faint italic">
-                    No staged rows. Upload a file first.
+                    No staged rows. Upload a file above to start.
                   </td>
                 </tr>
               ) : (
-                visible.map((row, i) => {
-                  const index = page * PAGE_SIZE + i
+                visibleIdx.map((index) => {
+                  const row = rows[index]
                   return (
                     <tr key={index} className="border-b border-border last:border-0 align-top">
                       <td className="px-3 py-1.5 text-text-muted tabular-nums">{index + 1}</td>
@@ -425,17 +531,6 @@ export function ProductImportWizard() {
           <button type="button" onClick={handleCommit} disabled={rows.length === 0 || commit.isPending} className={`${btn} bg-brand text-white hover:bg-brand-hover`}>
             {commit.isPending && <LoaderCircle size={14} className="animate-spin" />} Create Products
           </button>
-          {pages > 1 && (
-            <div className="flex items-center gap-2 text-xs text-text-muted">
-              <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} className="px-2 py-1 rounded border border-border disabled:opacity-40">
-                ‹
-              </button>
-              Rows {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, rows.length)} of {rows.length}
-              <button type="button" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} className="px-2 py-1 rounded border border-border disabled:opacity-40">
-                ›
-              </button>
-            </div>
-          )}
           <span className="ml-auto text-xs text-text-faint">
             Step {step + 1} of {STEPS.length}
           </span>

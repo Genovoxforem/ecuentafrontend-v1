@@ -8,7 +8,7 @@ import { ROUTES } from '../../../routes'
 import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
 import { useAssetOptions, useCreateAsset, useSupplierLines } from '../assetList.data'
 import { METHOD_LABEL, MODE_LABEL, fmtDate, int, money, num, round2, type AcqMode, type AssetTypeOption, type DepMethod, type SupplierLine } from '../assetModels'
-import { Banner, DynamicForm, EmptyState, NoticeStrip, PageHeading, AssetSubNav } from './AssetUi'
+import { Banner, DynamicForm, EmptyState, NoticeStrip, PageHeading, PagerFooter, PerPageSelect, AssetSubNav } from './AssetUi'
 import { assetViewPath, GHOST_BTN, PRIMARY_BTN, failureText, useDebounced, useNotice, visibleValues, type FormItem, type FormValues } from '../assetUiHelpers'
 
 const STEPS = ['Source', 'Details', 'Depreciation', 'Review']
@@ -20,12 +20,25 @@ const MODE_TEXT: Record<AcqMode, string> = {
 
 function InvoicePicker({ selected, onPick }: { selected: SupplierLine | null; onPick: (line: SupplierLine) => void }) {
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [per, setPer] = useState(10)
   const q = useDebounced(search)
-  const lines = useSupplierLines(q)
+  const lines = useSupplierLines(q, page, per)
   const items = lines.data?.items ?? []
+  const pg = lines.data?.pagination
+  // Live (asset/js/new.js on the AcwsList component): rows per page 10 / 25 / 50 on the top bar, the search with a Clear button on the
+  // row under it, the "1–N of N" pager under the rows (shown only when there are rows).
   return (
     <div className="mt-4 space-y-3">
-      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search invoice ref, supplier, product…" aria-label="Search supplier invoice lines" className={inputClasses} />
+      <div className="flex justify-end">
+        <PerPageSelect value={per} options={[10, 25, 50]} onChange={(n) => { setPer(n); setPage(1) }} />
+      </div>
+      <div className="flex items-center gap-2">
+        <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder="Search invoice ref, supplier, product…" aria-label="Search supplier invoice lines" className={inputClasses} />
+        <button type="button" title="Clear all filters" className={`${GHOST_BTN} shrink-0`} onClick={() => { setSearch(''); setPage(1) }}>
+          <span aria-hidden="true">×</span> Clear
+        </button>
+      </div>
       {lines.isLoading && <p className="text-sm text-text-muted">Loading invoice lines…</p>}
       {lines.isError && <p className="text-sm text-danger">{failureText(lines.error, 'Could not load the invoice lines.')}</p>}
       {lines.data && items.length === 0 && <EmptyState title="No invoice lines">No unlinked supplier invoice lines found.</EmptyState>}
@@ -59,6 +72,7 @@ function InvoicePicker({ selected, onPick }: { selected: SupplierLine | null; on
               ))}
             </tbody>
           </table>
+          {pg && <PagerFooter page={pg.page} pages={Math.max(1, pg.pages)} total={pg.total} perPage={pg.limit} setPage={setPage} />}
         </div>
       )}
     </div>

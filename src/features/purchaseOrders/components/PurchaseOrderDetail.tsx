@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AddEventModal } from '../../agenda/components/AddEventModal'
 import { SendPurchaseOrderEmailModal } from './SendPurchaseOrderEmailModal'
+import { OrderInvoicesDialog } from './OrderInvoicesDialog'
 import {
   FileSignature,
   X,
@@ -56,6 +57,7 @@ import {
 import { PO_BASE } from '../purchaseOrderFapi'
 import { ReceiveGoodsForm } from './ReceiveGoodsForm'
 import { RecordNotesTab } from '../../contracts/components/ContractTabs'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 const selectCls = 'text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5 w-full'
 
@@ -94,6 +96,7 @@ function ActionButtons({ id, socid }: { id: string; socid: number | null }) {
   const { data } = usePurchaseOrderCard(id)
   const actions = data?.actions
   const [showSendEmail, setShowSendEmail] = useState(false)
+  const [showInvoices, setShowInvoices] = useState(false)
   const lifecycle = usePurchaseOrderLifecycle()
   const [lifecycleError, setLifecycleError] = useState('')
 
@@ -155,10 +158,11 @@ function ActionButtons({ id, socid }: { id: string; socid: number | null }) {
         </button>
       )}
       {actions.canCreateBill && (
-        <Link to={ROUTES.vendorInvoiceCreate} className={btnCls}>
+        <button type="button" onClick={() => setShowInvoices(true)} className={btnCls}>
           <ReceiptText size={14} /> Create Invoice
-        </Link>
+        </button>
       )}
+      {showInvoices && <OrderInvoicesDialog id={id} orderRef={data?.ref ?? id} supplier={data?.thirdPartyName ?? ''} onClose={() => setShowInvoices(false)} />}
       {actions.canClassifyBilled && (
         <button type="button" disabled={classifyBilled.isPending} onClick={() => classifyBilled.mutate(id)} className={btnCls}>
           {classifyBilled.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <FileCheck2 size={14} />} Classify Billed
@@ -245,9 +249,9 @@ function LinkedFilesSection({ id }: { id: string }) {
         <ul className="space-y-1.5">
           {linkedFiles.map((f) => (
             <li key={f.name}>
-              <a href={f.url} target="_blank" rel="noreferrer" className="text-sm text-brand hover:underline">
+              <BackendFileLink href={f.url} target="_blank" rel="noreferrer" className="text-sm text-brand hover:underline">
                 {f.name}
-              </a>
+              </BackendFileLink>
             </li>
           ))}
         </ul>
@@ -631,17 +635,17 @@ function DocumentsTab({ id }: { id: string }) {
                 {rows.map((doc) => (
                   <tr key={doc.url} className="border-b border-border last:border-0">
                     <td className="py-2 pr-3">
-                      <a href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                      <BackendFileLink href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" className="text-brand hover:underline">
                         {doc.name}
-                      </a>
+                      </BackendFileLink>
                     </td>
                     <td className="py-2 pr-3 text-text-muted">{doc.size}</td>
                     <td className="py-2 text-text-muted">{doc.date}</td>
                     <td className="py-2 pl-3">
                       <div className="flex items-center justify-center gap-2">
-                        <a href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text">
+                        <BackendFileLink href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text">
                           <Eye size={14} />
-                        </a>
+                        </BackendFileLink>
                       </div>
                     </td>
                   </tr>
@@ -922,6 +926,8 @@ export function PurchaseOrderDetail() {
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {data.statusLabel && <span className="rounded-full bg-surface-alt border border-border px-3 py-1 text-xs font-medium text-text">{data.statusLabel}</span>}
+            {/* live card-spa-v2.js: a "Billed" badge beside the status when the order is classified billed */}
+            {data.billed && <span className="rounded-full bg-neutral-bg border border-border px-3 py-1 text-xs font-medium text-neutral-fg">Billed</span>}
             <Link to={ROUTES.purchaseOrderList} className="p-2 rounded-md text-text-faint hover:bg-surface-hover hover:text-text">
               <X size={16} />
             </Link>

@@ -85,7 +85,7 @@ function matchesFilter(user: UserRow, filter: FilterValue) {
 // Deterministic (hash of login, not random) so the same user always gets the
 // same color across renders/reloads, cycling through a fixed palette rather
 // than every avatar being the same flat teal.
-const AVATAR_COLORS = ['bg-purple-500', 'bg-teal-500', 'bg-rose-500', 'bg-blue-500', 'bg-amber-500', 'bg-emerald-500', 'bg-indigo-500', 'bg-pink-500']
+const AVATAR_COLORS = ['bg-purple-600', 'bg-teal-700', 'bg-rose-600', 'bg-blue-600', 'bg-amber-700', 'bg-emerald-700', 'bg-indigo-600', 'bg-pink-600']
 function avatarColorFor(login: string) {
   let hash = 0
   for (let i = 0; i < login.length; i++) hash = (hash * 31 + login.charCodeAt(i)) | 0

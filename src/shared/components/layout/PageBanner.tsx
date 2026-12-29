@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LayoutGrid, Plus } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import type { NavItem, NavSection } from '../../../features/navTypes'
 import { ROUTES } from '../../../routes'
 import { useTheme, usesBlueLayout, type Theme } from '../../../context/ThemeContext'
@@ -18,7 +18,7 @@ const BANNER_ROUTES: BannerRoute[] = Object.entries(ROUTES)
   .reduce<BannerRoute[]>((routes, [key, path]) => {
     const normalizedKey = key.toLowerCase()
     if (normalizedKey.includes('create') || normalizedKey.includes('edit')) return routes
-    if (normalizedKey.includes('list') || VENDOR_INVOICE_VIEW_KEYS.test(key) || key === 'bankingAccounts' || key === 'loanProducts') routes.push({ key, path, kind: 'list' })
+    if (normalizedKey.includes('list') || VENDOR_INVOICE_VIEW_KEYS.test(key) || key === 'bankingAccounts' || key === 'loanProducts' || key === 'invoiceAbandoned') routes.push({ key, path, kind: 'list' })
     return routes
   }, [])
   .sort((a, b) => b.path.split('/').length - a.path.split('/').length)
@@ -42,10 +42,12 @@ const CREATE_PATH_OVERRIDES: Record<string, string> = {
 const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
   // the workspace list has its own "+ New warehouse" in the toolbar
   warehouseList: [],
+  // live Operations - Ledger has its own "+ New transaction" in the title bar (the page draws it)
+  ledgerList: [],
   // compta/facture/list.php's title bar: "New Quick Invoice", "New Detailed Invoice" and, since the server update of 30 Nov 2026, "New Commercial Invoice" (the ZRA
   // commercial invoice wizard, card-wizard.php?type=9).
-  // The live Tasks page has one "+ New task" button.
-  projectTaskList: [{ label: 'New Task', path: ROUTES.projectTaskCreate }],
+  // The live Tasks page has one "+ New task" button, in its toolbar (it needs a project picked in the filter and opens a dialog): the page draws it.
+  projectTaskList: [],
   // Live projet/app.php #list / #leads / #list/open and fourn/commande/list.php (14 Dec 2026): the classic button wording.
   projectList: [{ label: 'New project', path: ROUTES.projectCreate }],
   projectOpenLeadsList: [{ label: 'New project', path: ROUTES.projectCreate }],
@@ -57,14 +59,15 @@ const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
   supplierProposalList: [{ label: 'New Supplier Proposal', path: ROUTES.supplierProposalCreate }],
   // the ticket list's own tab row and toolbar carry "+ New ticket" (live ticket/app.php)
   ticketList: [],
-  // custom/zra/rebate_list.php's title bar: "Sync selected to ZRA" (drawn by the page) and "New Rebate" (checked live 11 Dec 2026)
-  rebateInvoiceList: [{ label: 'New Rebate', path: ROUTES.rebateInvoiceCreate }],
+  // custom/zra/rebate_list.php's title bar is "Sync selected to ZRA" then "New Rebate" (checked live 11 Dec 2026); the page draws both, in that order
+  rebateInvoiceList: [],
   invoiceList: [
     { label: 'New Quick Invoice', path: ROUTES.invoiceCreateQuick },
     { label: 'New Detailed Invoice', path: ROUTES.invoiceCreate },
     { label: 'New Commercial Invoice', path: ROUTES.zraCommercialInvoice },
   ],
-  // The Abandoned menu entry opens the same list (list.php?search_status=3), so the same three buttons.
+  // The Abandoned menu entry opens the same list (list.php?search_status=3), so the same three buttons (its key has no "list" in it, so
+  // BANNER_ROUTES names it; before 28 Dec 2026 the buttons never showed there).
   invoiceAbandoned: [
     { label: 'New Quick Invoice', path: ROUTES.invoiceCreateQuick },
     { label: 'New Detailed Invoice', path: ROUTES.invoiceCreate },
@@ -91,8 +94,10 @@ const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
   vendorContactList: [{ label: 'New contact', path: ROUTES.vendorContactCreate }],
   // compta/bank/list.php "New" (newecuenta 14 Dec 2026)
   bankingAccounts: [{ label: 'New', path: ROUTES.bankingNewAccount }],
-  // The customer group page has one button, "+ Customer Group", which the page puts in the banner itself; no generic "New …" here.
+  // The customer group page has one button, "+ New customer group", which the page puts in the banner itself; no generic "New …" here.
   customerGroupList: [],
+  // Freight invoices has one "+ New freight invoice" button, which the page puts in the banner itself (a generic one doubled it, 28 Dec 2026).
+  freightInvoiceList: [],
   // Products & Services has one "+ New" button, which the page puts in the banner itself.
   productList: [],
   serviceList: [],
@@ -103,7 +108,24 @@ const BANNER_ACTIONS: Record<string, Array<{ label: string; path: string }>> = {
 // The nav menu's own crumb for a route is sometimes too generic next to the
 // page's name (the classic page's own title) — this wins over that crumb
 // for the routes listed here.
+// Titles that follow the query string: live Agenda's Events / New Event / List entries all open the one "Event Workspace" page
+// (comm/action/workspace/index.php), while Calendar (no view, or view=calendar) is the calendar.
+function queryTitle(routeKey: string | undefined, search: string): string | undefined {
+  if (routeKey === 'agenda' && /(?:^|[?&])(?:view=(?:recent|list)|new=1)(?:&|$)/.test(search)) return 'Event Workspace'
+  return undefined
+}
+
 const TITLE_OVERRIDES: Record<string, string> = {
+  // the live menu entry "New task" opens the Tasks page (projet/app.php#tasks)
+  projectTaskCreate: 'Project Task List',
+  // the live Users > Activitieslist page heading (compta/resultat/task_activity-kanban.php)
+  activitiesDetail: 'Task / Activities',
+  // the live comm/card.php heading
+  customerCard: 'Customers Information Details',
+  // the live margin/tabs/thirdpartyMargins.php heading
+  customerMargins: 'Margin details',
+  // the live card (societe/card.php) is titled "Third-party"
+  customerDetail: 'Third-party',
   // the live Warehouse Workspace has one heading for all its tabs
   warehouseDashboard: 'Warehouse Workspace',
   warehouseList: 'Warehouse Workspace',
@@ -131,7 +153,10 @@ const TITLE_OVERRIDES: Record<string, string> = {
   supplierProposalStats: 'Vendor proposals statistics',
   // the classic ZRA pages' own headings (newecuenta, 11 Dec 2026); the menu labels differ
   zraImport: 'ZRA ASYCUDA Import Items',
-  asycudaPurchase: 'Create Asycuda purchase invoice',
+  asycudaPurchase: 'ASYCUDA Import Invoices',
+  zraPurchaseWizard: 'Create invoice from ZRA purchase',
+  asycudaPurchaseWizard: 'Create invoice from ASYCUDA import',
+  zraUnuploadedStockMovements: 'Stock Movements — ZRA Upload',
   zraCommercialInvoice: 'New invoice - Wizard',
   zraInvoiceDetails: 'ZRA Sales List',
   zraPendingSales: 'Pending Sales',
@@ -146,15 +171,16 @@ const TITLE_OVERRIDES: Record<string, string> = {
   zraUnuploadedProducts: 'Un-uploaded Products/Services',
   zraPrincipals: 'RVAT transactions',
   // the classic Products pages' own headings (newecuenta, 11 Dec 2026)
-  lotsSerials: 'List of lot/serials',
+  lotsSerials: 'Warehouse Workspace', // live Products > Lots/Serials opens the workspace Lots tab
   variantAttributes: 'Variant attributes for products',
   productStats: 'Statistics',
   serviceStats: 'Statistics',
   // the classic Warehouses pages' own headings (newecuenta, 11 Dec 2026)
   inventoryList: 'Inventories',
   inventoryCreate: 'Inventories',
-  landedCostCreate: 'Create Landed Cost',
-  landedCostList: 'List Landed Cost',
+  // live page titles since the 29 Dec 2026 rebuild (expensereport/landedcostbilled.php, fourn/facture/landedcostlist.php)
+  landedCostCreate: 'Landed Cost',
+  landedCostList: 'Landed Cost List',
   shipmentList: 'Shipment',
   shipmentDraft: 'List of shipments',
   shipmentValidated: 'List of shipments',
@@ -185,6 +211,8 @@ const TITLE_OVERRIDES: Record<string, string> = {
   contractList: 'List of contracts',
   // contact/index.php (both contact list menu entries open it)
   contactList: 'Contacts/Addresses',
+  // contact/card.php?action=create opens the same list with the New contact drawer
+  contactCreate: 'Contacts/Addresses',
   // compta/facture/invoicetemplate_list.php titles itself "Recurring invoices" since the Dec 2026 update
   invoiceTemplates: 'Recurring invoices',
   contractServices: 'List of services',
@@ -193,7 +221,8 @@ const TITLE_OVERRIDES: Record<string, string> = {
   orderStats: "Order's statistics",
   quotationStats: "Quotation's statistics",
   // compta/facture/stats/index.php titles itself "Statistics"
-  invoiceStats: 'Statistics',
+  // compta/facture/stats/index.php heading (28 Dec 2026)
+  invoiceStats: 'Customers invoices statistics',
   // compta/paiement/list.php titles itself "Payments received" (10 Dec 2026)
   paymentsList: 'Payments received',
   // compta/paiement/rapport.php: "Payments reports for <year>" (the JSON's title), the current year when the page opens
@@ -202,11 +231,14 @@ const TITLE_OVERRIDES: Record<string, string> = {
   productList: 'Products & Services',
   // the Service List menu entry opens that same page
   serviceList: 'Products & Services',
-  // societe/new_card.php (customer groups) titles itself "Customer Group List" (checked 4 Dec 2026).
-  customerGroupList: 'Customer Group List',
-  // create and edit open as a panel over the list, so the page behind keeps the list title
-  customerGroupCreate: 'Customer Group List',
-  customerGroupEdit: 'Customer Group List',
+  // societe/new_card.php (customer groups workspace, societe/js/customer-groups-ws.js) titles every view "Customer groups" (newecuenta 28 Dec 2026).
+  customerGroupList: 'Customer groups',
+  customerGroupCreate: 'Customer groups',
+  customerGroupEdit: 'Customer groups',
+  customerGroupDetail: 'Customer groups',
+  // compta/facture/freight-invoice-list.php and freight-invoice.php (newecuenta 28 Dec 2026)
+  freightInvoiceList: 'Freight invoices',
+  freightInvoiceCreate: 'New freight invoice',
   // commande/salesorder/index_v2.php heads itself "New Sales Order" (newecuenta 10 Dec 2026)
   orderCreate: 'New Sales Order',
   // the live create pages head themselves this way (newecuenta 10 Dec 2026)
@@ -223,12 +255,39 @@ const TITLE_OVERRIDES: Record<string, string> = {
   productTags: 'Products/Services tags/categories area',
   // accountancy/ledger_dashboard.php titles itself "Ledger overview"; the by-account report keeps its classic title.
   ledgerDashboard: 'Ledger overview',
+  // the redesigned compta/resultat/index.php heading (menu MenuReportInOut)
+  ledgerReportingArea: 'Income and expenses',
+  // the redesigned accountancy/bookkeeping/list.php heading (menu Journals)
+  ledgerList: 'Operations - Ledger',
+  // the redesigned accountancy/closure/workspace.php heading
+  ledgerCreateFinancialClosure: 'Financial closure',
+  ledgerFinancialClosureList: 'Financial closure',
+  // live compta/stats/index.php opens custom/reports/sales_turnover.php ("Sales Turnover")
+  ledgerReportTurnover: 'Sales Turnover',
+  // the live fourn/commande/purchaseorder/index_v2.php title
+  purchaseOrderCreate: 'New Purchase Order',
+  // the live fourn/facture/purchase.php?action=create title
+  vendorInvoiceCreateQuick: 'New purchase invoice',
+  // the live loan/card.php?action=create title (both menus open it)
+  bankingNewLoan: 'New Loan',
+  ledgerLoanCreate: 'New Loan',
+  // every binding menu entry opens the live accountancy/workspace/index.php ("Accounting Workspace")
+  ledgerCustomerBindingIndex: 'Accounting Workspace',
+  ledgerCustomerBindingToDispatch: 'Accounting Workspace',
+  ledgerCustomerBindingDispatched: 'Accounting Workspace',
+  ledgerVendorBindingIndex: 'Accounting Workspace',
+  ledgerVendorBindingToDispatch: 'Accounting Workspace',
+  ledgerVendorBindingDispatched: 'Accounting Workspace',
+  ledgerExpenseReportBindingIndex: 'Accounting Workspace',
+  ledgerExpenseReportBindingToDispatch: 'Accounting Workspace',
+  ledgerExpenseReportBindingDispatched: 'Accounting Workspace',
   // userprofile/list.php, the page the live Users Dashboard menu entry opens, is titled "Employees".
   usersDashboard: 'Employees',
   userDetail: 'Employees',
   // the classic Users pages' own headings (newecuenta 12 Dec 2026): user/group/list.php, holiday/list.php
   userGroupList: 'List of groups',
   leaveList: 'Holiday Management',
+  hrmMonthlyStatement: 'Monthly statement',
   ledgerByAccount: 'Operations - View By Accounting Account (Ledger)',
   kitchenBeverageOrders: 'Beverage Order Management',
   kitchenOrderManagement: 'Kitchen Order Management',
@@ -345,6 +404,7 @@ interface HoistedAction {
 
 export function PageBanner({ sections, pathname }: { sections: NavSection[]; pathname: string }) {
   const { theme } = useTheme()
+  const { search } = useLocation()
   const isDetail = isDetailPagePath(pathname)
   const route = useMemo(() => (isDetail ? DETAIL_BANNER_ROUTES : BANNER_ROUTES).find((entry) => routeMatches(entry.path, pathname)), [isDetail, pathname])
   const appRoute = useMemo(() => {
@@ -357,7 +417,7 @@ export function PageBanner({ sections, pathname }: { sections: NavSection[]; pat
     const wildcards = (path: string) => path.split('/').filter((part) => part.startsWith(':')).length
     return matches.reduce((best, entry) => (wildcards(entry[1]) < wildcards(best[1]) ? entry : best))
   }, [pathname])
-  const breadcrumb = useMemo(() => buildBreadcrumb(sections, pathname), [sections, pathname])
+  const breadcrumb = useMemo(() => buildBreadcrumb(sections, pathname, search), [sections, pathname, search])
   // The page's own title row, absorbed into the banner (see bannerHeading.ts).
   const [adoptedTitle, setAdoptedTitle] = useState<string | null>(null)
   const [hoisted, setHoisted] = useState<HoistedAction[]>([])
@@ -375,7 +435,7 @@ export function PageBanner({ sections, pathname }: { sections: NavSection[]; pat
     : routeKey
       ? routeKey.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/^[a-z]/, (c) => c.toUpperCase()).trim()
       : pathname.split('/').filter(Boolean).at(-1)?.replace(/[-_]/g, ' ') ?? 'Workspace'
-  const title = (routeKey && TITLE_OVERRIDES[routeKey]) || (crumb && !/^list$/i.test(crumb)
+  const title = queryTitle(routeKey, search) || (routeKey && TITLE_OVERRIDES[routeKey]) || (crumb && !/^list$/i.test(crumb)
     ? crumb
     : route
       ? routeTitle(route.key, route.kind)

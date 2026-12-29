@@ -38,6 +38,7 @@ import {
   useGenerateQuotationDoc,
 } from '../quotationDetail.queries'
 import { TABS, type TabKey, InfoRow } from './QuotationDetailShared'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 const LazyTabRenderer = lazy(() => import('./QuotationDetailTabs').then(m => ({ default: m.LazyTabRenderer })))
 
@@ -214,9 +215,9 @@ function LinkedFilesSection({ id }: { id: string }) {
         <ul className="space-y-1.5">
           {linkedFiles.map((f) => (
             <li key={f.name}>
-              <a href={f.url} target="_blank" rel="noreferrer" className="text-sm text-brand hover:underline">
+              <BackendFileLink href={f.url} target="_blank" rel="noreferrer" className="text-sm text-brand hover:underline">
                 {f.name}
-              </a>
+              </BackendFileLink>
             </li>
           ))}
         </ul>

@@ -8,6 +8,7 @@ import { StatusTabs, matchesStatus, type StatusTab } from '../../../shared/compo
 import { Tooltip } from '../../../shared/components/Tooltip'
 import { ProjectTabs } from './ProjectTabs'
 import { useProjectsList, type ProjectListFilter, type ProjectRow } from '../projects.queries'
+import { useProjectBoot } from '../projectApp.data'
 import { ROUTES } from '../../../routes'
 
 const STATUS_BADGE: Record<string, string> = {
@@ -142,18 +143,26 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-// Data merged from two sources (see projects.queries.ts): projet/fapi/projects.php. The table is the shared DataTable (browser mode). The live
-// list also has "Only projects I am contact of", the filters Follow opportunity / Follow tasks / Bill time / Project contact / Sales representative /
-// Tag, and the columns Usage / Tasks / Modified; the list rows from the API carry none of those, so they are not drawn (listed in the gaps sheet).
+// A lead row: the project follows an opportunity (is_lead; an older answer without it: it has an opportunity status).
+const isLeadRow = (p: ProjectRow) => p.isLead ?? !!p.opportunity
+
+// Data from projet/fapi/projects.php (see projects.queries.ts); the table is the shared DataTable (browser mode). As the live list
+// (projet/js/app-list.js): List open projects (#list/open) is the same list opened on "Not closed"; Leads (#leads) is the lead projects, opened
+// on "Not closed" with the Opportunity status filter set to "Open opportunity (not won/lost)"; "Only projects I am contact of" asks the server
+// again with mine=1. The live filters Follow opportunity / Follow tasks / Bill time / Project contact / Sales representative / Tag and the
+// columns Usage / Tasks / Modified are not drawn: the list rows from the API carry none of those.
 export function ProjectsListPage({ filter, title }: { filter: ProjectListFilter; title: string }) {
-  const { data, isLoading, isError, error } = useProjectsList(filter)
-  const [tab, setTab] = useState('')
+  const [mine, setMine] = useState(false)
+  const { data, isLoading, isError, error } = useProjectsList('all', mine)
+  const [tab, setTab] = useState(filter === 'all' ? '' : '99')
   const [panelOpen, setPanelOpen] = useState(false)
-  const [adv, setAdv] = useState<AdvancedFilters>(NO_FILTERS)
+  const [adv, setAdv] = useState<AdvancedFilters>(filter === 'openLeads' ? { ...NO_FILTERS, oppStatus: 'openedopp' } : NO_FILTERS)
   const [shown, setShown] = useColumnChoice('ecuenta.projects.list.columns', ALL_COLUMNS, DEFAULT_COLUMNS)
 
-  const items = useMemo(() => data?.items ?? [], [data])
-  const oppLabels = useMemo(() => [...new Set(items.map((p) => p.opportunity?.label).filter((l): l is string => !!l))], [items])
+  const items = useMemo(() => (data?.items ?? []).filter((p) => filter !== 'openLeads' || isLeadRow(p)), [data, filter])
+  // the live Opportunity status filter lists every status of the module (boot opp_statuses), not only the ones in the rows
+  const boot = useProjectBoot().data
+  const oppLabels = useMemo(() => boot?.opp_statuses.map((o) => o.label) ?? [...new Set(items.map((p) => p.opportunity?.label).filter((l): l is string => !!l))], [boot, items])
   const rows = useMemo(() => items.filter((p) => matchesStatus(TABS, tab, p.statusCode) && matchesAdvanced(p, adv)), [items, tab, adv])
   const advancedCount = Object.values(adv).filter(Boolean).length
   const has = (key: string) => shown.includes(key)
@@ -187,7 +196,7 @@ export function ProjectsListPage({ filter, title }: { filter: ProjectListFilter;
     // -m-6 + flex-1 flex-col: same pattern as ThirdPartyList.tsx.
     <div className="-m-6 flex-1 flex flex-col min-h-0">
       <div className="flex-1 flex flex-col min-h-0 space-y-4 px-6 py-4">
-        <ProjectTabs view={filter === 'openLeads' ? 'leads' : 'list'} title={filter === 'openProjects' ? title : undefined} />
+        <ProjectTabs view={filter === 'openLeads' ? 'leads' : 'list'} />
         {isError && <Card className="!h-auto !bg-danger-bg border-danger/40 text-danger-fg text-sm font-medium">{error instanceof Error ? error.message : 'Failed to load projects.'}</Card>}
 
         {panelOpen && (
@@ -236,15 +245,17 @@ export function ProjectsListPage({ filter, title }: { filter: ProjectListFilter;
           rows={isLoading ? undefined : rows}
           loading={isLoading}
           initialQuery={{ per: 25 }}
-          perPageOptions={[15, 25, 50, 100]}
+          perPageOptions={[10, 25, 50, 100, 250]}
           searchPlaceholder="Search ref, label, third party, description…"
           searchMatch={searchMatches}
           getRowId={(p) => String(p.id)}
-          emptyTitle={items.length === 0 ? 'No Data Available In Table' : 'No project matches'}
-          canClear={Boolean(tab || advancedCount)}
+          emptyTitle="No project matches"
+          emptyText="Create one with New project."
+          canClear={Boolean(tab || advancedCount || mine)}
           onClear={() => {
             setTab('')
             setAdv(NO_FILTERS)
+            setMine(false)
           }}
           leading={<StatusTabs tabs={TABS} value={tab} onChange={setTab} />}
           filters={
@@ -260,6 +271,9 @@ export function ProjectsListPage({ filter, title }: { filter: ProjectListFilter;
                 </button>
               </Tooltip>
               <ColumnPicker all={ALL_COLUMNS} shown={shown} onChange={setShown} />
+              <label className="flex items-center gap-2 whitespace-nowrap text-sm text-text">
+                <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only projects I am contact of
+              </label>
             </>
           }
           actions={

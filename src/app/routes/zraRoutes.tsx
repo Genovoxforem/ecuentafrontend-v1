@@ -21,6 +21,8 @@ const AsycudaPurchaseInvoiceModule = lazy(() => import('../../modules/zra/Asycud
 const RebateInvoicesModule = lazy(() => import('../../modules/zra/ZraRebateModules').then((m) => ({ default: m.RebateInvoicesModule })))
 const CreateRebateInvoiceModule = lazy(() => import('../../modules/zra/ZraRebateModules').then((m) => ({ default: m.CreateRebateInvoiceModule })))
 const ZraCommercialInvoiceModule = lazy(() => import('../../modules/zra/ZraCommercialInvoiceModule').then((m) => ({ default: m.ZraCommercialInvoiceModule })))
+const ZraPurchaseWizardModule = lazy(() => import('../../modules/zra/ZraPurchaseWizardModule').then((m) => ({ default: m.ZraPurchaseWizardModule })))
+const AsycudaPurchaseWizardModule = lazy(() => import('../../modules/zra/ZraPurchaseWizardModule').then((m) => ({ default: m.AsycudaPurchaseWizardModule })))
 const ZraDebitNotesModule =lazy(() => import('../../modules/zra/ZraDebitNotesModule').then((m) => ({ default: m.ZraDebitNotesModule })))
 
 // Routes of the zra area, rendered inside the app layout (see src/App.tsx).
@@ -176,6 +178,22 @@ export function zraRoutes() {
         element={
           <RouteBoundary>
             <CreateRebateInvoiceModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.zraPurchaseWizard}
+        element={
+          <RouteBoundary>
+            <ZraPurchaseWizardModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.asycudaPurchaseWizard}
+        element={
+          <RouteBoundary>
+            <AsycudaPurchaseWizardModule />
           </RouteBoundary>
         }
       />

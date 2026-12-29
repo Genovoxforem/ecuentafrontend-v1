@@ -126,6 +126,9 @@ export function StockMovementsView() {
 
 const NO_NONMOVING: NonMovingFilters = { ptype: '', categ: '', instock: '', q: '' }
 
+// Last sale as live prints it, "Dec 28, 2026" (the endpoint sends 2026-12-28)
+const saleDate = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : iso)
+
 export function NonMovingProductsView() {
   // null = the endpoint's own default period (live opens on 01/01 .. the 1st of the month), 'all' = every date
   const [period, setPeriod] = useState<ReportPeriod | 'all' | null>(null)
@@ -138,7 +141,7 @@ export function NonMovingProductsView() {
   const shown: ReportPeriod | null = period === 'all' ? null : (period ?? q.data?.period ?? null)
   const sum = (k: 'qty' | 'stock' | 'value') => rows.reduce((a, r) => a + (r[k] ?? 0), 0)
   const set = (k: keyof NonMovingFilters) => (v: string) => setF((cur) => ({ ...cur, [k]: v }))
-  const headers = ['Ref', 'Type', 'Label', 'Qty sold', 'Stock now', 'Stock value']
+  const headers = ['Ref', 'Type', 'Label', 'Qty sold', 'Stock now', 'Stock value', 'Last sale']
   return (
     <StockReportPage
       active="non-movement-stock"
@@ -159,7 +162,7 @@ export function NonMovingProductsView() {
       exportTitle="Non-moving products"
       getExportData={() => ({
         headers,
-        rows: rows.map((r) => [r.ref, r.typeLabel, r.label, qtyText(r.qty), r.stock == null ? '' : qtyText(r.stock), r.value == null ? '' : moneyText(r.value)]),
+        rows: rows.map((r) => [r.ref, r.typeLabel, r.label, qtyText(r.qty), r.stock == null ? '' : qtyText(r.stock), r.value == null ? '' : moneyText(r.value), saleDate(r.lastSale)]),
       })}
       filters={
         <>
@@ -202,7 +205,7 @@ export function NonMovingProductsView() {
       {q.isError && <ReportError error={q.error} onRetry={() => q.refetch()} />}
       {q.data && catalog.data && (
         <StockTable
-          columns={headers.map((label, i) => ({ label, right: i >= 3 }))}
+          columns={headers.map((label, i) => ({ label, right: i >= 3 && i <= 5 }))}
           rows={rows.map((r) => [
             <Link key="c5" to={product(r.id)} className="text-brand hover:underline">
               {r.ref}
@@ -212,6 +215,7 @@ export function NonMovingProductsView() {
             qtyText(r.qty),
             r.stock == null ? '' : <Signed key="c6" value={r.stock} />,
             r.value == null ? '' : <Signed key="c7" value={r.value} money />,
+            saleDate(r.lastSale),
           ])}
           empty={NOTHING}
         />

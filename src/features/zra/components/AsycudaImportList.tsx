@@ -85,9 +85,9 @@ function sortValue(row: AsycudaImportRow, key: SortKey): string | number {
 }
 
 const btnCls = {
-  primary: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-info text-white hover:opacity-90 disabled:opacity-60',
-  warning: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-warning text-white hover:opacity-90 disabled:opacity-60',
-  success: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-success text-white hover:opacity-90 disabled:opacity-60',
+  primary: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-sky-700 text-white hover:opacity-90 disabled:opacity-60',
+  warning: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-700 text-white hover:opacity-90 disabled:opacity-60',
+  success: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-green-700 text-white hover:opacity-90 disabled:opacity-60',
   danger: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-danger text-white hover:opacity-90 disabled:opacity-60',
 }
 
@@ -402,14 +402,15 @@ export function AsycudaImportList() {
                   <td className="px-3 py-2 text-sm">{row.seqNo}</td>
                   <RowCells row={row} />
                   <td className="px-3 py-2">
-                    <div className="flex flex-wrap gap-1.5">
+                    {/* five fixed slots (product box, Create product, Split, Approve, Cancel) so each button sits in the same place on every row */}
+                    <div className="grid grid-cols-[10rem_7.5rem_4.5rem_5.25rem_5rem] items-center gap-1.5">
                       {actions.kind === 'exact-match' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-warning-bg text-warning-fg whitespace-nowrap">
+                        <span className="col-span-2 inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium bg-warning-bg text-warning-fg whitespace-nowrap">
                           Product Already Exists
                         </span>
                       )}
                       {actions.kind === 'similar-matches' && row.buttons.suggestions && (
-                        <button type="button" onClick={() => setSuggestionsRow(row)} className={btnCls.primary}>
+                        <button type="button" onClick={() => setSuggestionsRow(row)} className={`${btnCls.primary} col-span-2 justify-center`}>
                           <SearchIcon size={12} /> View Suggestions
                         </button>
                       )}
@@ -426,7 +427,7 @@ export function AsycudaImportList() {
                             type="button"
                             // The backend's own row button passes "<task code>_<item seq>" (fnaddnewproducts).
                             onClick={() => setCreateProductTaskCode(`${actions.updateItem.taskCd}_${actions.updateItem.itemSeq}`)}
-                            className={btnCls.primary}
+                            className={`${btnCls.primary} col-start-2 justify-center whitespace-nowrap`}
                           >
                             <PackagePlus size={12} /> Create product
                           </button>
@@ -434,17 +435,17 @@ export function AsycudaImportList() {
                         </>
                       )}
                       {row.buttons.split && (
-                        <button type="button" onClick={() => setSplitRow(row)} className={btnCls.warning}>
+                        <button type="button" onClick={() => setSplitRow(row)} className={`${btnCls.warning} col-start-3 justify-center`}>
                           <SplitSquareHorizontal size={12} /> Split
                         </button>
                       )}
                       {row.buttons.approve && (
-                        <button type="button" onClick={() => handleApprove(actions.updateItem)} disabled={updateImport.isPending} className={btnCls.success}>
+                        <button type="button" onClick={() => handleApprove(actions.updateItem)} disabled={updateImport.isPending} className={`${btnCls.success} col-start-4 justify-center`}>
                           <CircleCheck size={12} /> Approve
                         </button>
                       )}
                       {row.buttons.cancel && (
-                        <button type="button" onClick={() => setCancelItem(actions.updateItem)} className={btnCls.danger}>
+                        <button type="button" onClick={() => setCancelItem(actions.updateItem)} className={`${btnCls.danger} col-start-5 justify-center`}>
                           <XCircle size={12} /> Cancel
                         </button>
                       )}

@@ -181,13 +181,15 @@ function PartyTable({ q, label, collected, purchases }: { q: ReturnType<typeof u
   if (q.isLoading) return <p className="px-3 py-6 text-center text-sm text-text-faint">Loading…</p>
   if (q.isError) return <p className="px-3 py-6 text-center text-sm text-danger">{q.error instanceof Error ? q.error.message : 'Could not load the report.'}</p>
   const rows = q.data?.rows ?? []
-  const total = q.data?.total ?? { ht: null, ttc: 0 }
+  const total = q.data?.total ?? { ht: null, ttc: 0, invoices: null }
   return (
     <table className="w-full text-sm">
       <thead>
         <tr className="border-b border-border text-left">
           <th className={th}>{label}</th>
+          <th className={th}>Code</th>
           <th className={th}>Town</th>
+          <th className={`${th} text-right`}>{purchases ? 'Vendor invoices' : 'Invoices'}</th>
           <th className={`${th} text-right`}>{collected ? 'Amount' : 'Total excl. tax'}</th>
           <th className={`${th} text-right`}>{collected ? 'Amount (incl. tax)' : 'Total incl. tax'}</th>
           <th className={`${th} text-right`}>Share %</th>
@@ -196,7 +198,7 @@ function PartyTable({ q, label, collected, purchases }: { q: ReturnType<typeof u
       <tbody>
         {rows.length === 0 && (
           <tr>
-            <td colSpan={5} className="px-3 py-6 text-center text-text-faint">
+            <td colSpan={7} className="px-3 py-6 text-center text-text-faint">
               No data for this period.
             </td>
           </tr>
@@ -208,7 +210,9 @@ function PartyTable({ q, label, collected, purchases }: { q: ReturnType<typeof u
                 {r.name}
               </Link>
             </td>
+            <td className="px-3 py-2">{r.code}</td>
             <td className="px-3 py-2">{r.town}</td>
+            <td className={num}>{r.invoices ?? ''}</td>
             <td className={num}>{formatMoney(r.ht ?? r.ttc)}</td>
             <td className={num}>{formatMoney(r.ttc)}</td>
             <td className={num}>{r.percent.toFixed(2)}</td>
@@ -218,9 +222,10 @@ function PartyTable({ q, label, collected, purchases }: { q: ReturnType<typeof u
       {rows.length > 0 && (
         <tfoot>
           <tr className="font-semibold text-text!">
-            <td className="px-3 py-2 text-xs uppercase" colSpan={2}>
+            <td className="px-3 py-2 text-xs uppercase" colSpan={3}>
               Total
             </td>
+            <td className={num}>{total.invoices ?? ''}</td>
             <td className={num}>{formatMoney(total.ht ?? total.ttc)}</td>
             <td className={num}>{formatMoney(total.ttc)}</td>
             <td className={num}>100.00</td>

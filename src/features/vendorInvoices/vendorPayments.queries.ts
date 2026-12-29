@@ -80,3 +80,27 @@ export function usePurchasePaymentsReport(year: number, month: number) {
 export async function exportPurchasePaymentsReport(year: number, month: number): Promise<{ url?: string; file?: string }> {
   return fapiPost<{ url?: string; file?: string }>(`${BASE}/payments_report.php`, { year, month: month + 1 }, { action: 'export_csv' })
 }
+
+// rapport.php?year= (fapi round 17, read on newecuenta 21 Dec 2026): {year, years: [], files: [], can_build}. newecuenta has no built report, so the
+// shape of a file entry has not been seen: the table shows whatever name / size / date strings an entry carries and nothing else. The call that
+// builds a report (live "Create") is not documented, so it is not sent.
+export interface BuiltPaymentReport {
+  name: string
+  size: string
+  date: string
+  // download_url (/document.php?modulepart=facture_fournisseur&file=payments/…, API #585 on whtest): opened through BackendFileLink
+  url: string
+}
+const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '')
+export function useBuiltPaymentReports(year: number) {
+  return useQuery({
+    queryKey: ['purchase-payments', 'built', year],
+    queryFn: async (): Promise<{ files: BuiltPaymentReport[]; canBuild: boolean }> => {
+      const d = await fapiGet<any>(`${BASE}/rapport.php`, { year })
+      return {
+        files: (d.files ?? []).map((f: any) => ({ name: str(f.name ?? f.file ?? f.filename ?? f.label), size: str(f.size_label ?? f.size), date: str(f.date ?? f.modified ?? f.mtime), url: str(f.download_url) })),
+        canBuild: !!d.can_build,
+      }
+    },
+  })
+}

@@ -23,10 +23,11 @@ export function InstallmentReportsPage({ icon }: { icon: ComponentType<{ size?: 
   const [f, setF] = useState({ from: '', to: '', customer: '', currency: '', status: '' })
   const set = (k: keyof typeof f, v: string) => setF((cur) => ({ ...cur, [k]: v }))
   const { notice, show } = useNotice()
-  const customers = useInstallmentCustomers('')
   const needsCustomer = report === 'statement' && !f.customer
   const params = Object.fromEntries(Object.entries(f).filter(([, v]) => v))
+  // The report is asked first; the customer list only fills the filter box (and is needed at once for the statement, which cannot run without a customer).
   const q = useInstallmentReport(report, params, !needsCustomer)
+  const customers = useInstallmentCustomers('', needsCustomer || !!q.data)
   const d = needsCustomer ? undefined : q.data
   const ledgerNote = report === 'ledger' && d?.totals.not_transferred_payments
 

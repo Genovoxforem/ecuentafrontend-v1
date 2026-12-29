@@ -11,9 +11,10 @@ import { AssetApiError } from '../fixedAsset/assetService'
 //     NOT VERIFIED: no write was run on live (newecuenta is live; only reads were tested), so the write bodies follow the classic scripts only.
 // A refusal is thrown as the Fixed Asset error class (AssetApiError) so the shared form dialog shows its field errors.
 const BASE = '/installment/fapi/'
-// The invoice wizard of the "New invoice" mode of Create (form-encoded POST). The invoice-lines API it also used (invoice_lines_api.php) has no fapi in this round.
+// The invoice wizard of the "New invoice" mode of Create (form-encoded POST) and, from fapi round 17 (21 Dec 2026), the key-authenticated lines endpoint
+// (compta/facture/fapi/invoice_lines.php: actions addLine, updateLine, deleteLine, getLines - read on newecuenta by GET only; its write bodies follow the live create.js script, NOT run on live).
 export const WIZARD_API = `${BASE}wizard.php`
-export const LINES_API = '/compta/facture/api/invoice_lines_api.php'
+export const LINES_API = '/compta/facture/fapi/invoice_lines.php'
 
 export type Params = Record<string, string | number | boolean | null | undefined>
 

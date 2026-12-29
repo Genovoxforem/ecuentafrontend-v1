@@ -212,7 +212,6 @@ export const getCachedCategories = () => cache.categories;
 // Not part of the versioned `cache`/24h-TTL system above — these are simple
 // per-key snapshots, always overwritten by the latest successful fetch.
 const receiptKey = (invoiceId) => `pos_cache_receipt_${invoiceId}`;
-const invoicesListKey = (dateFrom, dateTo) => `pos_cache_invoices_${dateFrom}_${dateTo}`;
 const orderMetaKey = (invoiceId) => `pos_cache_order_meta_${invoiceId}`;
 
 export const cacheReceipt = (invoiceId, receipt) => idbSet(receiptKey(invoiceId), receipt).catch(() => {});
@@ -222,7 +221,3 @@ export const getCachedReceipt = (invoiceId) => idbGet(receiptKey(invoiceId)).cat
 export const cacheOrderMeta = (invoiceId, meta) => idbSet(orderMetaKey(invoiceId), meta).catch(() => {});
 export const getCachedOrderMeta = (invoiceId) => idbGet(orderMetaKey(invoiceId)).catch(() => null);
 
-export const cacheInvoicesList = (dateFrom, dateTo, invoices) =>
-    idbSet(invoicesListKey(dateFrom, dateTo), invoices).catch(() => {});
-export const getCachedInvoicesList = (dateFrom, dateTo) =>
-    idbGet(invoicesListKey(dateFrom, dateTo)).catch(() => null);

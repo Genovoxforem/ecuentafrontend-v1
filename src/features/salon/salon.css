@@ -1,0 +1,71 @@
+/* Salon & Spa workspace polish. It uses the app's own font (Poppins) and the app's one text scale (--text-* in index.css), so the font size is the same
+   in every module. Only layout details are set here, all scoped to .salon-suite (the root of SalonLayout). */
+
+/* Controls do not inherit the font by default. */
+.salon-suite :is(input, select, textarea, button) {
+  font-family: inherit;
+}
+
+/* Money, quantities and dates line up in columns. */
+.salon-suite :is(table, dl, .tabular) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keyboard focus is visible everywhere in the suite. */
+.salon-suite :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--color-brand, #2563eb);
+  outline-offset: 1px;
+}
+
+/* The app-wide table rule (index.css) forces a very small cell padding on every table; the suite's tables get roomier cells. Same selector shape as that
+   rule plus .salon-suite, so this one wins. The sizes are the app's standard ones. */
+html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) .salon-suite table th {
+  padding: 0.5rem 0.7rem;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) .salon-suite table td {
+  padding: 0.55rem 0.7rem;
+  font-size: var(--text-sm);
+}
+html:is([data-theme='blue-metal'], [data-theme='light'], [data-theme='dark']) .salon-suite table tbody tr:hover > td {
+  background-color: var(--color-surface-hover);
+}
+
+/* A list card that fills the screen (see useFillHeight in SalonUi.tsx): its own height is set there, the rows scroll inside it, and the panel title, the
+   column headings and the pager stay in view. --salon-head is the height of the panel title bar. */
+.salon-suite .salon-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.salon-suite .salon-scroll > header:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.salon-suite .salon-scroll thead:not(.sr-only) {
+  position: sticky;
+  top: var(--salon-head, 0px);
+  z-index: 10;
+}
+.salon-suite .salon-scroll nav[aria-label='Pagination'] {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  background: var(--color-surface);
+}
+/* A wrapper that scrolls sideways would stop the headings from sticking to the card; the card itself scrolls both ways. */
+.salon-suite .salon-scroll .overflow-x-auto {
+  overflow: visible;
+}
+
+/* The loading placeholder appears only if the answer takes longer than a moment, then fades in (no flash on a quick answer). */
+.salon-suite .salon-skeleton {
+  opacity: 0;
+  animation: salon-fade-in 0.2s ease-out 0.25s forwards;
+}
+@keyframes salon-fade-in {
+  to {
+    opacity: 1;
+  }
+}

@@ -147,7 +147,7 @@ function AccountingSummaryTab({
         <Card className="!h-auto">
           {data.invoices.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
-              <BookOpen size={28} className="text-text-faint" />
+              <span><BookOpen size={28} className="text-text-faint" /></span>
               <p className="text-sm font-medium text-text-faint">{title}</p>
               <p className="text-sm text-text-faint">No records yet.</p>
             </div>
@@ -205,7 +205,7 @@ export function GeneralLedgerTab({ socid }: { socid: string | undefined }) {
       <Card className="!h-auto">
         {data.movements.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-10 text-center">
-            <BookOpen size={28} className="text-text-faint" />
+            <span><BookOpen size={28} className="text-text-faint" /></span>
             <p className="text-sm font-medium text-text-faint">General ledger</p>
             <p className="text-sm text-text-faint">No records yet.</p>
           </div>

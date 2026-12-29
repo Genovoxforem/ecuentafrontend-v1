@@ -120,6 +120,18 @@ export function AssetListPage({ icon }: { icon: ComponentType<{ size?: number; c
                   aria-label="Search assets"
                   className={`${inputClasses} !w-72`}
                 />
+                {/* live shows a Clear button next to the search (asset/js, compared 12 Dec 2026); it empties the search box */}
+                <button
+                  type="button"
+                  disabled={!search}
+                  onClick={() => {
+                    setSearch('')
+                    setPage(1)
+                  }}
+                  className="rounded-lg border border-border px-3 py-2 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-50"
+                >
+                  Clear
+                </button>
                 <select
                   aria-label="Type"
                   value={type}

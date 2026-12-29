@@ -204,6 +204,8 @@ export interface AddLineInput {
   product_type?: number
   fk_unit?: number
   label?: string
+  // the line's expiry date (YYYY-MM-DD) when PRODUCT_EXPIRY_ON_DOCS is on: lines.php takes expiry_date since fapi round 20 (BUG-270)
+  expiry_date?: string
 }
 
 export async function addQuotationLine(quotationId: number, input: AddLineInput): Promise<{

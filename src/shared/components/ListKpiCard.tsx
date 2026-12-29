@@ -26,15 +26,17 @@ export function ListKpiRow({ count, children }: { count: number; children: React
 // The classic lists' "from" / "to" date pair (acws-list filters with `above: true`: the caption sits over the field).
 export function ListDateRange({ fromLabel, toLabel, from, to, onFrom, onTo }: { fromLabel: string; toLabel: string; from: string; to: string; onFrom: (v: string) => void; onTo: (v: string) => void }) {
   const control = 'rounded-md border border-input-border bg-input-bg px-2 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
+  // live (newecuenta 28 Dec 2026: "Order date from", "Proposal date from", "Contract date from", "Invoice date from"…) prints the
+  // whole label over each date box
   return (
     <>
-      <label className="flex items-center gap-1.5 text-xs text-text-muted">
-        From
-        <input type="date" aria-label={fromLabel} title={fromLabel} value={from} max={to || undefined} onChange={(e) => onFrom(e.target.value)} className={control} />
+      <label className="flex flex-col gap-0.5 text-xs text-text-muted">
+        {fromLabel}
+        <input type="date" aria-label={fromLabel} value={from} max={to || undefined} onChange={(e) => onFrom(e.target.value)} className={control} />
       </label>
-      <label className="flex items-center gap-1.5 text-xs text-text-muted">
-        To
-        <input type="date" aria-label={toLabel} title={toLabel} value={to} min={from || undefined} onChange={(e) => onTo(e.target.value)} className={control} />
+      <label className="flex flex-col gap-0.5 text-xs text-text-muted">
+        {toLabel}
+        <input type="date" aria-label={toLabel} value={to} min={from || undefined} onChange={(e) => onTo(e.target.value)} className={control} />
       </label>
     </>
   )

@@ -404,7 +404,7 @@ export function VendorInvoiceListPage({ status }: { status: VendorInvoiceStatus 
                           <div>
                             {r.thirdPartyId ? (
                               <Link to={ROUTES.customerDetail.replace(':id', String(r.thirdPartyId))} className="inline-flex items-center gap-2 text-brand hover:underline">
-                                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success text-sm font-bold text-white">{initials(r.thirdPartyName)}</span>
+                                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-green-700 text-sm font-bold text-white">{initials(r.thirdPartyName)}</span>
                                 {r.thirdPartyName}
                               </Link>
                             ) : (

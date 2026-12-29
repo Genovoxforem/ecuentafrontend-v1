@@ -11,6 +11,8 @@ export interface BankingColumn<T> {
   text: (row: T) => string
   render?: (row: T) => ReactNode
   align?: 'left' | 'right'
+  /** the live page puts a "Search By <label>" box under this column's heading */
+  searchable?: boolean
 }
 
 const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
@@ -43,11 +45,15 @@ export function BankingTablePage<T>({
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(15)
   const [search, setSearch] = useState('')
+  const [colSearch, setColSearch] = useState<Record<number, string>>({})
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return (rows ?? []).filter((r) => !q || columns.some((c) => c.text(r).toLowerCase().includes(q)))
-  }, [rows, search, columns])
+    const cols = Object.entries(colSearch).filter(([, v]) => v.trim())
+    return (rows ?? []).filter(
+      (r) => (!q || columns.some((c) => c.text(r).toLowerCase().includes(q))) && cols.every(([i, v]) => columns[Number(i)].text(r).toLowerCase().includes(v.trim().toLowerCase())),
+    )
+  }, [rows, search, colSearch, columns])
   const getValue = useMemo(() => (row: T, key: string) => columns[Number(key)].text(row), [columns])
   const { sorted, sort, toggleSort } = useSortableRows<T, string>(filtered, getValue)
   const pageRows = sorted.slice((page - 1) * perPage, page * perPage)
@@ -107,6 +113,27 @@ export function BankingTablePage<T>({
                       </Th>
                     ))}
                   </TheadRow>
+                  {columns.some((c) => c.searchable) && (
+                    <tr className="border-b border-border bg-surface">
+                      {columns.map((c, i) => (
+                        <th key={c.label} className="px-2 py-1.5 font-normal">
+                          {c.searchable && (
+                            <input
+                              type="text"
+                              value={colSearch[i] ?? ''}
+                              onChange={(e) => {
+                                setColSearch({ ...colSearch, [i]: e.target.value })
+                                setPage(1)
+                              }}
+                              placeholder={`Search By ${c.label}`}
+                              aria-label={`Search By ${c.label}`}
+                              className="w-full rounded-md border border-input-border bg-input-bg px-2 py-1 text-xs font-normal text-text"
+                            />
+                          )}
+                        </th>
+                      ))}
+                    </tr>
+                  )}
                 </thead>
                 <tbody>
                   {rows.length === 0 ? (
@@ -118,7 +145,7 @@ export function BankingTablePage<T>({
                   ) : filtered.length === 0 ? (
                     <tr>
                       <td colSpan={columns.length} className="px-4 py-4 text-text-faint italic">
-                        No rows match "{search}".
+                        No rows match the search.
                       </td>
                     </tr>
                   ) : (

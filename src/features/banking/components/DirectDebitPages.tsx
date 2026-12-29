@@ -30,10 +30,11 @@ const companyLink = (id: number, name: string): ReactNode =>
 // ---- Direct debit order lines (classic compta/prelevement/list.php) ---------------------------------------------------------------------------
 
 const ORDER_LINE_COLUMNS: BankingColumn<DdOrderLineRow>[] = [
-  { label: 'Line', text: (r) => r.line },
+  { label: 'Direct Debit Orders', text: (r) => r.order, searchable: true },
+  { label: 'Line', text: (r) => r.line, searchable: true },
   { label: 'Invoice', text: (r) => r.invoice, render: (r) => invoiceLink(r.invoiceId, r.invoice) },
-  { label: 'Company', text: (r) => r.company, render: (r) => companyLink(r.companyId, r.company) },
-  { label: 'Customer Code', text: (r) => r.customerCode },
+  { label: 'Company', text: (r) => r.company, render: (r) => companyLink(r.companyId, r.company), searchable: true },
+  { label: 'Customer Code', text: (r) => r.customerCode, searchable: true },
   { label: 'Date', text: (r) => r.date },
   { label: 'Amount', text: (r) => r.amount, align: 'right' },
 ]

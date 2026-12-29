@@ -15,7 +15,7 @@ export function Avatar({
   size = 36,
   rounded = 'full',
   className = '',
-  color = 'bg-teal-500',
+  color = 'bg-teal-700',
 }: {
   photo?: string
   name: string

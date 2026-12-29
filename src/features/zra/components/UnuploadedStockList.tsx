@@ -1,126 +1,323 @@
-import { useState } from 'react'
-import { Boxes, Loader2, UploadCloud } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Download, List, Loader2, Upload } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ROUTES } from '../../../routes'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
-import { useConfirm } from '../../../shared/components/ConfirmDialog'
-import { JsonListPage } from '../../generalLedger/components/JsonListPage'
-import { loadUnuploadedMovements } from '../unuploadedStock.data'
-import { useUploadStockMovements } from '../zraActions.queries'
+import { BannerNote, InBanner } from '../../../shared/components/layout/bannerSlot'
+import { StatusTabs } from '../../../shared/components/StatusTabs'
+import { DataTable, type DataColumn, type DataTableQuery } from '../../../shared/components/table/DataTable'
+import { useWarehousePickerOptions } from '../../warehouses/warehouseExtras.queries'
+import {
+  downloadMovements,
+  EMPTY_MOVEMENT_FILTER,
+  MOVEMENT_TYPES,
+  uploadOneMovement,
+  useZraMovements,
+  type MovementFilter,
+  type MovementRow,
+  type MovementStatus,
+} from '../zraMovements.data'
+import { ACWS_BTN, ACWS_CONTROL, ACWS_PRIMARY, acwsInt } from '../acwsStyles'
+import { AcwsBadge, AcwsKpi } from './AcwsKpi'
+import { ZraUploadRunner, type RunnerItem } from './ZraUploadRunner'
 
-const idOf = (href: string | null) => new URLSearchParams((href ?? '').split('?')[1] ?? '').get('id') ?? ''
-const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
+// ZRA > Unuploaded Stock List as the live "Stock Movements — ZRA Upload" page (product/stock/js/zra-movement-list.js, newecuenta 29 Dec 2026):
+// the one-line description, "All stock movements" in the banner, the Not uploaded / ZRA rejected / Uploaded cards (they open their tab), the
+// Not uploaded / ZRA rejected / Uploaded / All tabs (Not uploaded first), warehouse and movement-type selects, 25 a page (15 / 25 / 50 / 100 /
+// 200), "Upload selected (N)", CSV / PDF, the search, inventory code, user login and From / To filters, and the rows Movement / Product /
+// Warehouse / user / Type / Qty / ZRA status with Upload or Retry. Uploads go one movement at a time (ZraUploadRunner). Data: zraMovements.data.ts.
 
-// product/stock/fapi/movement_listunuploaded.php — stock movements the ZRA gateway has not accepted (unuploadedStock.data.ts), with date, warehouse, lot and text filters.
-// Product and warehouse cells open the native pages.
-//
-// Tick movements and press "Upload TO ZRA": that posts the ticked ids to
-// product/stock/zraallupdatestock.php, which sends them to the live ZRA gateway
-// and answers with a status message (shown below), exactly like the backend page.
+const TABS: Array<{ key: MovementStatus; label: string }> = [
+  { key: 'pending', label: 'Not uploaded' },
+  { key: 'failed', label: 'ZRA rejected' },
+  { key: 'uploaded', label: 'Uploaded' },
+  { key: '', label: 'All' },
+]
+const PER_PAGE = [15, 25, 50, 100, 200]
+
+function Lines({ main, subs, mono }: { main: React.ReactNode; subs: string[]; mono?: boolean }) {
+  return (
+    <span className="block">
+      {main}
+      {subs.map((s, i) => (
+        <span key={i} className={`block text-xs text-text-muted ${mono ? 'font-mono' : ''}`}>
+          {s}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 export function UnuploadedStockList() {
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [result, setResult] = useState<string | null>(null)
-  const [dateDraft, setDateDraft] = useState({ date_from: '', date_to: '' })
-  const [dates, setDates] = useState({ date_from: '', date_to: '' })
-  const upload = useUploadStockMovements()
-  const confirm = useConfirm()
-  const invalidDateRange = Boolean(dateDraft.date_from && dateDraft.date_to && dateDraft.date_from > dateDraft.date_to)
+  const queryClient = useQueryClient()
+  const warehouses = useWarehousePickerOptions()
+  const [query, setQuery] = useState<DataTableQuery>({ page: 1, per: 25, q: '', sort: 'date', dir: 'desc' })
+  const [f, setF] = useState<MovementFilter>(EMPTY_MOVEMENT_FILTER)
+  const filter = useMemo<MovementFilter>(() => ({ ...f, q: query.q }), [f, query.q])
+  const [seen, setSeen] = useState(filter)
+  if (seen !== filter) {
+    setSeen(filter)
+    if (query.page !== 1) setQuery({ ...query, page: 1 })
+  }
+  const badRange = !!(f.from && f.to && f.from > f.to)
+  const sort = useMemo(() => ({ sort: query.sort, dir: query.dir }), [query.sort, query.dir])
+  const list = useZraMovements(filter, query.page, query.per, sort, !badRange)
+  const canSend = list.data?.canSend === true
+  // selection survives paging until an upload (live: sel)
+  const [sel, setSel] = useState<Record<string, string>>({})
+  const [run, setRun] = useState<RunnerItem[] | null>(null)
+  const [busy, setBusy] = useState<'csv' | 'pdf' | null>(null)
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), 5000)
+    return () => clearTimeout(t)
+  }, [notice])
 
-  const send = async () => {
-    setResult(null)
-    if (selected.size === 0) {
-      setResult('Please select at least one stock movement to upload.')
-      return
+  const setStatus = (status: MovementStatus) => setF((x) => ({ ...x, status }))
+  const set = (k: 'warehouse' | 'mtype' | 'inventorycode' | 'user' | 'from' | 'to') => (v: string) => setF((x) => ({ ...x, [k]: v }))
+  const anyFilter = f.status !== 'pending' || f.warehouse !== '' || f.mtype !== '' || f.inventorycode !== '' || f.user !== '' || f.from !== '' || f.to !== ''
+  const rows = useMemo(() => list.data?.rows ?? [], [list.data])
+  const label = (r: MovementRow) => `Movement #${r.id}${r.product ? ` · ${r.product}` : ''}`
+  const sendable = rows.filter((r) => r.selectable && r.id)
+  const allOnPage = sendable.length > 0 && sendable.every((r) => sel[r.id])
+  const toggle = (r: MovementRow, on: boolean) =>
+    setSel((s) => {
+      const n = { ...s }
+      if (on) n[r.id] = label(r)
+      else delete n[r.id]
+      return n
+    })
+  const count = Object.keys(sel).length
+  const send = useCallback((it: RunnerItem) => uploadOneMovement(it.id), [])
+  const finish = useCallback(
+    (r: { ok: number; failed: number }) => {
+      setRun(null)
+      setSel({})
+      setNotice({ ok: r.failed === 0, text: `${r.ok} uploaded, ${r.failed} failed` })
+      void queryClient.invalidateQueries({ queryKey: ['zra'] })
+    },
+    [queryClient],
+  )
+  const exportFile = async (format: 'csv' | 'pdf') => {
+    setBusy(format)
+    try {
+      await downloadMovements(format, filter, sort)
+    } catch (e) {
+      setNotice({ ok: false, text: e instanceof Error ? e.message : 'Export failed' })
+    } finally {
+      setBusy(null)
     }
-    const ok = await confirm({
-      title: 'Upload stock movements to ZRA?',
-      message: `Send ${selected.size} stock movement${selected.size === 1 ? '' : 's'} to the ZRA gateway now?`,
-      warningTitle: 'This submits to the live ZRA gateway.',
-      warningMessage: 'The gateway records what it accepts; it cannot be undone from here.',
-      variant: 'default',
-      confirmLabel: 'Upload TO ZRA',
-    })
-    if (!ok) return
-    upload.mutate([...selected], {
-      onSuccess: (message) => {
-        setResult(message)
-        setSelected(new Set())
-      },
-    })
   }
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      {/* The upload button sits in the page banner, like the other ZRA upload pages. */}
-      <InBanner>
-        <button
-          type="button"
-          onClick={send}
-          disabled={upload.isPending}
-          className="flex items-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
-        >
-          {upload.isPending ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-          {upload.isPending ? 'Updating to ZRA…' : `Upload TO ZRA${selected.size ? ` (${selected.size})` : ''}`}
-        </button>
-      </InBanner>
-      {result && <div className="whitespace-pre-line rounded-lg border border-success/40 bg-success-bg/50 px-4 py-3 text-sm text-success-fg">{result}</div>}
-      {upload.isError && (
-        <div className="whitespace-pre-line rounded-lg border border-danger/40 bg-danger-bg/50 px-4 py-3 text-sm text-danger">
-          {upload.error instanceof Error ? upload.error.message : 'The upload failed.'}
-        </div>
-      )}
-      <JsonListPage
-        icon={Boxes}
-        title="Un-uploaded Stock Movements"
-        load={loadUnuploadedMovements}
-        queryKey="/product/stock/fapi/movement_listunuploaded.php"
-        key={`${dates.date_from}|${dates.date_to}`}
-        fixedParams={dates}
-        emptyText="No un-uploaded stock movements."
-        rowSelect={{ selected, onChange: setSelected }}
-        toolbar={
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (invalidDateRange) return
-              setSelected(new Set())
-              setDates(dateDraft)
+  const columns = useMemo<DataColumn<MovementRow>[]>(() => {
+    const cols: DataColumn<MovementRow>[] = []
+    if (canSend)
+      cols.push({
+        key: 'sel',
+        header: (
+          <input
+            type="checkbox"
+            aria-label="Select all movements on this page"
+            checked={allOnPage}
+            disabled={sendable.length === 0}
+            onChange={(e) => {
+              const on = e.target.checked
+              setSel((s) => {
+                const n = { ...s }
+                for (const r of sendable) {
+                  if (on) n[r.id] = label(r)
+                  else delete n[r.id]
+                }
+                return n
+              })
             }}
-          >
-            <label className="text-xs font-medium text-text">
-              <span className="mb-0.5 block">From</span>
-              <input type="date" value={dateDraft.date_from} onChange={(e) => setDateDraft((current) => ({ ...current, date_from: e.target.value }))} className={inputCls} />
-            </label>
-            <label className="text-xs font-medium text-text">
-              <span className="mb-0.5 block">To</span>
-              <input type="date" value={dateDraft.date_to} onChange={(e) => setDateDraft((current) => ({ ...current, date_to: e.target.value }))} className={inputCls} />
-            </label>
-            <button type="submit" disabled={invalidDateRange} className="h-9 rounded-md bg-brand px-4 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50">
-              Apply dates
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const cleared = { date_from: '', date_to: '' }
-                setDateDraft(cleared)
-                setDates(cleared)
-                setSelected(new Set())
-              }}
-              className="h-9 rounded-md border border-border px-4 text-sm text-text hover:bg-surface-hover"
-            >
-              Clear dates
-            </button>
-            {invalidDateRange && <p className="basis-full text-xs text-danger-fg">The start date is after the end date.</p>}
-          </form>
+          />
+        ),
+        fit: true,
+        value: () => '',
+        cell: (r) => (r.selectable ? <input type="checkbox" aria-label={`Select movement ${r.id}`} checked={!!sel[r.id]} onChange={(e) => toggle(r, e.target.checked)} /> : null),
+      })
+    cols.push(
+      {
+        key: 'ref',
+        header: 'Movement',
+        sort: 'date',
+        value: (r) => r.ref,
+        cell: (r) => <Lines main={<b className="font-mono">{r.ref}</b>} subs={r.date ? [r.date] : []} />,
+      },
+      {
+        key: 'product',
+        header: 'Product',
+        sort: 'product',
+        value: (r) => r.product,
+        cell: (r) => (
+          <Lines
+            main={
+              r.productId ? (
+                <Link to={`${ROUTES.stockMovementsList}?product=${r.productId}`} className="font-semibold text-brand hover:underline">
+                  {r.product}
+                </Link>
+              ) : (
+                r.product
+              )
+            }
+            subs={r.productLabel ? [r.productLabel] : []}
+          />
+        ),
+      },
+      {
+        key: 'warehouse',
+        header: 'Warehouse / user',
+        sort: 'warehouse',
+        value: (r) => r.warehouse,
+        cell: (r) => (
+          <Lines
+            main={
+              r.warehouseId ? (
+                <Link to={ROUTES.warehouseDetail.replace(':id', r.warehouseId)} className="text-brand hover:underline">
+                  {r.warehouse}
+                </Link>
+              ) : (
+                r.warehouse
+              )
+            }
+            subs={r.user ? [r.user] : []}
+          />
+        ),
+      },
+      {
+        key: 'type',
+        header: 'Type',
+        sort: 'type',
+        value: (r) => r.type,
+        cell: (r) => <Lines main={<AcwsBadge tone={r.typeTone}>{r.type}</AcwsBadge>} subs={r.typeSubs} />,
+      },
+      {
+        key: 'qty',
+        header: 'Qty',
+        sort: 'qty',
+        num: true,
+        value: (r) => r.qty,
+        cell: (r) => (
+          <span className="block whitespace-nowrap text-right">
+            <b>{r.qty}</b>
+            {r.qtySub && <span className="block text-xs text-text-muted">{r.qtySub}</span>}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'ZRA status',
+        value: (r) => r.status,
+        cell: (r) => <Lines main={<AcwsBadge tone={r.tone}>{r.status}</AcwsBadge>} subs={r.statusSubs} />,
+      },
+      {
+        key: 'actions',
+        header: <span className="sr-only">Actions</span>,
+        fit: true,
+        value: () => '',
+        cell: (r) => (
+          <span className="flex items-center gap-1.5 whitespace-nowrap">
+            {r.sendLabel && canSend ? (
+              <button type="button" onClick={() => setRun([{ id: r.id, label: `Movement #${r.id}` }])} aria-label={`${r.sendLabel} movement ${r.id} to ZRA`} className={`${ACWS_PRIMARY} py-1 text-xs`}>
+                <Upload size={12} /> {r.sendLabel}
+              </button>
+            ) : (
+              r.blocked && (
+                <AcwsBadge tone="neutral" title={r.blockedTitle || undefined}>
+                  {r.blocked}
+                </AcwsBadge>
+              )
+            )}
+          </span>
+        ),
+      },
+    )
+    return cols
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel, allOnPage, rows, canSend])
+
+  const t = list.data?.totals
+  return (
+    <div data-no-stat-shrink className="flex min-h-0 flex-1 flex-col gap-4">
+      <BannerNote>Stock movements not yet reported to ZRA. Select them and upload; each one is sent on its own and the ZRA answer is shown.</BannerNote>
+      <InBanner>
+        <Link to={ROUTES.stockMovementsList} className={ACWS_BTN}>
+          <List size={14} /> All stock movements
+        </Link>
+      </InBanner>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <AcwsKpi label="Not uploaded" value={t ? acwsInt(t.pending) : '–'} note="waiting for ZRA" tone="warn" active={f.status === 'pending'} onClick={() => setStatus('pending')} />
+        <AcwsKpi label="ZRA rejected" value={t ? acwsInt(t.failed) : '–'} note="retry after fixing" tone="bad" active={f.status === 'failed'} onClick={() => setStatus('failed')} />
+        <AcwsKpi label="Uploaded" value={t ? acwsInt(t.uploaded) : '–'} note="accepted by ZRA" tone="ok" active={f.status === 'uploaded'} onClick={() => setStatus('uploaded')} />
+      </div>
+      {notice && (
+        <p role="status" className={`text-sm ${notice.ok ? 'text-success-fg' : 'text-danger'}`}>
+          {notice.text}
+        </p>
+      )}
+      {badRange && <p className="rounded-lg border border-warning/40 bg-warning-bg/50 px-4 py-2.5 text-sm text-text">Date from cannot be later than date to.</p>}
+
+      <DataTable
+        mode="server"
+        columns={columns}
+        rows={badRange ? [] : list.data?.rows}
+        query={query}
+        onQueryChange={setQuery}
+        pageInfo={list.data ? { page: list.data.page, pages: list.data.pages, filtered: list.data.filtered } : undefined}
+        loading={list.isLoading}
+        fetching={list.isFetching && !list.isLoading}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        searchPlaceholder="Search product, label, lot, inventory code, movement #…"
+        perPageOptions={PER_PAGE}
+        canClear={anyFilter}
+        onClear={() => setF(EMPTY_MOVEMENT_FILTER)}
+        emptyTitle="Nothing here"
+        emptyText="No stock movement matches this tab and the filters."
+        getRowId={(r, i) => `${r.id}-${i}`}
+        leading={<StatusTabs label="ZRA state" tabs={TABS} value={f.status} onChange={(k) => setStatus(k as MovementStatus)} />}
+        filters={
+          <div className="flex flex-wrap items-end gap-2">
+            <select aria-label="All warehouses" value={f.warehouse} onChange={(e) => set('warehouse')(e.target.value)} className={ACWS_CONTROL}>
+              <option value="">All warehouses</option>
+              {(warehouses.data ?? []).map((w) => (
+                <option key={w.id} value={String(w.id)}>
+                  {`${w.ref || w.label} — ${w.label || w.ref}`}
+                </option>
+              ))}
+            </select>
+            <select aria-label="All movement types" value={f.mtype} onChange={(e) => set('mtype')(e.target.value)} className={ACWS_CONTROL}>
+              <option value="">All movement types</option>
+              {MOVEMENT_TYPES.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+            <input type="text" aria-label="Inventory code" placeholder="Inventory code" value={f.inventorycode} onChange={(e) => set('inventorycode')(e.target.value)} className={ACWS_CONTROL} />
+            <input type="text" aria-label="User login" placeholder="User login" value={f.user} onChange={(e) => set('user')(e.target.value)} className={ACWS_CONTROL} />
+            <input type="date" aria-label="From" value={f.from} onChange={(e) => set('from')(e.target.value)} className={ACWS_CONTROL} />
+            <input type="date" aria-label="To" value={f.to} onChange={(e) => set('to')(e.target.value)} className={ACWS_CONTROL} />
+          </div>
         }
-        linkFor={(header, cell) => {
-          const id = idOf(cell.href)
-          if (!id) return null
-          if (/^Product ref/i.test(header) && cell.href?.includes('/product/stock/product.php')) return ROUTES.productDetail.replace(':id', id)
-          if (/^Warehouse/i.test(header) && cell.href?.includes('/product/stock/card.php')) return ROUTES.warehouseDetail.replace(':id', id)
-          return null
-        }}
+        actions={
+          <>
+            {canSend && (
+              <button type="button" disabled={count === 0} onClick={() => setRun(Object.entries(sel).map(([id, l]) => ({ id, label: l })))} className={ACWS_PRIMARY}>
+                <Upload size={13} /> Upload selected ({count})
+              </button>
+            )}
+            {(['csv', 'pdf'] as const).map((fmt) => (
+              <button key={fmt} type="button" onClick={() => void exportFile(fmt)} disabled={busy !== null} className={ACWS_BTN}>
+                {busy === fmt ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {fmt.toUpperCase()}
+              </button>
+            ))}
+          </>
+        }
       />
+      {run && <ZraUploadRunner title={`Uploading ${run.length} movement${run.length > 1 ? 's' : ''} to ZRA`} items={run} send={send} onDone={finish} />}
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { LegacyObjectLink } from '../../../shared/components/LegacyObjectLink'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 import { AddEventModal } from '../../agenda/components/AddEventModal'
 import { useContractLines } from '../contractDetail.queries'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 import {
   useChangeContractContact,
   useChangeContractFollowup,
@@ -215,12 +216,12 @@ export function ContractDocumentsTab({ id, base }: { id: string | undefined; bas
             <tbody>
               {files.map((f) => (
                 <tr key={f.url || f.name} className="border-b border-border last:border-0">
-                  <td className="px-3 py-2"><a href={f.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">{f.name}</a></td>
+                  <td className="px-3 py-2"><BackendFileLink href={f.url} target="_blank" rel="noreferrer" className="text-brand hover:underline">{f.name}</BackendFileLink></td>
                   <td className="px-3 py-2 text-text-muted">{f.size}</td>
                   <td className="px-3 py-2 text-text-muted">{f.date}</td>
                   <td className="px-3 py-2">
                     <span className="flex items-center justify-end gap-3">
-                      <a href={f.url} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text"><Eye size={14} /></a>
+                      <BackendFileLink href={f.url} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text"><Eye size={14} /></BackendFileLink>
                       {canEdit && <button type="button" title="Delete" disabled={actions.removeFile.isPending} onClick={() => window.confirm(`Delete ${f.name}?`) && actions.removeFile.mutate(f.name)} className="text-text-faint hover:text-danger"><Trash2 size={14} /></button>}
                     </span>
                   </td>

@@ -169,7 +169,8 @@ export function useSaveConstant() {
         value: input.value,
         note: input.note,
         ...(input.type ? { type: input.type } : {}),
-        ...(input.entity ? { entity: input.entity } : {}),
+        // entity 0 (a setting shared by all entities, e.g. MAIN_INFO_LICENSE_KEY) is sent too: left out, the save would land in the current entity
+        ...(input.entity !== undefined ? { entity: input.entity } : {}),
         ...(input.visible !== undefined ? { visible: input.visible } : {}),
       })
     },
@@ -330,5 +331,38 @@ export function useDeleteMenu() {
   return useMutation({
     mutationFn: (id: number) => fapiPost<{ deleted_id: number }>('/admin/menus/fapi/menu_delete.php', { rowid: id }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['settings', 'adminMenus'] }),
+  })
+}
+
+// admin/fapi/theme.php (fapi round 17, 19 Dec 2026), GET read on newecuenta 21 Dec: {entity, skin, skins, skin_edits, skin_defaults, skin_fields, custom, fonts,
+// lite: {on, kept, protected, to_hide, to_show, to_activate: [], missing}, sidebar: {on}, payapp: {on, modules: [{class, label, present, active}]}}.
+// Only the two application profiles are read here (the colours are still read and saved through the constants). The POST side of this file is NOT
+// documented: useSetThemeProfile sends {action: 'lite' | 'payapp', value: 1 | 0}, the format BUG-211 asked for (it mirrors the live ecx_theme_set
+// call). That format has not been confirmed by a successful call; a refusal from the server is shown to the user as it comes.
+export interface ThemeProfiles {
+  lite: { on: boolean; kept: number; protected: number; toHide: number; toShow: number; toActivate: string[]; missing: number }
+  payapp: { on: boolean; modules: Array<{ cls: string; label: string; present: boolean; active: boolean }> }
+}
+interface FapiThemeProfiles {
+  lite: { on: boolean; kept: number; protected: number; to_hide: number; to_show: number; to_activate: string[]; missing: number }
+  payapp: { on: boolean; modules: Array<{ class: string; label: string; present: boolean; active: boolean }> }
+}
+export const mapThemeProfiles = (d: FapiThemeProfiles): ThemeProfiles => ({
+  lite: { on: !!d.lite?.on, kept: d.lite?.kept ?? 0, protected: d.lite?.protected ?? 0, toHide: d.lite?.to_hide ?? 0, toShow: d.lite?.to_show ?? 0, toActivate: d.lite?.to_activate ?? [], missing: d.lite?.missing ?? 0 },
+  payapp: { on: !!d.payapp?.on, modules: (d.payapp?.modules ?? []).map((m) => ({ cls: m.class, label: m.label, present: !!m.present, active: !!m.active })) },
+})
+export const useThemeProfiles = () =>
+  useQuery({
+    queryKey: ['admin', 'theme', 'profiles'],
+    queryFn: async () => mapThemeProfiles(await fapiGet<FapiThemeProfiles>('/admin/fapi/theme.php')),
+    staleTime: 1000 * 30,
+  })
+
+export type ThemeProfileName = 'lite' | 'payapp'
+export function useSetThemeProfile() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ profile, on }: { profile: ThemeProfileName; on: boolean }) => fapiPost<unknown>('/admin/fapi/theme.php', { action: profile, value: on ? 1 : 0 }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'theme'] }),
   })
 }

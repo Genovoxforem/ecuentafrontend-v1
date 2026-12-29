@@ -8,20 +8,20 @@ import {
   Info,
   History,
   Eye,
-  Pencil,
+  SquarePen,
   Copy,
   Tag,
   Trash2,
   Users,
   Truck,
   MapPin,
-  Factory,
   Calendar,
-  CheckCircle2,
-  Circle,
   BarChart2,
 } from 'lucide-react'
 import JsBarcode from 'jsbarcode'
+import { useQuery } from '@tanstack/react-query'
+import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from 'recharts'
+import { fapiGet } from '../../../api/fapiEnvelope'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ProductHeroImage } from './ProductHeroImage'
 import { useTheme } from '../../../context/ThemeContext'
@@ -36,7 +36,6 @@ import {
   useAccountNames,
   useProductDocuments,
   useProductDashboard,
-  useProductSalesWindow,
   useDeleteProduct,
   useDuplicateProduct,
 } from '../products.queries'
@@ -45,6 +44,7 @@ import {
   FieldRow,
   SectionHeader,
   StatusPill,
+  modalInputCls,
   visibleProductTabs,
   TABS,
   sameOriginPath,
@@ -68,8 +68,8 @@ const LazyTabRenderer = lazy(() => import('./ProductDetailTabs').then((m) => ({ 
 // Statistics, Invoice Stats, Notes, Documents, Events. Each label maps to
 // the same underlying data/component (e.g. variant_api.php uses the same
 // ProductCombination class as "Product Combinations").
-// "Margins" has no equivalent tab in that reference (selling-vs-buying
-// margin isn't one of its 12 tabs), so it's kept, appended at the end.
+// That reference has no "Margins" tab, so there is none here either. The live product list and product/card.php's own "Product" tab both
+// open productinfo/index.php (checked 28 Dec 2026), so it is the page this one copies, not product/card.php.
 
 // Scannable barcode, rendered client-side from the product's barcode value
 // via jsbarcode (CODE128 - matches product.barcodeType, "Code 128").
@@ -102,17 +102,6 @@ function ProductBarcodeGraphic({ value, height = 28, width = 1 }: { value: strin
   return <svg ref={ref} className="text-text! shrink-0" />
 }
 
-// Small quick-fact chip for the hero header (replaces the old sidebar's
-// separate price/stock tile grid).
-function StatChip({ label, value }: { label: string; value: string }) {
-  return (
-    <span className="inline-flex items-baseline gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1">
-      <span className="text-xs font-semibold text-text!">{value}</span>
-      <span className="text-xs text-text-faint uppercase tracking-wide">{label}</span>
-    </span>
-  )
-}
-  
 
 export function ProductDetail() {
   const { id } = useParams<{ id: string }>()
@@ -124,6 +113,7 @@ export function ProductDetail() {
   const duplicateProduct = useDuplicateProduct()
   const confirm = useConfirm()
   const [actionError, setActionError] = useState('')
+  const [cloneOpen, setCloneOpen] = useState(false)
   // ?tab=Stock opens that tab (the Reports Center tables link a product to its stock page)
   const [searchParams] = useSearchParams()
   const [requestedTab, setTab] = useState<Tab>(() => (TABS.find((t) => t.label === searchParams.get('tab'))?.label as Tab | undefined) ?? 'Product Card')
@@ -171,40 +161,33 @@ export function ProductDetail() {
     )
   }
 
+  // Live: confirmDialog('Delete this product? This cannot be undone.'), then back to the product list.
   async function handleDelete() {
     const confirmed = await confirm({
-      title: 'Delete Product?',
-      message: (
-        <>
-          Are you sure you want to delete{' '}
-          <strong className="text-text!">
-            {product!.label} ({product!.ref})
-          </strong>
-          ?
-        </>
-      ),
+      title: 'Delete Product',
+      message: 'Delete this product? This cannot be undone.',
     })
     if (!confirmed) return
     setActionError('')
     deleteProduct.mutate(id!, {
       onSuccess: () => navigate(ROUTES.productList),
-      onError: (err) => setActionError(err instanceof Error ? err.message : 'Delete failed.'),
+      onError: (err) => setActionError(err instanceof Error ? err.message : 'Failed to delete product'),
     })
   }
 
-  async function handleDuplicate() {
-    const confirmed = await confirm({
-      title: 'Duplicate Product?',
-      message: `Duplicate "${product!.label}" (${product!.ref})? A new product will be created from a copy of its fields.`,
-      variant: 'default',
-      confirmLabel: 'Duplicate',
-    })
-    if (!confirmed) return
+  // Live Clone dialog: the copy opens once it is made, as live does.
+  function handleClone(ref: string, label: string) {
     setActionError('')
-    duplicateProduct.mutate({ id: id!, ref: product!.ref }, {
-      onSuccess: (result) => navigate(ROUTES.productDetail.replace(':id', String(result.id))),
-      onError: (err) => setActionError(err instanceof Error ? err.message : 'Duplicate failed.'),
-    })
+    duplicateProduct.mutate(
+      { id: id!, ref, label, originalLabel: product!.label },
+      {
+        onSuccess: (result) => {
+          setCloneOpen(false)
+          if (result.labelError) setActionError(`Cloned as ${result.ref}, but the new label was not stored: ${result.labelError}`)
+          navigate(ROUTES.productDetail.replace(':id', String(result.id)))
+        },
+      },
+    )
   }
 
   // The tabs this product shows (legacy hides Selling Prices / Supplier Prices / Stock by the product's flags); a tab it hides, asked for
@@ -231,54 +214,35 @@ export function ProductDetail() {
               content (which already assumed edge-to-edge placement) aren't
               double-padded; the hero section gets its own p-4 wrapper instead. */}
           <Card className="!h-auto !p-0 overflow-hidden !border-0 !rounded-none">
+          {/* The productinfo/index.php header (checked 28 Dec 2026): photo, name, "SKU <ref>", then type, country and creation date; on the
+              right the four icon buttons Modify / Clone / Delete / Back to list over the For sale and For purchase badges. No price or stock
+              chips and no barcode here (the barcode is in About). */}
           <div className="flex flex-wrap items-start justify-between gap-4 p-3 border-b border-border">
-          <div className="flex items-start gap-4 min-w-[240px] flex-1">
+          <div className="flex items-center gap-4 min-w-[240px] flex-1">
             <ProductHeroImage
               src={product.hasImage && product.imageUrl ? sameOriginPath(product.imageUrl) : undefined}
               name={product.label}
               fallbackRounded={isBlueMetal ? 'full' : 'lg'}
               fallbackColor={isBlueMetal ? 'bg-teal-600' : 'bg-brand'}
             />
-            <div className="space-y-2 pt-0.5">
-              {/* Name, status, the type / country / created line and the price and stock
-                  chips share one wrapping row, so they sit beside the "For sale" badge. */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <h2 className="text-base font-bold text-text!">{product.label}</h2>
-                <StatusPill active={product.forSale} activeLabel="For sale" inactiveLabel="Not for sale" tone="success" />
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-faint">
-                  <span className="flex items-center gap-1">
-                    <Package size={12} /> {product.type === 'service' ? 'Service' : 'Product'}
-                  </span>
-                  {originLabel && (
-                    <span className="flex items-center gap-1">
-                      <MapPin size={12} /> {product.originCountryCode ? `${product.originCountryCode} - ${originLabel}` : originLabel}
-                    </span>
-                  )}
-                  {product.manufacturer && (
-                    <span className="flex items-center gap-1">
-                      <Factory size={12} /> {product.manufacturer}
-                    </span>
-                  )}
-                  {product.createdAt && (
-                    <span className="flex items-center gap-1">
-                      <Calendar size={12} /> Created {formatDateTimeAmPm(product.createdAt)}
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatChip label="Price Inc." value={formatMoney(product.priceInclTax)} />
-                  {/* stock.php: "stock is not tracked for services"; the classic hero shows no stock for them. */}
-                  {product.type !== 'service' && <StatChip label="Stock" value={formatNumber(product.stock)} />}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-end gap-3">
-                <span className="inline-block rounded-md border border-border bg-surface px-2 py-0.5 text-xs text-text-muted">
-                  SKU <span className="font-medium text-text!">{product.ref}</span>
+            <div className="space-y-1 pt-0.5 min-w-0">
+              <h2 className="text-base font-bold text-text!">{product.label}</h2>
+              <p className="text-sm">
+                <span className="text-text-faint">SKU</span> <span className="font-semibold text-text!">{product.ref}</span>
+              </p>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-faint">
+                <span className="flex items-center gap-1">
+                  <Package size={12} /> {product.type === 'service' ? 'Service' : 'Product'}
                 </span>
-                {product.barcode && (
-                  <div className="flex flex-col items-center gap-0.5 shrink-0">
-                    <ProductBarcodeGraphic value={product.barcode} height={30} width={1.0} />
-                  </div>
+                {originLabel && (
+                  <span className="flex items-center gap-1">
+                    <MapPin size={12} /> {product.originCountryCode ? `${product.originCountryCode} - ${originLabel}` : originLabel}
+                  </span>
+                )}
+                {product.createdAt && (
+                  <span className="flex items-center gap-1">
+                    <Calendar size={12} /> Creation date {formatDateTimeAmPm(product.createdAt)}
+                  </span>
                 )}
               </div>
             </div>
@@ -286,43 +250,25 @@ export function ProductDetail() {
 
           <div className="flex flex-col items-end gap-2 shrink-0">
             <div className="flex items-center gap-1">
-              {/* Edit now opens ProductEditForm.tsx, a native rebuild of
-                  productinfo/api/edit_wizard.php's real 4-step wizard,
-                  instead of the real page in a new tab - see that
-                  component's own header comment. Duplicate/Delete are real
-                  productinfo/api/product_api.php calls (see
-                  products.queries.ts) - Duplicate is currently confirmed
-                  broken on this backend (a real Product::create() bug, not
-                  fixable from here) and will surface that as an error
-                  rather than fake success. Edit is styled as the primary
-                  (filled) action now, matching the real reference header. */}
-              <Link
-                to={ROUTES.productEdit.replace(':id', id ?? '')}
-                title="Edit"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-brand text-white text-sm font-medium hover:bg-brand-hover"
-              >
-                <Pencil size={14} /> Edit
+              {/* Modify opens ProductEditForm.tsx (the native rebuild of productinfo/api/edit_wizard.php); Clone and Delete call
+                  product/fapi/product.php (not run on live). */}
+              <Link to={ROUTES.productEdit.replace(':id', id ?? '')} title="Modify" aria-label="Modify" className={HEAD_BTN}>
+                <SquarePen size={15} />
               </Link>
-              <button
-                type="button"
-                onClick={handleDuplicate}
-                disabled={duplicateProduct.isPending}
-                title="Duplicate"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border text-text-muted text-sm font-medium hover:bg-surface-hover hover:text-text disabled:opacity-60"
-              >
-                <Copy size={14} /> {duplicateProduct.isPending ? 'Duplicating...' : 'Duplicate'}
+              <button type="button" onClick={() => setCloneOpen(true)} disabled={duplicateProduct.isPending} title="Clone" aria-label="Clone" className={HEAD_BTN}>
+                <Copy size={15} />
               </button>
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={deleteProduct.isPending}
-                title="Delete"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-danger/40 text-danger text-sm font-medium hover:bg-danger-bg disabled:opacity-60"
-              >
-                <Trash2 size={14} /> {deleteProduct.isPending ? 'Deleting...' : 'Delete'}
+              <button type="button" onClick={handleDelete} disabled={deleteProduct.isPending} title="Delete" aria-label="Delete" className={`${HEAD_BTN} hover:!text-danger`}>
+                <Trash2 size={15} />
               </button>
+              <Link to={ROUTES.productList} title="Back to list" aria-label="Back to list" className={HEAD_BTN}>
+                <X size={15} />
+              </Link>
             </div>
-            <StatusPill active={product.forPurchase} activeLabel="For purchase" inactiveLabel="Not for purchase" tone="info" />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <StatusPill active={product.forSale} activeLabel="For sale" inactiveLabel="Not for sale" tone="info" />
+              <StatusPill active={product.forPurchase} activeLabel="For purchase" inactiveLabel="Not for purchase" tone="info" />
+            </div>
           </div>
           </div>
 
@@ -368,188 +314,297 @@ export function ProductDetail() {
             Every remaining tab is a bare table with no card of its own, so
             it still gets one shared Card, same as before the hero/tab-bar
             merge. */}
-        {tab === 'Product Card' && <ProductTab product={product} id={id} onViewAllActivity={() => setTab('Invoice Stats')} />}
+        {tab === 'Product Card' && <ProductTab product={product} id={id} />}
         {tab !== 'Product Card' && (
           <Suspense fallback={<LegacyLoadingCard label='Loading…' />}>
             <LazyTabRenderer tab={tab} id={id} />
           </Suspense>
         )}
       </div>
+      {cloneOpen && (
+        <CloneDialog
+          product={product}
+          pending={duplicateProduct.isPending}
+          error={duplicateProduct.error instanceof Error ? duplicateProduct.error.message : duplicateProduct.isError ? 'Failed to clone product' : ''}
+          onCancel={() => {
+            setCloneOpen(false)
+            duplicateProduct.reset()
+          }}
+          onClone={handleClone}
+        />
+      )}
     </div>
   )
 }
 
-// About + Pricing sections match legacy's product/card.php field-for-field,
-// including Total Sold Qty/Amount and the resolved manufacturer/base-unit/
-// packing-unit/barcode-type labels.
-function ProductTab({
+const HEAD_BTN =
+  'inline-flex items-center justify-center w-8 h-8 rounded-md border border-border text-text-muted hover:bg-surface-hover hover:text-text disabled:opacity-60'
+
+// The live "Clone Product" dialog: New Reference (ref + "_COPY") and New Label (label + " (copy)"), Cancel / Clone; an empty reference
+// answers "Reference is required", as live.
+function CloneDialog({
   product,
-  id,
-  onViewAllActivity,
+  pending,
+  error,
+  onCancel,
+  onClone,
 }: {
-  product: ReturnType<typeof useProductDetail>['data'] & object
-  id: string | undefined
-  onViewAllActivity: () => void
+  product: { ref: string; label: string }
+  pending: boolean
+  error: string
+  onCancel: () => void
+  onClone: (ref: string, label: string) => void
 }) {
+  const [ref, setRef] = useState(`${product.ref}_COPY`)
+  const [label, setLabel] = useState(`${product.label} (copy)`)
+  const [missing, setMissing] = useState(false)
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-20" role="dialog" aria-modal="true" aria-label="Clone Product">
+      <Card className="!h-auto w-full max-w-md">
+        <div className="mb-3 flex items-center justify-between">
+          <p className="text-lg font-semibold text-text!">Clone Product</p>
+          <button type="button" onClick={onCancel} aria-label="Close" className="text-text-muted hover:text-text">
+            <X size={18} />
+          </button>
+        </div>
+        <label className="mb-3 block">
+          <span className="mb-1 block text-sm text-text-muted">New Reference</span>
+          <input
+            value={ref}
+            onChange={(e) => {
+              setRef(e.target.value)
+              setMissing(false)
+            }}
+            autoComplete="off"
+            className={modalInputCls}
+          />
+        </label>
+        <label className="mb-3 block">
+          <span className="mb-1 block text-sm text-text-muted">New Label</span>
+          <input value={label} onChange={(e) => setLabel(e.target.value)} autoComplete="off" className={modalInputCls} />
+        </label>
+        {missing && <p className="text-sm text-danger">Reference is required</p>}
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onCancel} className="px-3 py-1.5 rounded-md border border-border text-sm text-text-muted hover:bg-surface-hover">
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => (ref.trim() ? onClone(ref.trim(), label.trim()) : setMissing(true))}
+            className="px-3 py-1.5 rounded-md bg-brand text-white text-sm font-medium hover:bg-brand-hover disabled:opacity-60"
+          >
+            {pending ? 'Cloning…' : 'Clone'}
+          </button>
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+// The Product Card tab of productinfo/index.php (the page the live product list opens; template productinfo_card-v3.js, checked
+// 28 Dec 2026): on the left one panel with About, Pricing and Overview as label / value rows, in the live order and wording; on the right
+// the Sales & purchase trend, the Activity Timeline, Connections (Customers) and Teams (Vendors).
+function ProductTab({ product, id }: { product: ReturnType<typeof useProductDetail>['data'] & object; id: string | undefined }) {
   const hasAccountCodes = !!(product.accountancySell || product.accountancySellExport || product.accountancyBuy || product.accountancyBuyExport)
   const { data: accountNames } = useAccountNames(hasAccountCodes)
   const { data: zraEnabled } = useZraEnabled(id)
   const account = (code: string) => (code && accountNames?.get(code) ? `${code} - ${accountNames.get(code)}` : code)
   const withCurrency = (amount: number) => `${formatMoney(amount)}${product.currency ? ` ${product.currency}` : ''}`
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-4">
-      {/* Both columns are flex columns whose last card (Overview / Teams) grows, so whichever column is
-          shorter stretches to the other's bottom edge at any width or content height. */}
-      <div className="flex flex-col gap-4">
-        {/* About/Pricing/Product Accountancy each get their own bordered card
-            now - previously all three shared one card with only spacing
-            between them, which read as one big block instead of distinct
-            sections, unlike the right column's Timeline/Connections/Teams
-            (already three separate cards). Same field content/order/
-            positioning as before (About on the left, Pricing above
-            Accountancy on the right), just genuinely separated. */}
-        <div className="grid grid-cols-1 gap-4">
-          <Card className="!h-auto">
-            <SectionHeader icon={Info} color="blue">
-              About
-            </SectionHeader>
-            <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-8">
-              <Field label="Type" value={product.type === 'service' ? 'Service' : 'Product'} />
-              {/* The classic card (productinfo_card.js) draws Item Code and ZRA Updated Product Code only when the product has one, and the status row only
-                  while ZRA is on, saying "Pending" when the product has no status yet. */}
-              {product.classification && <Field label="Item Code" value={product.classification} />}
-              {product.zraId && <Field label="ZRA Updated Product Code" value={product.zraId} />}
-              {zraEnabled !== false && (
-                <FieldRow label="ZRA Updated Status">
-                  {/* productinfo_card.js: green only when the ZRA code is '000', red otherwise; the status text exactly as the backend gives it. */}
-                  <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-medium ${product.zraCode === '000' ? 'bg-success-bg text-success' : 'bg-danger-bg text-danger-fg'}`}>
-                    {product.zraStatus || 'Pending'}
-                  </span>
-                </FieldRow>
-              )}
-              <FieldRow label="Base Unit">
-                {product.baseUnit ? (
-                  <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-info-bg text-info-fg">{product.baseUnit}</span>
-                ) : (
-                  '—'
-                )}
-              </FieldRow>
-              <FieldRow label="Packing Unit">
-                {product.packingUnit ? (
-                  <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-neutral-bg text-neutral-fg">{product.packingUnit}</span>
-                ) : (
-                  '—'
-                )}
-              </FieldRow>
-              <Field label="Barcode Type" value={product.barcodeType} />
-              <FieldRow label="Barcode Value">
-                {product.barcode ? (
-                  <span className="inline-flex items-center gap-2">
-                    {product.barcode}
-                    <ProductBarcodeGraphic value={product.barcode} height={34} width={1.1} />
-                  </span>
-                ) : (
-                  '—'
-                )}
-              </FieldRow>
-              <Field label="Product Accountancy Sell Code" value={account(product.accountancySell)} />
-              <Field label="Product Accountancy Sell Export Code" value={account(product.accountancySellExport)} />
-              <Field label="Product Accountancy Buy Code" value={account(product.accountancyBuy)} />
-              <Field label="Product Accountancy Buy Export Code" value={account(product.accountancyBuyExport)} />
-              <FieldRow label="Use Lot/Serial Number">
-                <span className={`inline-flex items-center gap-1.5 font-medium ${product.useLotSerial ? 'text-info' : 'text-text-muted'}`}>
-                  {product.useLotSerial ? <CheckCircle2 size={14} /> : <Circle size={14} />}
-                  {product.useLotSerial ? 'Yes (Lot/Serial Required)' : 'No (Lot/Serial Not Used)'}
-                </span>
-              </FieldRow>
-              <Field label="Description" value={product.description} />
-              <Field label="Public URL" value={product.publicUrl} />
-              <Field label="Default Warehouse" value={product.defaultWarehouse} />
-              <Field label="RRP" value={withCurrency(product.rrp)} />
-            </div>
-          </Card>
-
-          <Card className="!h-auto">
-            <div>
-              <SectionHeader icon={Tag} color="green">
-                Pricing
-              </SectionHeader>
-              <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-8">
-              <Field label="Price (HT)" value={withCurrency(product.priceExclTax)} />
-              <Field label="Price (TTC)" value={withCurrency(product.priceInclTax)} />
-              <Field label="Tax Rate" value={product.vatRatePct || product.vatCode ? `${product.vatRatePct.toFixed(3)}%${product.vatCode ? ` (${product.vatCode})` : ''}` : ''} />
-              <Field label="Total Sold Qty" value={formatNumber(product.totalSoldQty)} />
-              <Field label="Total Sold Amount" value={formatMoney(product.totalSoldAmount)} />
-              <Field label="Manufacturer / Vendor" value={product.manufacturer} />
-              </div>
-            </div>
-          </Card>
-
+    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 items-start">
+      <Card className="!h-auto">
+        <SectionHeader icon={Info} color="blue">
+          About
+        </SectionHeader>
+        <div>
+          <Field label="Type" value={product.type === 'service' ? 'Service' : 'Product'} />
+          {/* The classic card draws Item Code and ZRA Updated Product Code only when the product has one, and the status row only
+              while ZRA is on, saying "Pending" when the product has no status yet. */}
+          {product.classification && <Field label="Item Code" value={product.classification} />}
+          {product.zraId && <Field label="ZRA Updated Product Code" value={product.zraId} />}
+          {zraEnabled !== false && (
+            <FieldRow label="ZRA Updated Status">
+              {/* productinfo_card.js: green only when the ZRA code is '000', red otherwise; the status text exactly as the backend gives it. */}
+              <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-medium ${product.zraCode === '000' ? 'bg-success-bg text-success' : 'bg-danger-bg text-danger-fg'}`}>
+                {product.zraStatus || 'Pending'}
+              </span>
+            </FieldRow>
+          )}
+          <FieldRow label="BaseUnit">
+            {product.baseUnit ? <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-info-bg text-info-fg">{product.baseUnit}</span> : '—'}
+          </FieldRow>
+          <FieldRow label="PackingUnit">
+            {product.packingUnit ? <span className="inline-block px-2 py-0.5 rounded text-xs font-medium bg-neutral-bg text-neutral-fg">{product.packingUnit}</span> : '—'}
+          </FieldRow>
+          <Field label="Barcode type" value={product.barcodeType} />
+          <FieldRow label="Barcode value">
+            {product.barcode ? (
+              <span className="inline-flex items-center gap-2">
+                {product.barcode}
+                <ProductBarcodeGraphic value={product.barcode} height={34} width={1.1} />
+              </span>
+            ) : (
+              '—'
+            )}
+          </FieldRow>
+          <Field label="Product Accountancy Sell Code" value={account(product.accountancySell)} />
+          <Field label="Product Accountancy Sell Export Code" value={account(product.accountancySellExport)} />
+          <Field label="Product Accountancy Buy Code" value={account(product.accountancyBuy)} />
+          <Field label="Product Accountancy Buy Export Code" value={account(product.accountancyBuyExport)} />
+          <Field label="Use lot/serial number" value={product.useLotSerial ? 'Yes (lot/serial used)' : 'No (lot/serial not used)'} />
+          <Field label="Description" value={product.description} />
+          <Field label="Public URL" value={product.publicUrl} />
+          <Field label="Default warehouse" value={product.defaultWarehouse} />
+          <Field label="RRP" value={withCurrency(product.rrp)} />
         </div>
 
-        {/* Matches product/card.php's separate "Overview" card exactly (confirmed by reading
-            the source: Nature, Weight, Length x Width x Height, Area, Volume, Custom Code,
-            Origin, Categories, in that order) - a distinct card from About/Pricing above, not
-            a guess at grouping. Origin itself now lives in the hero header instead of being
-            shown twice. */}
-        <Card className="!h-auto flex-1">
+        <div className="mt-5">
+          <SectionHeader icon={Tag} color="green">
+            Pricing
+          </SectionHeader>
+          <Field label="Price (HT)" value={withCurrency(product.priceExclTax)} />
+          <Field label="Price (TTC)" value={withCurrency(product.priceInclTax)} />
+          <Field label="Tax Rate" value={product.vatRatePct || product.vatCode ? `${product.vatRatePct.toFixed(3)}%${product.vatCode ? ` (${product.vatCode})` : ''}` : ''} />
+          {/* product/fapi/get.php total_sold_qty / total_sold_amount; live reads its own session API and printed other figures for t001 on
+              28 Dec 2026 (191 / 134,549.0102 against 198 / 146,717.85): a backend card. */}
+          <Field label="Total Sold Qty" value={formatNumber(product.totalSoldQty)} />
+          <Field label="Total Sold Amount" value={formatMoney(product.totalSoldAmount)} />
+          <Field label="Manufacturer / Vendor" value={product.manufacturer} />
+        </div>
+
+        <div className="mt-5">
           <SectionHeader icon={Eye} color="amber">
             Overview
           </SectionHeader>
-          <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-8">
-            <Field label="Nature Of Product" value={NATURE_OPTIONS.find((o) => o.value === String(product.finished))?.label ?? ''} />
-            <Field label="Weight" value={formatDimension(product.weight, product.weightUnits, WEIGHT_UNITS)} />
-            <Field
-              label="Length X Width X Height"
-              value={[product.length, product.width, product.height].some((v) => v !== null) ? formatDimension3(product.length, product.width, product.height, product.lengthUnits) : '— × — × —'}
-            />
-            <Field label="Area" value={formatDimension(product.surface, product.surfaceUnits, SURFACE_UNITS)} />
-            <Field label="Volume" value={formatDimension(product.volume, product.volumeUnits, VOLUME_UNITS)} />
-            <Field label="Customs/Commodity/HS Code" value={product.customCode} />
-            <Field label="Origin" value={product.originCountryCode} />
-            <FieldRow label="Tags/Categories">
-              {product.categories.length === 0 ? (
-                <span className="text-sm text-text!">—</span>
-              ) : (
-                <span className="flex flex-wrap justify-end gap-1.5">
-                  {product.categories.map((c) => (
-                    <span key={c.id} className="px-2.5 py-0.5 rounded-full bg-brand text-white text-xs font-medium capitalize">
-                      {c.label}
-                    </span>
-                  ))}
-                </span>
-              )}
-            </FieldRow>
-          </div>
-        </Card>
-      </div>
+          <Field label="Nature of product" value={NATURE_OPTIONS.find((o) => o.value === String(product.finished))?.label ?? ''} />
+          <Field label="Weight" value={formatDimension(product.weight, product.weightUnits, WEIGHT_UNITS)} />
+          <Field
+            label="Length x Width x Height"
+            value={[product.length, product.width, product.height].some((v) => v !== null) ? formatDimension3(product.length, product.width, product.height, product.lengthUnits) : '— × — × —'}
+          />
+          <Field label="Area" value={formatDimension(product.surface, product.surfaceUnits, SURFACE_UNITS)} />
+          <Field label="Volume" value={formatDimension(product.volume, product.volumeUnits, VOLUME_UNITS)} />
+          <Field label="Customs|Commodity|HS code" value={product.customCode} />
+          <Field label="Origin" value={product.originCountryCode} />
+          <FieldRow label="Tags/categories">
+            {product.categories.length === 0 ? (
+              <span className="text-sm text-text!">—</span>
+            ) : (
+              <span className="flex flex-wrap justify-end gap-1.5">
+                {product.categories.map((c) => (
+                  <span key={c.id} className="px-2.5 py-0.5 rounded-full bg-brand text-white text-xs font-medium">
+                    {c.label}
+                  </span>
+                ))}
+              </span>
+            )}
+          </FieldRow>
+        </div>
+      </Card>
 
-      {/* !bg-surface (not the default bg-surface-alt) - these three cards sit
-          nested inside the tab-content Card, which is ALSO bg-surface-alt.
-          In dark mode --color-border and --color-surface-alt resolve to the
-          exact same value, so a surface-alt card directly inside another
-          surface-alt card has no visible edge at all (border and fill both
-          disappear into the parent). bg-surface is a genuinely different
-          shade, so these read as distinct cards the way About/Pricing/
-          Product Accountancy already do against the page background. */}
-      {/* flex column (not space-y-4) so the last card below can flex-1 and
-          absorb the leftover height - this column sits in the same outer
-          grid row as the left "About/Pricing + Overview" column, which is
-          usually taller, so without this the right column's own bottom
-          (Teams) fell short of the left column's bottom (Overview) instead
-          of lining up with it. */}
+      {/* !bg-surface: these cards would vanish against a surface-alt parent in dark mode (same border and fill colour). */}
       <div className="flex flex-col gap-4">
-        <ProductSalesWindow id={id} />
         <Card className="!h-auto !p-0 !bg-surface">
-          <ActivityTimeline id={id} onViewAll={onViewAllActivity} />
+          <ProductTrendCard id={id} />
+        </Card>
+        <Card className="!h-auto !p-0 !bg-surface">
+          <ActivityTimeline id={id} />
         </Card>
         <Card className="!h-auto !p-0 !bg-surface">
           <ConnectionsPanel id={id} />
         </Card>
-        <Card className="flex-1 !p-0 !bg-surface">
+        <Card className="!h-auto !p-0 !bg-surface">
           <TeamsPanel id={id} />
         </Card>
       </div>
+    </div>
+  )
+}
+
+// The live "Sales & purchase trend" card (productinfo_card-v4.js loadTrend / drawTrend, read 29 Dec 2026): Value / Qty toggle, the line
+// "<sales> sold" (+ "<purchases> bought" when can_purchase) and "last 12 months", then the chart "Monthly sales and purchases": Sales as
+// bars, Purchases as a line, the month as a short name. Data: productinfo/fapi/stats_ws.php?action=monthly&id=&months=12, which answers the
+// API key since round 21 (BUG-281; GET-checked 29 Dec 2026 for t001: summary 191 sold, 134,549.01 ZMW, can_purchase true, as live).
+interface TrendMonth {
+  month: string
+  sales_qty: number
+  sales_amount: number
+  purchase_qty: number
+  purchase_amount: number
+}
+interface TrendData {
+  months: TrendMonth[]
+  summary: { sales_qty: number; sales_amount: number; purchase_qty: number; purchase_amount: number }
+  can_purchase: boolean
+  currency: string
+}
+const monthShort = (ym: string) => {
+  const [y, m] = ym.split('-')
+  return new Date(Number(y), Number(m) - 1, 1).toLocaleString(undefined, { month: 'short' })
+}
+const money2 = (v: number) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const qtyText = (v: number) => Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 3 })
+
+function ProductTrendCard({ id }: { id: string | undefined }) {
+  const [metric, setMetric] = useState<'amount' | 'qty'>('amount')
+  const q = useQuery({
+    queryKey: ['products', 'trend', id],
+    queryFn: ({ signal }) => fapiGet<TrendData>('/productinfo/fapi/stats_ws.php', { action: 'monthly', id: id!, months: 12 }, signal),
+    enabled: !!id,
+    staleTime: 5 * 60 * 1000,
+  })
+  const d = q.data
+  const qty = metric === 'qty'
+  const cur = d?.currency ?? ''
+  const fmt = (v: number) => (qty ? qtyText(v) : `${money2(v)} ${cur}`)
+  const rows = (d?.months ?? []).map((m) => ({ label: monthShort(m.month), sales: qty ? m.sales_qty : m.sales_amount, purchase: qty ? m.purchase_qty : m.purchase_amount }))
+  const toggle = 'px-2.5 py-1 text-xs font-medium'
+  return (
+    <div className="p-4">
+      <div className="flex items-start justify-between gap-2">
+        <SectionHeader icon={BarChart2} color="green">
+          Sales &amp; purchase trend
+        </SectionHeader>
+        <div className="inline-flex overflow-hidden rounded-md border border-border" role="group" aria-label="Trend measure">
+          {(['amount', 'qty'] as const).map((k) => (
+            <button key={k} type="button" aria-pressed={metric === k} onClick={() => setMetric(k)} className={`${toggle} ${metric === k ? 'bg-brand text-white' : 'text-text-muted hover:bg-surface-hover'}`}>
+              {k === 'amount' ? 'Value' : 'Qty'}
+            </button>
+          ))}
+        </div>
+      </div>
+      {q.isLoading && <p className="text-xs text-text-faint">Loading...</p>}
+      {q.isError && <p className="text-xs text-text-faint">{q.error instanceof Error ? q.error.message : 'Could not load the trend.'}</p>}
+      {d && (
+        <>
+          <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
+            <span>
+              <b className="text-text!">{qty ? qtyText(d.summary.sales_qty) : `${money2(d.summary.sales_amount)} ${cur}`}</b> sold
+            </span>
+            {d.can_purchase && (
+              <span>
+                <b className="text-text!">{qty ? qtyText(d.summary.purchase_qty) : `${money2(d.summary.purchase_amount)} ${cur}`}</b> bought
+              </span>
+            )}
+            <span className="text-text-faint">last 12 months</span>
+          </div>
+          <div className="h-[170px]" role="img" aria-label="Monthly sales and purchases">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-border)" />
+                <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={0} />
+                <YAxis tick={{ fontSize: 10 }} width={48} tickFormatter={(v: number) => qtyText(v)} />
+                <RTooltip formatter={(v) => fmt(Number(v))} />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Bar dataKey="sales" name="Sales" fill="#3b82f6" radius={[3, 3, 0, 0]} />
+                {d.can_purchase && <Line dataKey="purchase" name="Purchases" stroke="#f59e0b" strokeWidth={2} dot={false} />}
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      )}
     </div>
   )
 }
@@ -571,7 +626,15 @@ function formatDimension3(length: number | null, width: number | null, height: n
 // dot uses status_id (2 = Paid in that endpoint's own status map), matching
 // its "Unpaid"/"Paid"/"Draft"/"Cancelled" labels directly rather than
 // re-deriving from a different source.
-function ActivityTimeline({ id, onViewAll }: { id: string | undefined; onViewAll: () => void }) {
+// productinfo_card: the dot and the badge follow status_id: 0 Draft grey, 1 Unpaid amber, 2 Paid green, 3 Cancelled red.
+const TIMELINE_TONE: Record<number, { dot: string; badge: string }> = {
+  0: { dot: 'bg-text-faint', badge: 'bg-neutral-bg text-neutral-fg' },
+  1: { dot: 'bg-warning', badge: 'bg-warning-bg text-warning-fg' },
+  2: { dot: 'bg-success', badge: 'bg-success-bg text-success-fg' },
+  3: { dot: 'bg-danger', badge: 'bg-danger-bg text-danger-fg' },
+}
+
+function ActivityTimeline({ id }: { id: string | undefined }) {
   const [page, setPage] = useState(1)
   const { data, isLoading, isError, error, refetch } = useProductDashboard(id, page)
   const totalPages = data ? Math.max(1, Math.ceil(data.timelineTotal / data.timelinePerPage)) : 1
@@ -588,24 +651,20 @@ function ActivityTimeline({ id, onViewAll }: { id: string | undefined; onViewAll
       {data && data.timeline.length === 0 && <p className="text-xs text-text-faint italic">No invoices found for this product.</p>}
       {data && data.timeline.length > 0 && (
         <>
-          {/* Capped to roughly match the Pricing card's height (its sibling
-              across the two-column layout) instead of the previous 420px,
-              which let a full page of invoices make this card much taller
-              than everything next to it - scrolls internally past that. */}
-          <ul className="space-y-3 max-h-[190px] overflow-auto">
+          <ul className="space-y-3">
             {data.timeline.map((t) => (
               <li key={t.invoiceId} className="flex items-start gap-2">
-                <span className={`mt-1.5 inline-flex w-2 h-2 rounded-full shrink-0 ${t.statusId === 2 ? 'bg-success' : 'bg-warning'}`} />
+                <span className={`mt-1.5 inline-flex w-2 h-2 rounded-full shrink-0 ${(TIMELINE_TONE[t.statusId] ?? TIMELINE_TONE[0]).dot}`} />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-text! truncate">{t.ref}</span>
                     <span className="text-xs text-text-faint whitespace-nowrap">{t.date}</span>
                   </div>
                   <p className="text-xs text-text-muted">
-                    {t.customer} - {t.amount}
+                    {t.customer} — {t.amount}
                   </p>
                   <span
-                    className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-xs font-medium ${t.statusId === 2 ? 'bg-success-bg text-success-fg' : 'bg-warning-bg text-warning-fg'}`}
+                    className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-xs font-medium ${(TIMELINE_TONE[t.statusId] ?? TIMELINE_TONE[0]).badge}`}
                   >
                     {t.status}
                   </span>
@@ -613,8 +672,7 @@ function ActivityTimeline({ id, onViewAll }: { id: string | undefined; onViewAll
               </li>
             ))}
           </ul>
-          {/* Matches legacy's own "X–Y of Z" pager exactly (product/card.php's inline JS,
-              loadTimeline()) - only rendered when there's more than one page, same as there. */}
+          {/* The live "X–Y of Z" pager (productinfo_card loadActivityTimeline), only when there is more than one page, as there. */}
           {totalPages > 1 && (
             <div className="flex items-center justify-between mt-2 pt-2 border-t border-border">
               <span className="text-xs text-text-faint">
@@ -643,61 +701,9 @@ function ActivityTimeline({ id, onViewAll }: { id: string | undefined; onViewAll
               </div>
             </div>
           )}
-          {/* Real destination: the Related Items tab is this same product's full
-              invoice history (product/fapi/stats.php), the closest genuine "see
-              everything" target - no dedicated standalone activity page exists. */}
-          <button type="button" onClick={onViewAll} className="mt-2 text-xs font-medium text-brand hover:underline">
-            View all activities →
-          </button>
         </>
       )}
     </div>
-  )
-}
-
-// Sales, purchases and open documents for the last 12 months, from
-// product/fapi/dashboard.php. Nothing renders while loading or when the backend
-// does not have the endpoint, so the older panels below stand on their own.
-function ProductSalesWindow({ id }: { id: string | undefined }) {
-  const { data } = useProductSalesWindow(id)
-  if (!data) return null
-  const money = (n: number) => `${data.currency} ${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  const figures: [string, string][] = [
-    ['Sold', `${data.sales.qty} units`],
-    ['Sales', money(data.sales.amount)],
-    ['Invoices', String(data.sales.invoice_count)],
-    ['Bought', `${data.purchases.qty} units`],
-    ['Purchases', money(data.purchases.amount)],
-    ['Open orders / quotes / invoices', `${data.open_documents.orders} / ${data.open_documents.proposals} / ${data.open_documents.invoices}`],
-  ]
-  return (
-    <Card className="!h-auto !p-0 !bg-surface">
-      <div className="p-4">
-        <SectionHeader icon={BarChart2} color="green">
-          Last {data.window.months} months
-        </SectionHeader>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
-          {figures.map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-sm text-text-faint">{label}</dt>
-              <dd className="text-sm font-medium text-text! tabular-nums">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        {data.sales.by_month.length > 0 && (
-          <ul className="mt-3 pt-2 border-t border-border space-y-1 max-h-[110px] overflow-auto">
-            {data.sales.by_month.map((m) => (
-              <li key={m.month} className="flex items-center justify-between text-xs text-text-muted">
-                <span>{m.month}</span>
-                <span className="tabular-nums">
-                  {m.qty} units · {money(m.amount)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </Card>
   )
 }
 
@@ -719,7 +725,7 @@ function ConnectionsPanel({ id }: { id: string | undefined }) {
       <SectionHeader icon={Users} color="cyan">
         Connections <span className="text-text-faint font-normal">(Customers)</span>
       </SectionHeader>
-      {(!data || data.connections.length === 0) && <p className="text-xs text-text-faint italic">No customers yet.</p>}
+      {(!data || data.connections.length === 0) && <p className="text-xs text-text-faint italic">No customers found.</p>}
       {data && data.connections.length > 0 && (
         <ul className="space-y-2">
           {data.connections.map((c) => (
@@ -745,7 +751,7 @@ function TeamsPanel({ id }: { id: string | undefined }) {
       <SectionHeader icon={Truck} color="rose">
         Teams <span className="text-text-faint font-normal">(Vendors)</span>
       </SectionHeader>
-      {(!data || data.teams.length === 0) && <p className="text-xs text-text-faint italic">No vendors yet.</p>}
+      {(!data || data.teams.length === 0) && <p className="text-xs text-text-faint italic">No vendors found.</p>}
       {data && data.teams.length > 0 && (
         <ul className="space-y-2">
           {data.teams.map((t) => (

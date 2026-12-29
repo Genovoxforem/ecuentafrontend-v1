@@ -32,8 +32,8 @@ export interface RichProductRow {
   hasUnit: boolean
   // The ZRA item registration succeeded (code 000): the live list's green dot on the product icon.
   zraOk: boolean
-  // llx_product.seuil_stock_alerte: the live list puts a warning sign on a stock below it.
-  stockAlert: number
+  // llx_product.seuil_stock_alerte: the live list puts a warning sign on a stock below it; null = no alert level set (no sign, as live).
+  stockAlert: number | null
   // The legacy row's own colored circular icon badge (background + icon
   // color, e.g. "#e8f0fe" / "#397db9") — carried through as-is so the React
   // list can render the same per-product avatar instead of a flat icon.

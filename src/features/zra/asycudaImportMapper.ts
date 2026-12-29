@@ -35,6 +35,8 @@ export interface SimilarProduct {
 export interface LinkedProduct {
   id: string
   name: string
+  // The saved assignment points at an id the product list does not know: the API sends no ref and the label "Product #<id>".
+  missing?: boolean
 }
 
 export type AsycudaActionState =
@@ -127,7 +129,7 @@ export function mapImportActions(r: FapiImportLine): { state: AsycudaActionState
   else {
     const products = r.assignment?.products
     const assigned = Array.isArray(products) ? (products as Named[])[0] : undefined
-    const linkedProduct = assigned && assigned.id != null ? { id: String(assigned.id), name: nameOf(assigned) } : null
+    const linkedProduct = assigned && assigned.id != null ? { id: String(assigned.id), name: nameOf(assigned), missing: assigned.ref == null } : null
     state = { kind: 'needs-create', updateItem, linkedProduct }
   }
   return { state, buttons }

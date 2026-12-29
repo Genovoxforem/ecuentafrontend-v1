@@ -1,7 +1,11 @@
+import { Link } from 'react-router-dom'
 import { useState } from 'react'
-import { Download, Search } from 'lucide-react'
-import { useSalonBoot, useSalonQuery, type SalonInventoryItem } from '../salon.queries'
-import { Empty, Panel, QueryGate, SALON_BTN, SALON_INPUT, TD, TDR, TH, THR, downloadCsv, money, qtyFmt } from './SalonUi'
+import { useQueryClient } from '@tanstack/react-query'
+import { salonPost } from '../salon.api'
+import { ChevronRight, Clock, Layers, Settings, Store, type LucideIcon } from 'lucide-react'
+import { useSalonBoot, useSalonQuery } from '../salon.queries'
+import { ClientPick, useSalonAdmin, type PickedClient } from './SalonPickers'
+import { Empty, Panel, QueryGate, SalonSkeleton } from './SalonUi'
 
 // The read views of the Salon & Spa Setup and catalogue screens (classic #/staff, #/resources, #/terminals, #/settings, #/stock, #/packages). Each reads the
 // action the classic screen reads, with its columns and wording. The forms that add or change records (add team member, add resource, approve terminal,
@@ -11,267 +15,219 @@ const ON = `${BADGE} bg-success-bg text-success-fg`
 const OFF = `${BADGE} bg-surface-hover text-text-muted`
 const GOLD = `${BADGE} bg-warning-bg text-warning-fg`
 
-function Table({ head, children, empty, isEmpty }: { head: Array<[string, boolean?]>; children: React.ReactNode; empty: string; isEmpty: boolean }) {
-  if (isEmpty) return <Empty big={empty} />
-  return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="border-b border-border bg-surface-alt">
-          {head.map(([h, right]) => (
-            <th key={h} className={right ? THR : TH}>
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>{children}</tbody>
-    </table>
-  )
-}
-
-// ---- Team (staffList) -----------------------------------------------------------------------------------------------------------------------------------
-interface StaffRow {
-  id: number
-  name: string
-  color: string
-  user_id: number
-  user_name?: string | null
-  user_login?: string | null
-  user_active?: boolean
-  bookable: boolean
-  active: boolean
-}
-export function SalonTeam() {
-  const q = useSalonQuery<{ staff: StaffRow[] }>('staffList')
-  const rows = q.data?.staff ?? []
-  return (
-    <QueryGate q={q} label="Loading…">
-      <Panel title="Team">
-        <Table head={[['Name'], ['Ecuenta user'], ['Bookable'], ['Status']]} isEmpty={!rows.length} empty="No team members yet.">
-          {rows.map((r) => (
-            <tr key={r.id} className="border-b border-border last:border-0">
-              <td className={TD}>
-                <span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: r.color }} />
-                <b>{r.name}</b>
-              </td>
-              <td className={TD}>
-                {r.user_name || r.user_login || `#${r.user_id}`}
-                {r.user_login && (
-                  <div className="text-xs text-text-muted">
-                    {r.user_login}
-                    {r.user_active === false ? ' · user disabled' : ''}
-                  </div>
-                )}
-              </td>
-              <td className={TD}>{r.bookable ? 'Yes' : 'No'}</td>
-              <td className={TD}>{r.active ? <span className={ON}>Active</span> : <span className={OFF}>Off</span>}</td>
-            </tr>
-          ))}
-        </Table>
-      </Panel>
-    </QueryGate>
-  )
-}
-
-// ---- Resources (resourceList) ---------------------------------------------------------------------------------------------------------------------------
-export function SalonResources() {
-  const q = useSalonQuery<{ resources: Array<{ id: number; label: string; kind: string; cleaning_minutes: number; active: boolean }> }>('resourceList')
-  const rows = q.data?.resources ?? []
-  return (
-    <QueryGate q={q} label="Loading…">
-      <Panel title="Resources">
-        <Table head={[['Label'], ['Kind'], ['Cleaning'], ['Status']]} isEmpty={!rows.length} empty="No resources yet.">
-          {rows.map((r) => (
-            <tr key={r.id} className="border-b border-border last:border-0">
-              <td className={TD}>
-                <b>{r.label}</b>
-              </td>
-              <td className={TD}>
-                <span className={GOLD}>{r.kind}</span>
-              </td>
-              <td className={`${TD} text-text-muted`}>{r.cleaning_minutes}m</td>
-              <td className={TD}>{r.active ? <span className={ON}>Active</span> : <span className={OFF}>Off</span>}</td>
-            </tr>
-          ))}
-        </Table>
-      </Panel>
-    </QueryGate>
-  )
-}
-
-// ---- Terminals (terminals) ------------------------------------------------------------------------------------------------------------------------------
-export function SalonTerminals() {
-  const q = useSalonQuery<{ terminals: Array<{ id: number; label: string; kind: string; approved: boolean }> }>('terminals')
-  const rows = q.data?.terminals ?? []
-  return (
-    <QueryGate q={q} label="Loading…">
-      <Panel title="Terminals">
-        <Table head={[['Label'], ['Kind'], ['Approved']]} isEmpty={!rows.length} empty="No terminals registered yet.">
-          {rows.map((t) => (
-            <tr key={t.id} className="border-b border-border last:border-0">
-              <td className={TD}>
-                <b>{t.label}</b>
-              </td>
-              <td className={TD}>
-                <span className={GOLD}>{t.kind}</span>
-              </td>
-              <td className={TD}>{t.approved ? <span className={ON}>Yes</span> : <span className={OFF}>No</span>}</td>
-            </tr>
-          ))}
-        </Table>
-      </Panel>
-    </QueryGate>
-  )
-}
-
-// ---- Settings (the switches of boot.flags) --------------------------------------------------------------------------------------------------------------
-const FLAG_ROWS: Array<[string, string, string]> = [
-  ['Finance writes', 'finance_writes', 'Checkout creates Ecuenta invoices (ZRA) and posts payments to the bank.'],
-  ['Stock consumption', 'stock_consumption', 'Retail sales and service recipes reduce stock.'],
-  ['Public booking', 'public_booking', 'Clients can book online from the public booking page.'],
+// ---- Settings ------------------------------------------------------------------------------------------------------------------------------------------
+// The classic Settings screen: More setup (cards), App features (boot.flags), Users (action=userSettings), Walk-in sales, and Stock (action=stockSettings).
+// Read-only here: every switch and choice of the classic screen is a write and is not wired yet, so each row shows its state as ON / OFF.
+const APP_FEATURES: Array<[string, string, string]> = [
+  ['WhatsApp booking confirmation', 'wa_confirm', 'After a booking is saved, offer "Send WhatsApp" with the confirmation ready (date, time, services, staff).'],
+  ['WhatsApp payment receipt', 'wa_receipt', 'After the bill is fully paid, offer "Send WhatsApp" with the receipt ready.'],
+  ['Invoices from Checkout', 'finance_writes', 'Paid bills become invoices (sent to ZRA) and payments go to the bank.'],
+  ['Take retail products out of stock at payment', 'stock_consumption', 'Used only when invoices take no stock (see Stock). When invoices take stock, retail products leave with the invoice instead, so they leave once.'],
+  ['Online booking page', 'public_booking', 'Clients can book online from the public booking page.'],
 ]
+// Settings > More setup of the classic app: the pages that have no menu entry of their own. `menu` is the boot.rights switch the classic app tests (canMenu).
+const MORE_SETUP: Array<{ to: string; icon: LucideIcon; title: string; text: string; menu?: string; superOnly?: boolean }> = [
+  { to: '/salon/company', icon: Store, title: 'Company setup', text: 'Name, address, logo, TPIN, VAT and fiscal year.', menu: 'menu.company' },
+  { to: '/salon/invoicesetup', icon: Layers, title: 'Invoices and ZRA', text: 'Invoice numbering and options, and the ZRA connection.', menu: 'menu.company' },
+  {
+    to: '/salon/rosters',
+    icon: Clock,
+    title: 'Working hours and time off',
+    text: 'Opening and closing time for each day (shift end for clock in / out and overtime, lateness, bookings), staff with different shift times, and leave.',
+    menu: 'menu.rosters',
+  },
+  { to: '/salon/adminsetup', icon: Settings, title: 'Admin setup', text: 'Salon switches, bank accounts for payments, payment types, messages and gateways.', superOnly: true },
+]
+
+function SwitchRow({ label, help, on }: { label: string; help?: string; on: boolean }) {
+  return (
+    <div className="flex items-center gap-4 border-b border-border py-3 last:border-0">
+      <div className="min-w-0 flex-1">
+        <b className="block text-sm text-text!">{label}</b>
+        {help && <small className="block text-xs leading-snug text-text-muted">{help}</small>}
+      </div>
+      <span className={on ? ON : OFF}>{on ? 'ON' : 'OFF'}</span>
+    </div>
+  )
+}
+const SubHead = ({ children }: { children: string }) => <h4 className="mt-4 mb-1 text-[0.7rem] font-semibold uppercase tracking-wider text-text-muted first:mt-2">{children}</h4>
+const Note = ({ children }: { children: string }) => <p className="mb-1 text-sm text-text-muted">{children}</p>
+const Problem = ({ error }: { error: unknown }) => <p className="m-3 rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger-fg">{error instanceof Error ? error.message : 'Could not load.'}</p>
+
+interface SwitchSetting {
+  key: string
+  label: string
+  help?: string
+  group?: string
+  on: boolean
+}
+const RETAIL_AT: Record<string, [string, string]> = {
+  invoice: ['With the invoice', 'With the invoice only - nothing is taken at payment, so each product leaves once.'],
+  payment: ['At payment', 'At payment, because invoices take no stock ("Take retail products out of stock at payment" in App features).'],
+  none: ['Not taken out', 'Not taken out: invoices take no stock and "Take retail products out of stock at payment" is off.'],
+}
+
+function UsersPanel() {
+  const q = useSalonQuery<{ settings: SwitchSetting[]; can_edit: boolean }>('userSettings')
+  const d = q.data
+  return (
+    <Panel title="Users">
+      {q.isError ? (
+        <Problem error={q.error} />
+      ) : !d ? (
+        <Empty big="Loading…" />
+      ) : (
+        <div className="px-4 pb-3 pt-3">
+          <Note>{`Rules for every user who signs in.${d.can_edit ? '' : ' Only an administrator can change them.'}`}</Note>
+          {d.settings.map((x) => (
+            <SwitchRow key={x.key} label={x.label} help={x.help} on={x.on} />
+          ))}
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function WalkinPanel() {
+  // The classic screen reads the current customer with a POST (action=walkinCustomer, not called here: it may create the customer); the name is also in the admin setup answer.
+  // Choosing a customer saves it (walkinCustomer with soc_id). Only an administrator can choose.
+  const qc = useQueryClient()
+  const isAdmin = useSalonAdmin()
+  const q = useSalonQuery<{ walkin_name?: string }>('adminSetup')
+  const [chosen, setChosen] = useState<{ name: string; tpin?: string | null } | null>(null)
+  const [err, setErr] = useState('')
+  const known = !!q.data
+  const now = chosen?.name ?? q.data?.walkin_name
+  const pick = async (c: PickedClient | null) => {
+    if (!c) return
+    setErr('')
+    try {
+      const d = await salonPost<{ name: string; tpin?: string | null }>('walkinCustomer', { soc_id: c.id })
+      setChosen(d)
+      void qc.invalidateQueries({ queryKey: ['salon', 'adminSetup'] })
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not save.')
+    }
+  }
+  return (
+    <Panel flat overflowVisible title="Walk-in sales">
+      <div className="space-y-2 px-4 py-3">
+        <b className="block text-sm text-text!">Default walk-in customer</b>
+        <small className="block text-xs leading-snug text-text-muted">
+          Walk-in sales with no client are invoiced to this customer.
+          {!known || now ? '' : ' Not set: “Walk-in Customer” / “Cash Customer” is used, or created on the first walk-in invoice.'}
+        </small>
+        {now && (
+          <p className="text-sm">
+            Now: <b>{now}</b>
+            {chosen?.tpin ? <span className="text-text-muted"> · TPIN {chosen.tpin}</span> : null}
+          </p>
+        )}
+        {isAdmin && <ClientPick value={null} onPick={(c) => void pick(c)} placeholder="Choose the walk-in customer…" />}
+        {err && (
+          <p role="alert" className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger-fg">
+            {err}
+          </p>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+function StockPanel() {
+  const q = useSalonQuery<{ settings: SwitchSetting[]; warehouse: string; can_edit: boolean; ecuenta_differs: boolean; bill_other: string; retail_at: string }>('stockSettings')
+  const d = q.data
+  if (q.isError) return <Panel title="Stock"><Problem error={q.error} /></Panel>
+  if (!d) return null
+  const rows = (g: string) => d.settings.filter((x) => x.group === g).map((x) => <SwitchRow key={x.key} label={x.label} help={x.help} on={x.on} />)
+  const retail = RETAIL_AT[d.retail_at] ?? RETAIL_AT.none
+  return (
+    <Panel title="Stock">
+      <div className="px-4 pb-3 pt-3">
+        <Note>{`How products leave stock when they are sold, and what happens when there is not enough.${d.can_edit ? '' : ' Only an administrator can change them.'}`}</Note>
+        <SubHead>How the salon takes stock</SubHead>
+        {rows('how')}
+        <div className="flex items-center gap-4 border-b border-border py-3">
+          <div className="min-w-0 flex-1">
+            <b className="block text-sm text-text!">Retail products leave stock</b>
+            <small className="block text-xs leading-snug text-text-muted">{retail[1]}</small>
+          </div>
+          <span className={d.retail_at === 'none' ? GOLD : ON}>{retail[0]}</span>
+        </div>
+        <div className="flex items-center gap-4 border-b border-border py-3">
+          <div className="min-w-0 flex-1">
+            <b className="block text-sm text-text!">Salon warehouse</b>
+            <small className="block text-xs leading-snug text-text-muted">Where the salon sells from and takes stock. Change it in Admin setup.</small>
+          </div>
+          <span className={OFF}>{d.warehouse || 'Not set'}</span>
+        </div>
+        <SubHead>When stock is short</SubHead>
+        {rows('short')}
+        {d.ecuenta_differs && (
+          <p className="mt-2 rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning-fg">
+            The stock setup shows "allow negative stock" the other way round from what is used. Switch "Stock can go below zero" here once to put both right.
+          </p>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
 export function SalonSettings() {
   const boot = useSalonBoot()
   const flags = (boot.data?.flags ?? {}) as Record<string, unknown>
-  const isSuper = !!boot.data?.user.admin
+  const rights = (boot.data?.rights ?? {}) as Record<string, unknown>
+  // Administrator = boot.user.admin (the key API's boot carries it since the backend fix of 22 Dec 2026).
+  const isSuper = !!(boot.data?.user.admin)
+  const links = MORE_SETUP.filter((l) => (l.superOnly ? isSuper : isSuper || !l.menu || !!rights[l.menu]))
   return (
-    <QueryGate q={boot} label="Loading…">
-      <Panel title="Settings">
-        <div className="p-4">
-          {!isSuper && <p className="mb-3 rounded-lg bg-surface-alt px-3 py-2 text-sm text-text-muted">Only the superadmin can change these switches.</p>}
-          <table className="w-full text-sm">
-            <tbody>
-              {FLAG_ROWS.map(([label, key, text]) => (
-                <tr key={key} className="border-b border-border last:border-0">
-                  <td className={TD}>
-                    <b>{label}</b>
-                    <div className="text-xs text-text-muted">{text}</div>
-                  </td>
-                  <td className={`${TD} whitespace-nowrap text-right`}>{flags[key] ? <span className={ON}>ON</span> : <span className={OFF}>OFF</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
-    </QueryGate>
-  )
-}
-
-// ---- Stock (inventory) ----------------------------------------------------------------------------------------------------------------------------------
-type StockItem = SalonInventoryItem & { id: number; ref?: string | null; role?: string; price?: number }
-const stateOf = (i: StockItem) => (Number(i.stock) <= 0 ? 'out' : i.low ? 'low' : 'ok')
-const noAlert = (i: StockItem) => i.type === 'product' && !((i.alert ?? 0) > 0)
-export function SalonStock() {
-  const q = useSalonQuery<{ items: StockItem[]; low_count: number; total_count: number }>('inventory')
-  const [text, setText] = useState('')
-  const [show, setShow] = useState('all')
-  const items = q.data?.items ?? []
-  const counts: Record<string, number> = { all: items.length, low: items.filter((i) => stateOf(i) === 'low').length, out: items.filter((i) => stateOf(i) === 'out').length, noalert: items.filter(noAlert).length }
-  const shown = items.filter((i) => (!text || `${i.label} ${i.ref ?? ''}`.toLowerCase().includes(text.toLowerCase())) && (show === 'all' || (show === 'noalert' ? noAlert(i) : stateOf(i) === show)))
-  const kpis: Array<[string, number, string]> = [
-    ['Items tracked', counts.all, ''],
-    ['Low stock', counts.low, counts.low ? 'text-warning-fg' : ''],
-    ['Out / below zero', counts.out, counts.out ? 'text-danger-fg' : ''],
-    ['No alert level', counts.noalert, counts.noalert ? 'text-warning-fg' : ''],
-  ]
-  const FILTERS: Array<[string, string]> = [['all', 'All'], ['low', 'Low'], ['out', 'Out / below zero'], ['noalert', 'No alert set']]
-  const tag = (i: StockItem) => {
-    const s = stateOf(i)
-    return s === 'out' ? <span className={`${BADGE} bg-danger-bg text-danger-fg`}>{Number(i.stock) < 0 ? 'Below zero' : 'Out of stock'}</span> : s === 'low' ? <span className={GOLD}>Low</span> : <span className={ON}>OK</span>
-  }
-  return (
-    <QueryGate q={q} label="Loading…">
-      <div className="space-y-4">
-        <div className="flex flex-wrap gap-3" role="list">
-          {kpis.map(([l, v, t]) => (
-            <div key={l} role="listitem" className="min-w-36 flex-1 rounded-xl border border-border bg-surface px-4 py-3">
-              <div className={`text-2xl font-bold ${t || 'text-text!'}`}>{v}</div>
-              <div className="text-xs font-semibold text-text-muted">{l}</div>
-            </div>
-          ))}
-        </div>
-        <Panel
-          title="Inventory & stock levels"
-          action={
-            <button
-              type="button"
-              className={SALON_BTN}
-              disabled={!items.length}
-              onClick={() => downloadCsv('salon-inventory.csv', ['Ref', 'Product', 'Type', 'Stock', 'Alert', 'Status', 'Price'], items.map((i) => [i.ref, i.label, i.role, qtyFmt(i.stock), i.alert, stateOf(i), i.price]))}
-            >
-              <Download size={14} /> CSV
-            </button>
-          }
-        >
-          <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
-            <label className="relative w-72">
-              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-              <input type="search" placeholder="Search product or code…" aria-label="Search products" value={text} onChange={(e) => setText(e.target.value)} className={`${SALON_INPUT} w-full pl-9`} />
-            </label>
-            <div className="inline-flex overflow-hidden rounded-lg border border-border" role="group" aria-label="Show">
-              {FILTERS.map(([k, l]) => (
-                <button key={k} type="button" aria-pressed={show === k} onClick={() => setShow(k)} className={`px-3 py-2 text-sm font-medium ${show === k ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
-                  {l}
-                  {k !== 'all' && counts[k] ? <span className="ml-1.5 text-xs opacity-75">{counts[k]}</span> : null}
-                </button>
+    <div className="space-y-4">
+      {/* Only More setup and App features need boot (rights, switches). Users, Walk-in and Stock read their own answers, so they load together with boot instead of after it. */}
+      {boot.isError && (
+        <QueryGate q={boot} label="Loading…">
+          <span />
+        </QueryGate>
+      )}
+      {boot.isLoading && <SalonSkeleton label="Loading…" />}
+      {boot.data && links.length > 0 && (
+          <Panel title="More setup">
+            <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
+              {links.map((l) => (
+                <Link key={l.to} to={l.to} className="flex items-center gap-3 rounded-xl border border-border bg-surface p-3.5 hover:border-brand hover:bg-surface-hover">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-surface-alt text-text-muted" aria-hidden="true">
+                    <l.icon size={18} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <b className="block text-sm text-text!">{l.title}</b>
+                    <small className="block text-xs leading-snug text-text-muted">{l.text}</small>
+                  </span>
+                  <ChevronRight size={16} className="shrink-0 text-text-muted" />
+                </Link>
               ))}
             </div>
+          </Panel>
+      )}
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="space-y-4">
+            {boot.data && (
+              <Panel title="App features">
+                <div className="px-4 pb-3 pt-3">
+                  {!isSuper && <Note>Only the main administrator can change these.</Note>}
+                  {APP_FEATURES.map(([label, key, text]) => (
+                    <SwitchRow key={key} label={label} help={text} on={!!flags[key]} />
+                  ))}
+                </div>
+              </Panel>
+            )}
+            <UsersPanel />
+            <WalkinPanel />
           </div>
-          <Table head={[['Product'], ['Type'], ['In stock', true], ['Alert at', true], ['Status']]} isEmpty={!shown.length} empty={items.length ? 'Nothing matches.' : 'No salon retail products or recipe items yet.'}>
-            {shown.map((i) => (
-              <tr key={i.id} className="border-b border-border last:border-0">
-                <td className={TD}>
-                  <b>{i.label}</b>
-                  {i.ref && <div className="text-xs text-text-muted">{i.ref}</div>}
-                </td>
-                <td className={`${TD} text-text-muted`}>{i.role === 'retail' ? 'Retail' : i.role === 'component' || i.role === 'consumable' ? 'Used in services' : i.role}</td>
-                <td className={TDR}>{qtyFmt(i.stock)}</td>
-                <td className={TDR}>{(i.alert ?? 0) > 0 ? qtyFmt(i.alert) : <span className="text-text-faint">not set</span>}</td>
-                <td className={TD}>{tag(i)}</td>
-              </tr>
-            ))}
-          </Table>
-          <p className="px-4 py-3 text-xs text-text-muted">Levels come live from Ecuenta&apos;s products. An item turns <b>Low</b> at its alert level, and the Dashboard warns you.</p>
-        </Panel>
-      </div>
-    </QueryGate>
+          <div className="space-y-4">
+            <StockPanel />
+          </div>
+        </div>
+    </div>
   )
 }
 
-// ---- Packages (packageList) -----------------------------------------------------------------------------------------------------------------------------
-interface Pkg {
-  id: number
-  name: string
-  price: number
-  validity_days: number
-  product_id?: number | null
-  items: Array<{ id: number; label?: string | null; service_id: number; qty: number }>
-}
-export function SalonPackages() {
-  const q = useSalonQuery<{ packages: Pkg[] }>('packageList')
-  const pkgs = q.data?.packages ?? []
-  return (
-    <QueryGate q={q} label="Loading…">
-      <div className="space-y-4">
-        {pkgs.length === 0 && (
-          <Panel title="Packages">
-            <Empty big="No packages yet." />
-          </Panel>
-        )}
-        {pkgs.map((p) => (
-          <Panel key={p.id} title={`${p.name} · ${money(p.price)} · ${p.validity_days}d`} action={p.product_id ? <span className={ON}>Invoice product set</span> : <span className={GOLD}>No invoice product</span>}>
-            <Table head={[['Service'], ['Sessions']]} isEmpty={!p.items.length} empty="No sessions yet.">
-              {p.items.map((it) => (
-                <tr key={it.id} className="border-b border-border last:border-0">
-                  <td className={TD}>{it.label || `#${it.service_id}`}</td>
-                  <td className={`${TD} text-text-muted`}>{it.qty}</td>
-                </tr>
-              ))}
-            </Table>
-          </Panel>
-        ))}
-      </div>
-    </QueryGate>
-  )
-}
+

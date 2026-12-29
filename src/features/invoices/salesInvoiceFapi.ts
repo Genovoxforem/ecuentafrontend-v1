@@ -28,6 +28,19 @@ const INVOICE_TYPE_LABELS: Record<string, string> = {
   '13': 'Final combined invoice',
 }
 
+// What the live card (compta/sales/card.php + its session API) prints where get.php's wording differs. Read on newecuenta 28 Dec 2026 for ten
+// documents (credit notes 49, 56, 208, 210, 212; invoices 176, 201, 202, 207, 211): the header pill says "Validated" for status 1 and "Paid"
+// for status 2 (get.php: "Not paid" / "Paid"), the type is "Standard Invoice" / "Credit Note", and the payment badge says "Overpaid" (bg-info)
+// whenever the balance is below zero (get.php: "Unpaid"). Other statuses and types keep get.php's wording (not seen on live).
+const LIVE_TYPE_LABELS: Record<string, string> = { '0': 'Standard Invoice', '2': 'Credit Note' }
+function cardStatusLabel(d: Raw): string {
+  const st = str(d.fk_statut ?? d.status)
+  if (st === '1') return 'Validated'
+  if (st === '2' && num(d.paye) === 1) return 'Paid'
+  return str(d.status_label)
+}
+const overpaid = (d: Raw, balance: number) => num(d.paye) !== 1 && balance < 0
+
 function paymentBadgeClass(code: string): string {
   switch (code) {
     case 'paid':
@@ -133,12 +146,12 @@ export function fapiToSalesInvoice(d: Raw): SalesInvoiceData {
       ref_client: d.ref_client ?? null,
       statut: str(d.fk_statut ?? d.status),
       paye: str(d.paye),
-      status_label: str(d.status_label),
+      status_label: cardStatusLabel(d),
       status_color: str(d.status_color),
-      payment_status: str(d.payment_status),
-      payment_status_class: paymentBadgeClass(str(d.payment_status_code)),
+      payment_status: overpaid(d, balance) ? 'Overpaid' : str(d.payment_status),
+      payment_status_class: overpaid(d, balance) ? 'bg-info' : paymentBadgeClass(str(d.payment_status_code)),
       type: str(d.type),
-      type_label: str(d.type_label) || INVOICE_TYPE_LABELS[str(d.type)] || '',
+      type_label: LIVE_TYPE_LABELS[str(d.type)] || str(d.type_label) || INVOICE_TYPE_LABELS[str(d.type)] || '',
       socid: str(d.socid ?? d.fk_soc),
       date: usDate(d.invoice_date),
       date_due: usDate(d.due_date),
@@ -158,6 +171,7 @@ export function fapiToSalesInvoice(d: Raw): SalesInvoiceData {
       multicurrency_total_ttc_f: money(d.multicurrency_total_ttc),
       discount_info: discountText(d),
       fk_facture_source: num(d.fk_facture_source),
+      origin_ref: str(d.origin?.ref),
       lpo_number: str(d.lpo_number),
       mode_reglement: str(d.mode_reglement?.code),
       mode_reglement_label: str(d.mode_reglement?.label),
@@ -196,6 +210,9 @@ export function fapiToSalesInvoice(d: Raw): SalesInvoiceData {
       // compta/sales/card.php prints the ZRA date as "11/11/2026 07:33:45", not the raw ISO text the API sends.
       date: zraDate(str(zra.date)),
       qr_url: str(zra.qr_url),
+      reward: zra.reward
+        ? { participate: !!zra.reward.participate, mobile: zra.reward.mobile ? String(zra.reward.mobile) : null, entered_draw: zra.reward.entered_draw ?? null, message: zra.reward.message ? String(zra.reward.message) : null }
+        : null,
     },
     customer: {
       id: str(d.customer?.id ?? d.socid),

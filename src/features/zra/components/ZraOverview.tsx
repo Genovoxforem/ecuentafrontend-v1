@@ -7,6 +7,7 @@ import { formatMoney } from '../../../utils/format'
 import { useZraManualSync } from '../zraActions.queries'
 import { DashboardFrame } from '../../../shared/components/dashboard/DashboardFrame'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
+import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { useZraServerStatus, type ZraSummary, type ZraSyncDetailRow } from '../zra.queries'
 import { fontPx } from '../../../shared/fontScale'
 
@@ -309,10 +310,10 @@ function ChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{
     <div className="rounded-lg border border-border bg-surface px-3 py-2 text-xs shadow-lg">
       <p className="mb-1 font-semibold text-text">{d.name}</p>
       <p className="flex items-center gap-2 text-text">
-        <span className="h-2.5 w-2.5 rounded-full bg-[#12b76a]/70" /> Synced: <b>{f(d.synced)}</b>
+        <span className="h-2.5 w-2.5 rounded-full bg-[#12a05c]" /> Synced: <b>{f(d.synced)}</b>
       </p>
       <p className="flex items-center gap-2 text-text">
-        <span className="h-2.5 w-2.5 rounded-full bg-[#f79009]/70" /> Unsynced: <b>{f(d.unsynced)}</b>
+        <span className="h-2.5 w-2.5 rounded-full bg-[#d9822b]" /> Unsynced: <b>{f(d.unsynced)}</b>
       </p>
     </div>
   )
@@ -335,23 +336,23 @@ function SyncChart({ data }: { data: ChartDatum[] }) {
     <div>
       <div className="mb-1 flex items-center gap-4 text-xs text-text">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#12b76a]/70" /> Synced
+          <span className="h-2.5 w-2.5 rounded-full bg-[#12a05c]" /> Synced
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#f79009]/70" /> Unsynced
+          <span className="h-2.5 w-2.5 rounded-full bg-[#d9822b]" /> Unsynced
         </span>
       </div>
       <div className="h-[260px]" role="img" aria-label="Synced and unsynced share per category">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} layout="vertical" stackOffset="expand" margin={{ left: 4, right: 12, top: 4, bottom: 4 }} barCategoryGap="22%">
-            <CartesianGrid horizontal={false} strokeDasharray="4 4" stroke="rgba(138,151,165,.15)" />
-            <XAxis type="number" domain={[0, 1]} ticks={[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]} tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={{ fontSize: fontPx('sm') }} axisLine={false} tickLine={false} />
-            <YAxis type="category" dataKey="name" width={96} tick={{ fontSize: fontPx('base') }} axisLine={false} tickLine={false} />
+          <BarChart data={data} layout="vertical" stackOffset="expand" margin={{ left: 4, right: 12, top: 4, bottom: 4 }} barSize={16}>
+            <CartesianGrid horizontal={false} strokeDasharray="3 6" stroke="var(--color-border)" opacity={0.6} />
+            <XAxis type="number" domain={[0, 1]} ticks={[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]} tickFormatter={(v: number) => `${Math.round(v * 100)}%`} tick={{ fontSize: fontPx('sm'), fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} />
+            <YAxis type="category" dataKey="name" width={96} tick={{ fontSize: fontPx('base'), fill: 'var(--color-text)' }} axisLine={false} tickLine={false} />
             <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(138,151,165,.12)' }} />
-            <Bar dataKey="synced" name="Synced" stackId="s" fill="#12b76a" fillOpacity={0.7} isAnimationActive={false}>
+            <Bar dataKey="synced" name="Synced" stackId="s" fill="#12a05c" radius={[4, 0, 0, 4]} isAnimationActive={false}>
               <LabelList content={(p) => <PercentLabel data={data} part="synced" x={Number(p.x)} y={Number(p.y)} width={Number(p.width)} height={Number(p.height)} index={Number(p.index)} />} />
             </Bar>
-            <Bar dataKey="unsynced" name="Unsynced" stackId="s" fill="#f79009" fillOpacity={0.7} radius={[0, 4, 4, 0]} isAnimationActive={false}>
+            <Bar dataKey="unsynced" name="Unsynced" stackId="s" fill="#d9822b" radius={[0, 4, 4, 0]} isAnimationActive={false}>
               <LabelList content={(p) => <PercentLabel data={data} part="unsynced" x={Number(p.x)} y={Number(p.y)} width={Number(p.width)} height={Number(p.height)} index={Number(p.index)} />} />
             </Bar>
           </BarChart>
@@ -423,23 +424,24 @@ export function ZraOverview({ summary, year, onYearChange }: { summary: ZraSumma
     <DashboardFrame
       header={
         <>
-          <div className="flex justify-end">
-            <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-alt px-4 py-2.5">
-              <span className="grid h-9 w-9 place-items-center rounded-lg bg-surface-hover text-brand">
-                <CalendarDays size={17} />
+          {/* The date, the time and the ZRA connection state sit in the page banner next to the two tabs (where the banner is not shown they stay on the page, on the right). */}
+          <InBanner>
+            <div className="ml-auto flex items-center gap-3 rounded-lg border border-border bg-surface-alt/60 px-2.5 py-0.5">
+              <span className="grid h-7 w-7 place-items-center rounded-md bg-surface-hover text-brand">
+                <CalendarDays size={15} />
               </span>
-              <span className="flex flex-col text-sm">
-                <span className="flex items-center gap-2 text-text">
+              <span className="flex flex-col text-sm leading-tight">
+                <span className="flex items-center gap-2 whitespace-nowrap text-text">
                   <b>{clock.date}</b>
                   <span className="text-text-muted">{clock.time}</span>
                 </span>
-                <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${CONN_BADGE[conn.state]}`}>
+                <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 text-[11px] font-semibold leading-4 ${CONN_BADGE[conn.state]}`}>
                   <Dot />
                   {conn.badge}
                 </span>
               </span>
             </div>
-          </div>
+          </InBanner>
 
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface-alt px-4 py-3">
             <YearFilter value={year} onChange={onYearChange} />
@@ -450,7 +452,7 @@ export function ZraOverview({ summary, year, onYearChange }: { summary: ZraSumma
             <ManualSyncButton />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
             {syncMetric('Sales invoices', ReceiptText, 'primary', summary.salesInvoices.succeededAmount, summary.salesInvoices.unsyncedAmount, 'of', fmt)}
             {syncMetric('Credit notes', FileText, 'danger', summary.creditNotes.succeededAmount, summary.creditNotes.unsyncedAmount, 'of', fmt)}
             {syncMetric('Income', Banknote, 'success', summary.income.succeededAmount, summary.income.unsyncedAmount, 'of combined', fmt)}

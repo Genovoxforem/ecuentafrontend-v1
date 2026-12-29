@@ -28,9 +28,10 @@ export function mapDonationMeta(m: FapiDonationMeta): DonationCreateForm {
   return {
     token: '',
     currency: m.currency,
-    countries: [{ value: '0', label: '' }, ...m.countries.map((c) => ({ value: String(c.id), label: c.label }))],
-    paymentTypes: [{ value: '', label: '' }, ...m.payment_modes.map((p) => ({ value: p.code, label: p.label }))],
-    projects: [{ value: '0', label: '' }, ...m.projects.map((p) => ({ value: String(p.id), label: [p.ref, p.title ?? p.label].filter(Boolean).join(' - ') }))],
+    // the live form's empty choices read "Select Country", "Select a payment type" and "Select a project" (don/card.php?action=create, 28 Dec 2026)
+    countries: [{ value: '0', label: 'Select Country' }, ...m.countries.map((c) => ({ value: String(c.id), label: c.label }))],
+    paymentTypes: [{ value: '', label: 'Select a payment type' }, ...m.payment_modes.map((p) => ({ value: p.code, label: p.label }))],
+    projects: [{ value: '0', label: 'Select a project' }, ...m.projects.map((p) => ({ value: String(p.id), label: [p.ref, p.title ?? p.label].filter(Boolean).join(' - ') }))],
   }
 }
 

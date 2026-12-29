@@ -1,53 +1,61 @@
-import { useMemo, useState } from 'react'
-import { ChartPie } from 'lucide-react'
-import { SalesStatsPage, type SalesStatsFilters } from '../../../shared/components/dashboard/SalesStatsPage'
+import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
+import {
+  FILTER_CONTROL,
+  StatsFilter,
+  YearStatsWorkspace,
+  statsYearOptions,
+  useAppliedFilters,
+  useStatsCustomerOptions,
+  useStatsUserOptions,
+} from '../../../shared/components/dashboard/YearStatsWorkspace'
 import { useQuotationStats } from '../quotationStats.queries'
-import { useCustomerOptions } from '../../customers/customerOptions'
-import { useThirdPartyFormOptions } from '../../customers/thirdPartyOptions.queries'
 
-// The status list of the classic quotation statistics page (comm/propal/stats/index.php, object_status), as it prints it.
-const STATUS_OPTIONS = [
-  { value: '0', label: 'Draft (needs to be validated)' },
-  { value: '1', label: 'Validated (proposal is open)' },
-  { value: '2', label: 'Signed (needs billing)' },
-  { value: '3', label: 'Not signed (closed)' },
-  { value: '4', label: 'Billed' },
-]
+// comm/propal/stats/index.php as live (28 Dec 2026): filters Third-party, User, Year (Refresh / Reset; the live page has no Status
+// filter any more), figures from comm/propal/fapi/stats.php (PropaleStats; 0 proposals on newecuenta, as live).
+const DEFAULTS = { socid: '', userid: '', year: String(new Date().getFullYear()) }
 
-// comm/propal/fapi/stats.php: PropaleStats, the class the classic page builds from these filters.
 export function QuotationStatistics() {
-  const [year, setYear] = useState(String(new Date().getFullYear()))
-  const [socid, setSocid] = useState('')
-  const [typentId, setTypentId] = useState('')
-  const [categId, setCategId] = useState('')
-  const [userid, setUserid] = useState('')
-  const [status, setStatus] = useState('')
-
-  const { data: customers } = useCustomerOptions()
-  const { data: options } = useThirdPartyFormOptions()
-  const { data: stats, isLoading, refetch } = useQuotationStats(Number(year), { socid, userid, typentId, categId, status })
-
-  const customerOptions = useMemo(() => (customers ?? []).map((c) => ({ value: c.id, label: c.name })), [customers])
-
-  const filters: SalesStatsFilters = {
-    thirdParty: { value: socid, onChange: setSocid, options: customerOptions },
-    thirdPartyType: { value: typentId, onChange: setTypentId, options: options?.thirdPartyTypes ?? [] },
-    category: { value: categId, onChange: setCategId, options: options?.custCategories ?? [] },
-    createdBy: { value: userid, onChange: setUserid, options: options?.salesReps ?? [] },
-    status: { value: status, onChange: setStatus, options: STATUS_OPTIONS },
-  }
+  const f = useAppliedFilters(DEFAULTS)
+  const { socid, userid, year } = f.applied
+  const { data: stats } = useQuotationStats(Number(year), { socid, userid })
+  const customers = useStatsCustomerOptions()
+  const users = useStatsUserOptions()
 
   return (
-    <SalesStatsPage
-      icon={ChartPie}
-      title="Quotation's Statistics"
-      labels={{ count: 'Number of Quotations', countChart: 'Number by month', amountChart: 'Amount by month (excl. tax)', averageChart: 'Average amount' }}
+    <YearStatsWorkspace
+      noun="proposals"
+      subtitleNoun="Proposals created"
       stats={stats}
-      isLoading={isLoading}
-      year={year}
-      onYearChange={setYear}
-      filters={filters}
-      onRefresh={() => refetch()}
+      year={Number(year)}
+      onYearClick={(y) => f.apply({ ...f.draft, year: String(y) })}
+      onRefresh={f.refresh}
+      onReset={f.reset}
+      filters={
+        <>
+          <StatsFilter label="Third-party">
+            <SearchableSelect value={f.draft.socid} onChange={(v) => f.set('socid', v)} options={customers} placeholder="" ariaLabel="Third-party" />
+          </StatsFilter>
+          <StatsFilter label="User">
+            <select value={f.draft.userid} onChange={(e) => f.set('userid', e.target.value)} className={FILTER_CONTROL}>
+              <option value="">Select a users</option>
+              {users.map((u) => (
+                <option key={u.value} value={u.value}>
+                  {u.label}
+                </option>
+              ))}
+            </select>
+          </StatsFilter>
+          <StatsFilter label="Year">
+            <select value={f.draft.year} onChange={(e) => f.set('year', e.target.value)} className={FILTER_CONTROL}>
+              {statsYearOptions(stats).map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </StatsFilter>
+        </>
+      }
     />
   )
 }

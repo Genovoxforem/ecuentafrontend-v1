@@ -19,6 +19,8 @@ export interface ProductFormOptions {
   iplCategories: FormOption[]
   tourismCategories: FormOption[]
   exciseCategories: FormOption[]
+  /** live svcCatCd: form_options.php zra.service_charge_categories (round 21, BUG-279): F-10%, value "10 (F)" as the classic select */
+  serviceChargeCategories: FormOption[]
   warehouses: FormOption[]
   barcodeTypes: FormOption[]
   categories: FormOption[]
@@ -52,6 +54,7 @@ interface FapiFormOptions {
     ipl_categories?: FapiOption[]
     tl_categories?: FapiOption[]
     excise_categories?: FapiOption[]
+    service_charge_categories?: FapiOption[]
     packaging_units?: FapiOption[]
     quantity_units?: FapiOption[]
   }
@@ -91,6 +94,7 @@ export function mapProductFormOptions(d: FapiFormOptions): ProductFormOptions {
     iplCategories: list(d.zra?.ipl_categories, true),
     tourismCategories: list(d.zra?.tl_categories, true),
     exciseCategories: list(d.zra?.excise_categories, true),
+    serviceChargeCategories: list(d.zra?.service_charge_categories, true),
     warehouses: list(d.warehouses),
     barcodeTypes: list(d.barcode_types),
     categories: list(d.categories),

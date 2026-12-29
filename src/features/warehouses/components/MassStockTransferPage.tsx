@@ -9,8 +9,8 @@ import { readTransferFile, useMassTransferImportSpec } from '../massTransferImpo
 // the label and the buttons. A line with a source is a transfer and one without is an input, saved with the same calls the product's Stock tab
 // makes, one line after another (the live screen records all or nothing). Unit, inventory code and movement date are not accepted by those
 // calls, so they are shown switched off.
-const INPUT = 'h-9 w-full rounded-md border border-input-border bg-input-bg px-3 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-60'
-const PLAIN = 'inline-flex items-center gap-1.5 rounded-md border border-input-border px-3 py-1.5 text-sm font-medium text-text-muted hover:bg-surface-hover disabled:opacity-50'
+const INPUT = 'h-[32px] w-full rounded-md border border-input-border bg-input-bg px-3 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-60'
+const PLAIN = 'inline-flex h-[32px] items-center justify-center gap-1.5 rounded-md border border-input-border px-3 text-sm font-medium text-text-muted hover:bg-surface-hover disabled:opacity-50'
 const NOT_SENT = 'Not available in the API'
 const TODAY = () => new Date().toISOString().slice(0, 10)
 
@@ -168,13 +168,16 @@ export function MassStockTransferPage() {
         <Field label="Unit" hint={NOT_SENT}>
           <select disabled className={INPUT}><option>Base unit</option></select>
         </Field>
-        <button type="button" onClick={addLine} className={`${PLAIN} h-9 justify-center sm:mt-5`}>
-          <Plus size={14} /> Add line
-        </button>
+        <div className="min-w-0 sm:col-span-2 xl:col-span-1">
+          <span aria-hidden="true" className="mb-1 block text-xs">&nbsp;</span>
+          <button type="button" onClick={addLine} className={`${PLAIN} w-full`}>
+            <Plus size={14} /> Add line
+          </button>
+        </div>
       </div>
 
       {lines.length === 0 ? (
-        <div className="py-8 text-center text-text-muted">
+        <div className="rounded-lg border border-dashed border-border py-6 text-center text-text-muted">
           <Package size={24} className="mx-auto mb-2" />
           <p className="text-sm font-semibold">No lines yet</p>
           <p className="text-sm">Add a line above or import a CSV file.</p>
@@ -210,7 +213,7 @@ export function MassStockTransferPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 xl:max-w-4xl">
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
         <Field label="Movement label *">
           <input value={label} onChange={(e) => setLabel(e.target.value)} className={INPUT} />
         </Field>
@@ -233,7 +236,7 @@ export function MassStockTransferPage() {
         <button type="button" onClick={() => { setLines([]); setLineErrors({}) }} className={PLAIN}>
           Clear lines
         </button>
-        <button type="button" onClick={() => void record()} disabled={running} className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60">
+        <button type="button" onClick={() => void record()} disabled={running} className="ml-auto inline-flex h-[32px] items-center gap-1.5 rounded-md bg-brand px-4 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60">
           {running && <Loader2 size={14} className="animate-spin" />}
           {running ? 'Recording…' : 'Record movements'}
         </button>

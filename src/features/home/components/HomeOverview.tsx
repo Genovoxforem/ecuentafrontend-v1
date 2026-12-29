@@ -24,9 +24,10 @@ import {
   Banknote,
   CheckCircle2,
   Inbox,
+  PieChart as PieChartIcon,
   type LucideIcon,
 } from 'lucide-react'
-import { PieChart, Pie, Cell, ResponsiveContainer, ComposedChart, Bar, Area, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts'
+import { PieChart, Pie, Cell, ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend, CartesianGrid } from 'recharts'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useTheme } from '../../../context/ThemeContext'
@@ -61,11 +62,14 @@ const DONUT_COLORS: Record<string, string> = {
   started: 'var(--color-chart-3)',
   draft: 'var(--color-text-faint)',
   refund: 'var(--color-chart-5)',
+  // live paints the credit-note slice amber (#ffc825)
+  'credit notes': '#ffc825',
 }
 
 const PERIODS: Array<{ key: DashPeriod; label: string }> = [
   { key: 'today', label: 'Today' },
-  { key: 'week', label: 'This Week' },
+  // live Home (newecuenta, 28 Dec 2026): Today | Last 7 Days | This Month | This Year, This Year picked first
+  { key: 'week', label: 'Last 7 Days' },
   { key: 'month', label: 'This Month' },
   { key: 'year', label: 'This Year' },
 ]
@@ -77,8 +81,9 @@ const SIDE_TEXT = {
     last7: `Last ${LAST_ROWS} Sales`,
     party: 'Customer',
     countries: 'Sales by Country',
-    donutCenter: 'Total Sales',
-    series: ['Income', 'Sales', 'Sales Order', 'Customers'],
+    // live ecBuildDonut(..., 'Sales invoices', 'invoices') and erpSeriesNames.sales (28 Dec 2026)
+    donutCenter: 'Sales invoices',
+    series: ['Invoiced', 'Invoices', 'Sales orders', 'New customers'],
     empty: ['No sales yet', 'Recent sales invoices will appear here.'],
     list: ROUTES.invoiceList,
   },
@@ -88,8 +93,8 @@ const SIDE_TEXT = {
     last7: `Last ${LAST_ROWS} Purchases`,
     party: 'Supplier',
     countries: 'Purchase by Country',
-    donutCenter: 'Total Purchases',
-    series: ['Expenses', 'Purchases', 'Purchase Order', 'Vendors'],
+    donutCenter: 'Purchase invoices',
+    series: ['Purchased', 'Invoices', 'Purchase orders', 'New vendors'],
     empty: ['No purchases yet', 'Recent purchase invoices will appear here.'],
     list: ROUTES.vendorInvoiceList,
   },
@@ -250,14 +255,19 @@ function ChartTooltip({ active, payload, label, formatter }: { active?: boolean;
 
 function DonutCard({ side, tab, onTab }: { side: DashSide; tab: 'sales' | 'purchase'; onTab: (t: 'sales' | 'purchase') => void }) {
   const slices = side.donut.map((s) => ({ ...s, value: s.count ?? s.percent }))
-  // The centre total leaves out Refund, as the classic chart does.
+  // The centre total: every slice (the classic donut counts the credit notes in it); an old "Refund" slice is left out.
   const total = side.donut.filter((s) => s.label.toLowerCase() !== 'refund').reduce((sum, s) => sum + (s.count ?? 0), 0)
   const hasData = slices.some((s) => s.value > 0)
   return (
     <GlassCard
       className="lg:col-span-5 flex flex-col"
-      header={
-        <div className="flex items-center gap-2" role="tablist">
+      header={<CardHeader icon={PieChartIcon} title="Sales vs Purchase" />}
+      action={<span className="text-xs px-2.5 py-1 rounded-full bg-surface-alt text-text-muted">Whole Year</span>}
+    >
+      {/* Laid out as the live Home (28 Dec 2026): the Sales / Purchase tabs, the donut with its total over "Sales invoices", the legend under it
+          (each status with its share), then the three counts. */}
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-2 self-start" role="tablist">
           {(['sales', 'purchase'] as const).map((t) => (
             <button
               key={t}
@@ -272,38 +282,32 @@ function DonutCard({ side, tab, onTab }: { side: DashSide; tab: 'sales' | 'purch
             </button>
           ))}
         </div>
-      }
-      action={<span className="text-xs px-2.5 py-1 rounded-full bg-surface-alt text-text-muted">Whole Year</span>}
-    >
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-5">
-          <div className="w-[8.5rem] h-[8.5rem] relative shrink-0 mx-auto sm:mx-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={hasData ? slices : [{ label: 'none', value: 1 }]} dataKey="value" nameKey="label" innerRadius="72%" outerRadius="96%" paddingAngle={hasData ? 2 : 0} stroke="none" isAnimationActive={false}>
-                  {(hasData ? slices : [{ label: 'none', value: 1 }]).map((s) => (
-                    <Cell key={s.label} fill={hasData ? (DONUT_COLORS[s.label.toLowerCase()] ?? 'var(--color-chart-2)') : 'var(--color-surface-hover)'} />
-                  ))}
-                </Pie>
-                {hasData && <Tooltip content={<ChartTooltip />} />}
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <p className="text-sm text-text-muted">{SIDE_TEXT[tab].donutCenter}</p>
-              <p className="text-xl font-bold text-text tabular-nums">{formatNumber(total)}</p>
-            </div>
+        <div className="w-[11rem] h-[11rem] relative shrink-0 mx-auto">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie data={hasData ? slices : [{ label: 'none', value: 1 }]} dataKey="value" nameKey="label" innerRadius="72%" outerRadius="96%" paddingAngle={hasData ? 2 : 0} stroke="none" isAnimationActive={false}>
+                {(hasData ? slices : [{ label: 'none', value: 1 }]).map((s) => (
+                  <Cell key={s.label} fill={hasData ? (DONUT_COLORS[s.label.toLowerCase()] ?? 'var(--color-chart-2)') : 'var(--color-surface-hover)'} />
+                ))}
+              </Pie>
+              {hasData && <Tooltip content={<ChartTooltip />} />}
+            </PieChart>
+          </ResponsiveContainer>
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+            <p className="text-2xl font-bold text-text tabular-nums leading-tight">{formatNumber(total)}</p>
+            <p className="text-xs text-text-muted">{SIDE_TEXT[tab].donutCenter}</p>
           </div>
-          <ul className="flex-1 min-w-[150px] space-y-2">
-            {side.donut.map((s) => (
-              <li key={s.label} className="flex items-center gap-2 text-sm">
-                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: DONUT_COLORS[s.label.toLowerCase()] ?? 'var(--color-chart-2)' }} />
-                <span className="text-text-muted flex-1">{s.label}</span>
-                {s.count !== null && <span className="text-text font-medium tabular-nums">{formatNumber(s.count)}</span>}
-                <span className="w-10 text-right text-text-faint tabular-nums">{s.percent}%</span>
-              </li>
-            ))}
-          </ul>
         </div>
+        <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1.5" aria-label="Invoice status">
+          {side.donut.map((s) => (
+            <li key={s.label} className="flex items-center gap-1.5 text-sm" title={s.count !== null ? `${formatNumber(s.count)} invoices` : undefined}>
+              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: DONUT_COLORS[s.label.toLowerCase()] ?? 'var(--color-chart-2)' }} />
+              <span className="text-text-muted">
+                {s.label} {s.percent}%
+              </span>
+            </li>
+          ))}
+        </ul>
         {side.tiles.length > 0 && (
           <div className="grid grid-cols-3 gap-2 pt-3 border-t border-border">
             {side.tiles.map((tile) => (
@@ -319,8 +323,8 @@ function DonutCard({ side, tab, onTab }: { side: DashSide; tab: 'sales' | 'purch
   )
 }
 
-const SUMMARY_ICONS: LucideIcon[] = [Banknote, ShoppingCart, Users]
-const SUMMARY_TONES: StatTone[] = ['brand', 'info', 'success']
+const SUMMARY_ICONS: LucideIcon[] = [Banknote, ShoppingCart, Receipt, Users]
+const SUMMARY_TONES: StatTone[] = ['brand', 'info', 'warning', 'success']
 
 function AnalyticsCard({ side, tab }: { side: DashSide; tab: 'sales' | 'purchase' }) {
   const available = PERIODS.filter((p) => side.periods[p.key])
@@ -335,9 +339,24 @@ function AnalyticsCard({ side, tab }: { side: DashSide; tab: 'sales' | 'purchase
     orders: series?.orders[i] ?? 0,
     customers: series?.customers[i] ?? 0,
   }))
-  const hasOrders = data.some((point) => point.orders !== 0)
-  const hasCustomers = data.some((point) => point.customers !== 0)
   const currency = side.summary.find((s) => s.currency)?.currency || 'ZMW'
+  // The live strip over the chart (erpSummary, 28 Dec 2026) follows the picked period: Invoiced (the amount), Invoices (the count), Avg. invoice and
+  // New customers. Its sums are the period's own series (checked on newecuenta, This Year: 283,399.01 / 94 / 3,014.88 / 8 on both). The live "vs last
+  // year to date" badge needs last year's total, which the JSON does not give, so it is not drawn (live hides it too while that total is 0).
+  // With mainDashboard/fapi/dash_periods.php the strip shows the server's own totals and, when the previous period had any, the change badge after
+  // "Invoiced" (live erpSummary: (total - prev) / prev, its title "vs previous 7 days: <amount>").
+  const total = (k: 'income' | 'sales' | 'customers') => data.reduce((t, point) => t + (Number(point[k]) || 0), 0)
+  const sum = series?.sum
+  const invoiced = sum?.total ?? total('income')
+  const invoiceCount = sum?.count ?? total('sales')
+  const summary = [
+    { label: names[0], value: invoiced, money: true },
+    { label: names[1], value: invoiceCount, money: false },
+    { label: 'Avg. invoice', value: sum?.avg ?? (invoiceCount > 0 ? invoiced / invoiceCount : 0), money: true },
+    { label: names[3], value: sum?.customers ?? total('customers'), money: false },
+  ]
+  const prev = sum?.prev
+  const change = typeof prev === 'number' && prev > 0 ? { trend: { percent: Math.round((Math.abs(invoiced - prev) / prev) * 1000) / 10, up: invoiced >= prev }, title: `${sum?.prevLabel ?? ''}: ${money(prev, currency)}` } : null
   return (
     <GlassCard
       className="lg:col-span-7"
@@ -359,21 +378,23 @@ function AnalyticsCard({ side, tab }: { side: DashSide; tab: 'sales' | 'purchase
         </div>
       }
     >
-      <div className="flex flex-wrap gap-x-[1.5rem] gap-y-3 mb-3">
-        {side.summary.map((item, i) => {
+      <div className="flex flex-wrap justify-between gap-x-3 gap-y-3 mb-3">
+        {summary.map((item, i) => {
           const Icon = SUMMARY_ICONS[i] ?? Users
           return (
             <div key={item.label} className="flex items-center gap-2.5 min-w-0">
-              <span className={`shrink-0 w-8 h-8 rounded-lg grid place-items-center ${TONE_CLS[SUMMARY_TONES[i] ?? 'brand']}`}>
-                <Icon size={15} />
+              <span className={`shrink-0 w-7 h-7 rounded-lg grid place-items-center ${TONE_CLS[SUMMARY_TONES[i] ?? 'brand']}`}>
+                <Icon size={14} />
               </span>
               <div className="min-w-0">
-                <p className="text-base font-bold text-text! leading-tight truncate">
-                  {item.value === null ? '—' : item.currency ? money(item.value, item.currency) : formatNumber(item.value)}
-                </p>
+                <p className="text-sm font-bold text-text! leading-tight whitespace-nowrap tabular-nums">{item.money ? money(item.value, currency) : formatNumber(item.value)}</p>
                 <p className="text-sm text-text-muted leading-tight flex items-center gap-1.5">
                   {item.label}
-                  {item.trend && <TrendBadge trend={item.trend} />}
+                  {i === 0 && change && (
+                    <span title={change.title}>
+                      <TrendBadge trend={change.trend} />
+                    </span>
+                  )}
                 </p>
               </div>
             </div>
@@ -384,17 +405,19 @@ function AnalyticsCard({ side, tab }: { side: DashSide; tab: 'sales' | 'purchase
         <ComposedChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 6" stroke="var(--color-border)" vertical={false} opacity={0.5} />
           <XAxis dataKey="label" stroke="var(--color-text-faint)" fontSize={11.55} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={8} />
-          <YAxis yAxisId="amount" stroke="var(--color-text-faint)" fontSize={11.55} tickLine={false} axisLine={false} width={48} tickFormatter={fmtAxisMoney} />
-          <YAxis yAxisId="count" orientation="right" stroke="var(--color-text-faint)" fontSize={11.55} tickLine={false} axisLine={false} width={32} allowDecimals={false} />
+          {/* live axis titles: the currency on the left, "Count" on the right */}
+          <YAxis yAxisId="amount" stroke="var(--color-text-faint)" fontSize={11.55} tickLine={false} axisLine={false} width={56} tickFormatter={fmtAxisMoney} label={{ value: currency, angle: -90, position: 'insideLeft', fontSize: 11, fill: 'var(--color-text-faint)' }} />
+          <YAxis yAxisId="count" orientation="right" stroke="var(--color-text-faint)" fontSize={11.55} tickLine={false} axisLine={false} width={40} allowDecimals={false} label={{ value: 'Count', angle: 90, position: 'insideRight', fontSize: 11, fill: 'var(--color-text-faint)' }} />
           <Tooltip
             cursor={{ fill: 'var(--color-surface-hover)', opacity: 0.4 }}
             content={<ChartTooltip formatter={(v: number, name: string) => (name === names[0] ? money(v, currency) : formatNumber(v))} />}
           />
           <Legend wrapperStyle={{ fontSize: fontPx('base'), paddingTop: 8 }} iconType="circle" iconSize={8} itemSorter={null} />
-          <Bar yAxisId="amount" dataKey="income" name={names[0]} fill="var(--color-chart-3)" radius={[3, 3, 0, 0]} maxBarSize={22} />
-          <Bar yAxisId="count" dataKey="sales" name={names[1]} fill="var(--color-chart-1)" radius={[3, 3, 0, 0]} maxBarSize={22} />
-          {hasOrders && <Area yAxisId="count" type="monotone" dataKey="orders" name={names[2]} stroke="var(--color-text-faint)" fill="var(--color-text-faint)" fillOpacity={0.2} strokeWidth={1} />}
-          {hasCustomers && <Line yAxisId="count" type="monotone" dataKey="customers" name={names[3]} stroke="var(--color-chart-4)" strokeWidth={2} dot={false} />}
+          {/* live seriesFor(): the amount as columns, the three counts as lines (Invoices solid, orders dashed, new customers dotted), all four always in the legend */}
+          <Bar yAxisId="amount" dataKey="income" name={names[0]} fill="var(--color-chart-1)" radius={[3, 3, 0, 0]} maxBarSize={22} />
+          <Line yAxisId="count" type="monotone" dataKey="sales" name={names[1]} stroke="var(--color-chart-5)" strokeWidth={2} dot={false} />
+          <Line yAxisId="count" type="monotone" dataKey="orders" name={names[2]} stroke="var(--color-chart-3)" strokeWidth={2} strokeDasharray="6 4" dot={false} />
+          <Line yAxisId="count" type="monotone" dataKey="customers" name={names[3]} stroke="var(--color-chart-4)" strokeWidth={2} strokeDasharray="2 3" dot={false} />
         </ComposedChart>
       </ResponsiveContainer>
     </GlassCard>

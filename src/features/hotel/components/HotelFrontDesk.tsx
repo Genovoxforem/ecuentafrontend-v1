@@ -22,9 +22,10 @@ import { useConfirm } from '../../../shared/components/ConfirmDialog'
 
 type Tab = 'arr' | 'inh' | 'upc' | 'out'
 const TAB_TITLE: Record<Tab, string> = {
-  arr: "Today's arrivals",
-  inh: 'In-house guests',
-  upc: 'Upcoming arrivals',
+  // live app.php fdlisttitle wording
+  arr: 'Arrivals — today & pending',
+  inh: 'In-house & departures',
+  upc: 'Upcoming arrivals — next 14 days',
   out: 'Checked-out guests',
 }
 const TAB_COUNT_LABEL: Record<Tab, string> = { arr: 'Arrivals', inh: 'In-house', upc: 'Upcoming', out: 'Checkouts' }

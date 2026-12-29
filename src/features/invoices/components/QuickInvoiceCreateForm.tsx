@@ -2,37 +2,33 @@ import { useState, useMemo, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  Zap, Check, X, LoaderCircle, Plus, Trash2, ChevronDown, ChevronRight,
+  Check, X, LoaderCircle, Plus, Trash2, ChevronDown, ChevronRight,
   FileText, ShoppingCart, Truck, Calculator,
   Building2, Banknote, Printer, PlusCircle, Mail, CreditCard,
 } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
-import { InBanner } from '../../../shared/components/layout/bannerSlot'
+import { BannerNote, InBanner } from '../../../shared/components/layout/bannerSlot'
 import { Field, inputClasses } from '../../../shared/components/forms/FormField'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
 import { useCustomerOptions } from '../../customers/customerOptions'
 import { useProductOptions } from '../../products/products.queries'
 import { getProduct, getProductUom } from '../../../api/products'
-import { useCreateInvoice, useCreateAndValidateInvoice, type NewInvoiceLine } from '../invoiceCreate.queries'
+import { useCreateInvoice, useCreateAndValidateInvoice, useInvoiceIncoterms, type NewInvoiceLine } from '../invoiceCreate.queries'
+import { getProductFormOptions } from '../../../api/products'
+import { useSettingConstants } from '../../settings/settingConstants.data'
 import { usePaymentModes, usePaymentTerms, useBankAccountOptions, useCustomerInvoiceDefaults, useInvoiceCurrencies } from '../invoiceFormOptions.queries'
 import { useGeneralSettings } from '../../settings/settings.queries'
 import { formatMoney } from '../../../utils/format'
 import { useWarehousePickerOptions } from '../../warehouses/warehouseExtras.queries'
 import { useProjectsList } from '../../projects/projects.queries'
 
-// Invoice types matching the PHP invoice.php's <select id="inv_type">:
-// 0 = Normal/Standard, 6 = LPO, 7 = Export
+// Invoice types as the live invoice.php's <select name="type"> words them (newecuenta 28 Dec 2026): 0 Normal Invoice, 6 Lpo, 7 Export
 const INVOICE_TYPES = [
-  { value: '0', label: 'Standard Invoice' },
-  { value: '6', label: 'LPO' },
+  { value: '0', label: 'Normal Invoice' },
+  { value: '6', label: 'Lpo' },
   { value: '7', label: 'Export' },
-]
-
-const VAT_RATES = [
-  { value: '0', label: '0%' },
-  { value: '16', label: '16%' },
 ]
 
 interface InvoiceLineState extends NewInvoiceLine {
@@ -148,9 +144,10 @@ function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
 }
 
-// 0% and 16% plus whatever rate a picked product carries.
-function vatChoices(current: number) {
-  return VAT_RATES.some((v) => Number(v.value) === current) ? VAT_RATES : [...VAT_RATES, { value: String(current), label: `${current}%` }]
+// The instance's VAT rates (product form_options vat_rates, e.g. 0 and 16.5 on newecuenta) plus whatever rate a picked product carries.
+function vatChoices(current: number, rates: number[]) {
+  const all = [...new Set([0, ...rates, current])].sort((a, b) => a - b)
+  return all.map((r) => ({ value: String(r), label: `${r}%` }))
 }
 
 function createEmptyLine(): InvoiceLineState {
@@ -194,7 +191,9 @@ export function QuickInvoiceCreateForm() {
   const [date, setDate] = useState(today)
   const [refClient, setRefClient] = useState('')
   const [invoiceType, setInvoiceType] = useState('0')
-  const [currency, setCurrency] = useState(generalSettings?.currency ?? '')
+  const [currencyChoice, setCurrency] = useState('')
+  // live starts on the main currency ("Zambian Kwacha (ZMW)"); the settings answer after the first render, so it is read here, not kept in state
+  const currency = currencyChoice || generalSettings?.currency || ''
   const [currencyRate, setCurrencyRate] = useState(1)
   const [lines, setLines] = useState<InvoiceLineState[]>([createEmptyLine()])
   const [projectId, setProjectId] = useState('')
@@ -204,15 +203,34 @@ export function QuickInvoiceCreateForm() {
   const [bankAccountId, setBankAccountId] = useState('')
   const { data: warehouses = [] } = useWarehousePickerOptions()
   const [warehouseChoice, setWarehouseChoice] = useState('')
-  // Like the classic page, default to the first open warehouse.
-  const warehouseId = warehouseChoice || String(warehouses.find((w) => w.open)?.id ?? warehouses[0]?.id ?? '')
+  // Live preselects the instance's default warehouse (constant MAIN_DEFAULT_WAREHOUSE, "1" = "Warehouse" on newecuenta, 28 Dec 2026);
+  // without it, the first open warehouse.
+  const defaultWarehouse = useSettingConstants({}, ['MAIN_DEFAULT_WAREHOUSE']).value('MAIN_DEFAULT_WAREHOUSE')
+  const warehouseId =
+    warehouseChoice ||
+    (defaultWarehouse && warehouses.some((w) => String(w.id) === defaultWarehouse) ? defaultWarehouse : String(warehouses.find((w) => w.open)?.id ?? warehouses[0]?.id ?? ''))
   const [paymentModeCode, setPaymentModeCode] = useState('')
   const [paymentTermId, setPaymentTermId] = useState('')
   const [paymentDate, setPaymentDate] = useState(today)
   const [paymentNote, setPaymentNote] = useState('')
   const [shippingCharges, setShippingCharges] = useState(0)
   // Shipping charges are an amount INCLUDING tax (the create call takes shipping_amount_ttc); the rate only splits it into excl. tax and VAT.
-  const [shippingVat, setShippingVat] = useState('16')
+  // The live select lists the VAT categories as "A-16.5%" and starts on the default VAT (product form_options defaults.tva_tx "16.5 (A)").
+  const { data: productFormOptions } = useQuery({ queryKey: ['products', 'formOptions', 'raw'], queryFn: getProductFormOptions, staleTime: 10 * 60_000 })
+  const shippingVatOptions = useMemo(() => {
+    const seen = new Set<string>()
+    return (productFormOptions?.vat_rates ?? [])
+      .filter((v) => (seen.has(`${v.rate}|${v.code}`) ? false : (seen.add(`${v.rate}|${v.code}`), true)))
+      .map((v) => ({ value: `${v.rate}|${v.code}`, label: v.code ? `${v.code}-${v.rate}%` : `${v.rate}%`, rate: Number(v.rate) }))
+  }, [productFormOptions])
+  const defaultShippingVat = (() => {
+    const m = String(productFormOptions?.defaults?.tva_tx ?? '').match(/^([\d.]+)\s*(?:\(([^)]+)\))?/)
+    return m ? shippingVatOptions.find((o) => o.rate === Number(m[1]) && (!m[2] || o.value.endsWith(`|${m[2]}`)))?.value ?? '' : ''
+  })()
+  const [shippingVatChoice, setShippingVat] = useState('')
+  const shippingVatValue = shippingVatChoice || defaultShippingVat
+  const shippingVat = String(shippingVatOptions.find((o) => o.value === shippingVatValue)?.rate ?? 0)
+  const { data: incotermData } = useInvoiceIncoterms()
   const [paymentAmount, setPaymentAmount] = useState(0)
   const [discountValue, setDiscountValue] = useState(0)
   const [discountType, setDiscountType] = useState<'percent' | 'amount'>('percent')
@@ -323,8 +341,11 @@ export function QuickInvoiceCreateForm() {
       discountTotal += line.qty * line.unitPriceHt - netHt
       subTotalHt += netHt
       totalVat += netHt * (line.vatRate / 100)
-      totalQty += line.qty
-      if (line.label.trim() && line.qty > 0) itemCount += 1
+      // live counts only the lines that will be saved (an empty line is not one: "Total Quantity 0")
+      if (line.label.trim() && line.qty > 0) {
+        totalQty += line.qty
+        itemCount += 1
+      }
     }
 
     const shipVat = shippingCharges - shippingCharges / (1 + Number(shippingVat) / 100)
@@ -507,9 +528,8 @@ export function QuickInvoiceCreateForm() {
       scrollsInternally={false}
       header={
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-bold text-text!">
-            <Zap size={20} className="text-brand" /> Create Quick Invoice
-          </h2>
+          {/* live: "New Sales Invoice" with "Create a new invoice for your customer" beside it (no second title row) */}
+          <BannerNote>Create a new invoice for your customer</BannerNote>
           <InBanner>
             <button
               type="button"
@@ -546,7 +566,7 @@ export function QuickInvoiceCreateForm() {
             onClick={handleSaveDraft}
             className="flex items-center gap-1.5 rounded-lg border border-border bg-surface-alt px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-60"
           >
-            {createInvoice.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Save Draft
+            {createInvoice.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Save as Draft
           </button>
           <button
             type="button"
@@ -570,7 +590,7 @@ export function QuickInvoiceCreateForm() {
             onClick={handleSaveAndPrint}
             className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
           >
-            {createAndValidate.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Printer size={14} />} Save & Print
+            {createAndValidate.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Printer size={14} />} Save and Print
           </button>
         </div>
       }
@@ -580,16 +600,40 @@ export function QuickInvoiceCreateForm() {
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 flex-1 shrink-0">
         <div className="flex flex-col gap-4 min-w-0">
         <Card className="!h-auto shrink-0">
-          <h3 className="flex items-center gap-2 font-semibold text-text! mb-4">
+          <h3 className="flex items-center gap-2 font-semibold text-text!">
             <Building2 size={16} className="text-brand" /> Customer & Invoice Details
           </h3>
+          <p className="mb-4 text-xs text-text-faint">Customer, reference, date, type, currency &amp; project</p>
+          {/* live order (28 Dec 2026): Customer | Ref. customer | Invoice date, then Project | Type | Currency */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-6 gap-y-4">
-            <div className="lg:col-span-2">
-              <Field label="Customer" required>
-                <SearchableSelect value={customerId} onChange={setCustomerId} options={customerOptions} placeholder={customersLoading ? 'Loading customers…' : 'Select a customer'} />
-              </Field>
-            </div>
-            <div />
+            <Field label="Customer" required>
+              <SearchableSelect value={customerId} onChange={setCustomerId} options={customerOptions} placeholder={customersLoading ? 'Loading customers…' : 'Search customer by name, TPIN or phone'} />
+            </Field>
+            <Field label="Ref. customer">
+              <input type="text" value={refClient} onChange={(e) => setRefClient(e.target.value)} className={inputClasses} />
+            </Field>
+            <Field label="Invoice date" required>
+              <div className="flex gap-2">
+                <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClasses} />
+                <button type="button" onClick={() => setDate(today)} className="shrink-0 rounded-lg border border-border px-3 text-sm font-medium text-text hover:bg-surface-hover">
+                  Now
+                </button>
+              </div>
+            </Field>
+            <Field label="Project">
+              <SearchableSelect value={projectId} onChange={setProjectId} options={projectOptions} placeholder="Select a project" />
+            </Field>
+            <Field label="Type" required>
+              <SearchableSelect value={invoiceType} onChange={setInvoiceType} options={INVOICE_TYPES} placeholder="Select type" />
+            </Field>
+            <Field label="Currency">
+              <SearchableSelect value={currency} onChange={setCurrency} options={currencyOptions} placeholder="Select currency" />
+            </Field>
+            {currency && currency !== (generalSettings?.currency ?? currency) && (
+              <p className="lg:col-span-3 -mt-2 text-sm text-text-muted">
+                Rate: <strong className="text-text">1 {generalSettings?.currency} = {currencyRate.toFixed(4)} {currency}</strong>
+              </p>
+            )}
             {/* After a customer is picked: who they are and what they owe, like the classic page's customer card. */}
             {selectedCustomer && (
               <div className="lg:col-span-3 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-border bg-surface-alt px-4 py-3">
@@ -613,31 +657,6 @@ export function QuickInvoiceCreateForm() {
                 </div>
               </div>
             )}
-            <Field label="Ref. customer">
-              <input type="text" value={refClient} onChange={(e) => setRefClient(e.target.value)} placeholder="Optional customer ref" className={inputClasses} />
-            </Field>
-            <Field label="Invoice Date" required>
-              <div className="flex gap-2">
-                <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputClasses} />
-                <button type="button" onClick={() => setDate(today)} className="shrink-0 rounded-lg border border-border px-3 text-sm font-medium text-text hover:bg-surface-hover">
-                  Now
-                </button>
-              </div>
-            </Field>
-            <Field label="Project">
-              <SearchableSelect value={projectId} onChange={setProjectId} options={projectOptions} placeholder="Select a project" />
-            </Field>
-            <Field label="Type" required>
-              <SearchableSelect value={invoiceType} onChange={setInvoiceType} options={INVOICE_TYPES} placeholder="Select type" />
-            </Field>
-            <Field label="Currency">
-              <SearchableSelect value={currency} onChange={setCurrency} options={currencyOptions} placeholder="Select currency" />
-            </Field>
-            {currency && currency !== (generalSettings?.currency ?? currency) && (
-              <p className="self-end pb-2 text-sm text-text-muted">
-                Rate: <strong className="text-text">1 {generalSettings?.currency} = {currencyRate.toFixed(4)} {currency}</strong>
-              </p>
-            )}
           </div>
 
           {/* LPO-specific fields — shown when type=6, matching the PHP's radio_tax boxdet */}
@@ -655,10 +674,13 @@ export function QuickInvoiceCreateForm() {
 
         <Card className="!h-auto shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h3 className="flex items-center gap-2 font-semibold text-text!">
-              <ShoppingCart size={16} className="text-brand" /> Item Table
-              <span className="rounded-full bg-surface-hover px-2 py-0.5 text-xs font-semibold text-text-muted">{totals.itemCount}</span>
-            </h3>
+            <div>
+              <h3 className="flex items-center gap-2 font-semibold text-text!">
+                <ShoppingCart size={16} className="text-brand" /> Item Table
+                <span className="rounded-full bg-surface-hover px-2 py-0.5 text-xs font-semibold text-text-muted">{totals.itemCount}</span>
+              </h3>
+              <p className="text-xs text-text-faint">Add products or services to this invoice</p>
+            </div>
             <div className="flex items-center gap-2">
               <input
                 type="text"
@@ -716,7 +738,7 @@ export function QuickInvoiceCreateForm() {
                           </p>
                         ) : (
                           <select value={String(line.vatRate)} onChange={(e) => updateLine(line.id, { vatRate: Number(e.target.value) })} className={inputClasses}>
-                            {vatChoices(line.vatRate).map((v) => (
+                            {vatChoices(line.vatRate, shippingVatOptions.map((o) => o.rate)).map((v) => (
                               <option key={v.value} value={v.value}>
                                 {v.label}
                               </option>
@@ -774,9 +796,10 @@ export function QuickInvoiceCreateForm() {
         </Card>
 
           <Card className="!h-auto flex-1 shrink-0">
-            <h3 className="flex items-center gap-2 font-semibold text-text! mb-4">
+            <h3 className="flex items-center gap-2 font-semibold text-text!">
               <Banknote size={16} className="text-brand" /> Additional Information
             </h3>
+            <p className="mb-4 text-xs text-text-faint">Warehouse, payment &amp; shipment</p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-4">
               <Field label="Warehouse" required>
                 <SearchableSelect value={warehouseId} onChange={setWarehouseChoice} options={warehouses.map((w) => ({ value: String(w.id), label: w.ref }))} placeholder="Select warehouse" />
@@ -798,6 +821,23 @@ export function QuickInvoiceCreateForm() {
               <Field label="Payment Terms" required>
                 <SearchableSelect value={paymentTermId} onChange={setPaymentTermId} options={paymentTermOptions} placeholder="Select payment terms" />
               </Field>
+              {/* live has Incoterms (select + place) here; the invoice create call does not store them for a normal invoice (the same note as
+                  the detailed invoice form), so the field is shown with its live choices but left off */}
+              {incotermData?.enabled !== false && (
+                <Field label="Incoterms">
+                  <div className="flex gap-2">
+                    <select disabled title="Incoterms are saved only for Lpo and Export invoices — the single-call invoice API does not take them." className={`${inputClasses} disabled:opacity-60`}>
+                      <option>Select a incoterms</option>
+                      {(incotermData?.options ?? []).map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input type="text" disabled aria-label="Incoterms place" className={`${inputClasses} w-32 shrink-0 disabled:opacity-60`} />
+                  </div>
+                </Field>
+              )}
               <div className="sm:col-span-3">
                 <Field label="Payment Note">
                   <input type="text" value={paymentNote} onChange={(e) => setPaymentNote(e.target.value)} placeholder="Note" className={inputClasses} />
@@ -845,9 +885,10 @@ export function QuickInvoiceCreateForm() {
 
         <div className="flex flex-col gap-4">
           <Card className="!h-auto shrink-0">
-            <h3 className="flex items-center gap-2 font-semibold text-text! mb-4">
+            <h3 className="flex items-center gap-2 font-semibold text-text!">
               <Calculator size={16} className="text-brand" /> Invoice Summary
             </h3>
+            <p className="mb-4 text-xs text-text-faint">Totals, VAT &amp; balance</p>
             <div className="space-y-2.5 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-text-muted">Sub Total</span>
@@ -866,8 +907,9 @@ export function QuickInvoiceCreateForm() {
               <div className="flex items-center justify-between gap-3">
                 <span className="text-text-muted">Shipping Charges (incl. tax)</span>
                 <div className="flex items-center gap-1.5">
-                  <select value={shippingVat} onChange={(e) => setShippingVat(e.target.value)} className={`${inputClasses} !w-24`} title="VAT of the shipping charges">
-                    {VAT_RATES.map((v) => (
+                  <select value={shippingVatValue} onChange={(e) => setShippingVat(e.target.value)} className={`${inputClasses} !w-28`} title="VAT of the shipping charges">
+                    <option value="0">Select Tax Category</option>
+                    {shippingVatOptions.map((v) => (
                       <option key={v.value} value={v.value}>
                         {v.label}
                       </option>
@@ -888,6 +930,11 @@ export function QuickInvoiceCreateForm() {
                 <span className="text-text-muted">Total (inc. tax)</span>
                 <span className="font-medium text-text tabular-nums">{formatMoney(totals.totalTtc)}</span>
               </div>
+              {/* live "Paid Amount :" — a new invoice has no payment yet */}
+              <div className="flex items-center justify-between">
+                <span className="text-text-muted">Paid Amount</span>
+                <span className="font-medium text-text tabular-nums">{formatMoney(0)}</span>
+              </div>
               <label className="flex items-center gap-2 text-text-muted">
                 <input type="checkbox" checked={useAdvance} onChange={(e) => setUseAdvance(e.target.checked)} className="rounded border-border" />
                 Use advance payment: {formatMoney(customerDefaults?.advanceAmount ?? 0)}
@@ -897,11 +944,11 @@ export function QuickInvoiceCreateForm() {
                 <span className="text-lg font-bold text-text tabular-nums">{formatMoney(totals.totalTtc)}</span>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-text-muted">Received Amount</span>
+                <span className="text-text-muted">Received Amount ({currency || 'ZMW'})</span>
                 <NumberInput value={paymentAmount} onChange={setPaymentAmount} className={`${inputClasses} !w-28 text-right`} />
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-danger">Balance Amount</span>
+                <span className="text-danger">Balance Amount ({currency || 'ZMW'})</span>
                 <span className="font-medium text-danger tabular-nums">{formatMoney(totals.balance)}</span>
               </div>
             </div>

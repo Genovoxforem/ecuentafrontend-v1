@@ -53,8 +53,9 @@ function CommissionCards({ data, detailed }: { data: CommissionOverview; detaile
 
 const Note = () => <p className="rounded-md border border-brand/30 bg-brand/10 px-4 py-2 text-sm font-medium text-brand">Paid documents only, by creation date. Expenses = supplier invoices + expense reports.</p>
 
-const docRef = (d: CommissionDoc) => (d.refClient ? `${d.ref} (${d.refClient})` : d.ref)
-const docType = (d: CommissionDoc) => (d.kind === 'sales' ? 'Sales Invoice' : 'Expense')
+const docRef = (d: CommissionDoc) => d.refLabel || (d.refClient ? `${d.ref} (${d.refClient})` : d.ref)
+// live prints the server's doc_type in title case ("Supplier invoice" -> "Supplier Invoice")
+const docType = (d: CommissionDoc) => (d.docType ? d.docType.replace(/\b\w/g, (c) => c.toUpperCase()) : d.kind === 'sales' ? 'Sales Invoice' : 'Expense')
 
 function useEntityOptions(data: CommissionOverview | undefined) {
   // a filtered answer lists only the chosen entity, so the select keeps every entity seen so far
@@ -162,6 +163,7 @@ function DocsTable({ docs }: { docs: CommissionDoc[] }) {
         <tr className="text-left text-text-faint">
           <th className="px-2 py-1 font-medium">Type</th>
           <th className="px-2 py-1 font-medium">Invoice ref</th>
+          <th className="px-2 py-1 font-medium">Customer / supplier / user</th>
           <th className="px-2 py-1 font-medium">Date</th>
           <th className="px-2 py-1 text-right font-medium">Sales</th>
           <th className="px-2 py-1 text-right font-medium">Expense</th>
@@ -172,6 +174,7 @@ function DocsTable({ docs }: { docs: CommissionDoc[] }) {
           <tr key={`${d.ref}-${i}`} className="border-t border-border">
             <td className="px-2 py-1">{docType(d)}</td>
             <td className="px-2 py-1 text-brand">{docRef(d)}</td>
+            <td className="px-2 py-1 capitalize">{d.party}</td>
             <td className="px-2 py-1">{d.date}</td>
             <td className="px-2 py-1 text-right tabular-nums">{d.kind === 'sales' ? formatMoney(d.amount) : ''}</td>
             <td className="px-2 py-1 text-right tabular-nums">{d.kind === 'expense' ? formatMoney(d.amount) : ''}</td>
@@ -191,7 +194,7 @@ export function CommissionDetailView() {
   const entities = useEntityOptions(q.data)
   const data = q.data
   const needle = search.trim().toLowerCase()
-  const docs = useMemo(() => (data?.docs ?? []).filter((d) => !needle || [d.ref, d.refClient, d.entity].some((v) => v.toLowerCase().includes(needle))), [data, needle])
+  const docs = useMemo(() => (data?.docs ?? []).filter((d) => !needle || [d.ref, d.refClient, d.entity, d.party].some((v) => v.toLowerCase().includes(needle))), [data, needle])
   const sales = docs.reduce((n, d) => n + (d.kind === 'sales' ? d.amount : 0), 0)
   const expense = docs.reduce((n, d) => n + (d.kind === 'expense' ? d.amount : 0), 0)
   return (
@@ -228,6 +231,7 @@ export function CommissionDetailView() {
                   <th className={th}>Entity</th>
                   <th className={th}>Type</th>
                   <th className={th}>Invoice ref</th>
+                  <th className={th}>Customer / supplier / user</th>
                   <th className={th}>Date</th>
                   <th className={`${th} text-right`}>Sales</th>
                   <th className={`${th} text-right`}>Expense</th>
@@ -236,7 +240,7 @@ export function CommissionDetailView() {
               <tbody>
                 {docs.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-text-faint">
+                    <td colSpan={7} className="px-3 py-6 text-center text-text-faint">
                       No paid document in this period.
                     </td>
                   </tr>
@@ -246,6 +250,7 @@ export function CommissionDetailView() {
                     <td className="px-3 py-2 text-text!">{d.entity}</td>
                     <td className="px-3 py-2">{docType(d)}</td>
                     <td className="px-3 py-2 text-brand">{docRef(d)}</td>
+                    <td className="px-3 py-2 capitalize">{d.party}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{d.date}</td>
                     <td className={num}>{d.kind === 'sales' ? formatMoney(d.amount) : ''}</td>
                     <td className={num}>{d.kind === 'expense' ? formatMoney(d.amount) : ''}</td>
@@ -255,7 +260,7 @@ export function CommissionDetailView() {
               {docs.length > 0 && (
                 <tfoot>
                   <tr className="font-semibold text-text!">
-                    <td colSpan={4} className="px-3 py-2 text-xs uppercase">
+                    <td colSpan={5} className="px-3 py-2 text-xs uppercase">
                       Total
                     </td>
                     <td className={num}>{formatMoney(sales)}</td>

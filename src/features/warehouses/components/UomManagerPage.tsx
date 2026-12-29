@@ -1,17 +1,14 @@
-import { lazy, Suspense, useDeferredValue, useState } from 'react'
+import { lazy, Suspense } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Loader2, PackageSearch, Ruler, Search } from 'lucide-react'
-import { Card } from '../../../shared/components/dashboard/DashboardKit'
-import { LegacyErrorCard, LegacyLoadingCard } from '../../products/components/LegacyReportStates'
-import { ListPagination } from '../../../shared/components/ListPagination'
-import { useBoxBreakProducts } from '../boxBreak.queries'
+import { ArrowLeft, Pencil, Ruler } from 'lucide-react'
+import { DataTable, type DataColumn } from '../../../shared/components/table/DataTable'
+import { LegacyLoadingCard } from '../../products/components/LegacyReportStates'
+import { useBoxBreakProducts, type BoxBreakProduct } from '../boxBreak.queries'
 
 // The per-product editor is the same UOM Settings tab the product card shows —
 // both are product/stock/uom/uom_manager.php's job on the backend, and both
 // read and write through productinfo/api/uom_api.php.
 const LazyTabRenderer = lazy(() => import('../../products/components/ProductDetailTabs').then((m) => ({ default: m.LazyTabRenderer })))
-
-const inputCls = 'h-9 w-full rounded-md border border-input-border bg-input-bg pl-9 pr-3 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30'
 
 function Title() {
   return (
@@ -21,54 +18,56 @@ function Title() {
   )
 }
 
-const PICKER_PAGE = 12
-
-// uom_manager.php's opening screen: "Select a product from the list".
+// uom_manager.php's opening screen (live, 29 Dec 2026): a table of products — Ref. | Label | UOMConversions (count) | Events ("Manage") —
+// searched by "Ref. or label". Live's "Import UOM" button opens a classic import page that has no key API, so it is not offered.
 function ProductPicker({ onPick }: { onPick: (id: number) => void }) {
-  const [search, setSearch] = useState('')
-  const deferred = useDeferredValue(search.trim())
-  const [page, setPage] = useState(1)
-  const { data, isLoading, isError, error, refetch } = useBoxBreakProducts(deferred)
-
+  const { data, isLoading, isFetching, error, refetch } = useBoxBreakProducts('')
+  const columns: DataColumn<BoxBreakProduct>[] = [
+    {
+      key: 'ref',
+      header: 'Ref.',
+      sort: true,
+      value: (p) => p.ref,
+      cell: (p) => (
+        <button type="button" onClick={() => onPick(p.id)} className="font-medium text-brand hover:underline">
+          {p.ref}
+        </button>
+      ),
+    },
+    { key: 'label', header: 'Label', sort: true, value: (p) => p.label },
+    {
+      key: 'uom',
+      header: 'UOMConversions',
+      sort: true,
+      value: (p) => p.uom_count,
+      cell: (p) => <span className="inline-grid min-w-6 place-items-center rounded-full bg-brand/10 px-1.5 text-xs font-semibold text-brand">{p.uom_count}</span>,
+    },
+    {
+      key: 'events',
+      header: 'Events',
+      fit: true,
+      value: () => '',
+      cell: (p) => (
+        <button type="button" onClick={() => onPick(p.id)} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs font-medium text-brand hover:bg-surface-hover">
+          <Pencil size={12} /> Manage
+        </button>
+      ),
+    },
+  ]
   return (
-    <Card className="!h-auto space-y-3">
-      <div>
-        <h3 className="text-base font-semibold text-text!">Select a product</h3>
-        <p className="text-xs text-text-muted mt-0.5">Choose a product to open its UOM conversions.</p>
-      </div>
-      <div className="relative max-w-md">
-        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-faint" />
-        <input autoFocus value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder="Search by reference or label…" className={inputCls} />
-      </div>
-      {isLoading ? (
-        <p className="flex items-center gap-2 text-sm text-text-faint">
-          <Loader2 size={14} className="animate-spin" /> Loading products…
-        </p>
-      ) : isError ? (
-        <LegacyErrorCard title="Couldn't load products" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />
-      ) : !data || data.length === 0 ? (
-        <p className="flex items-center gap-2 text-sm text-text-faint">
-          <PackageSearch size={15} /> No products match.
-        </p>
-      ) : (
-        <ul className="divide-y divide-border rounded-md border border-border">
-          {data.slice((page - 1) * PICKER_PAGE, page * PICKER_PAGE).map((p) => (
-            <li key={p.id}>
-              <button type="button" onClick={() => onPick(p.id)} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-surface-hover">
-                <span className="min-w-0">
-                  <span className="font-semibold text-text!">{p.ref}</span>
-                  <span className="ml-2 truncate text-text-muted">{p.label}</span>
-                </span>
-                <span className="shrink-0 rounded-full bg-surface-hover px-2 py-0.5 text-xs text-text-muted">
-                  {p.uom_count} {p.uom_count === 1 ? 'conversion' : 'conversions'}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {data && data.length > PICKER_PAGE && <ListPagination page={page} perPage={PICKER_PAGE} total={data.length} onPageChange={setPage} />}
-    </Card>
+    <DataTable
+      mode="client"
+      columns={columns}
+      rows={data}
+      loading={isLoading}
+      fetching={isFetching}
+      error={error}
+      onRetry={() => void refetch()}
+      getRowId={(p) => String(p.id)}
+      searchPlaceholder="Ref. or label"
+      searchMatch={(p, q) => `${p.ref} ${p.label}`.toLowerCase().includes(q.trim().toLowerCase())}
+      emptyTitle="No products match."
+    />
   )
 }
 
@@ -79,12 +78,19 @@ export function UomManagerPage() {
   const { data: products } = useBoxBreakProducts('')
   const chosen = products?.find((p) => String(p.id) === productId)
 
+  // The product list uses the same frame as the other lists: the pager sits in the page footer, also when the list is short.
+  if (!productId) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <ProductPicker onPick={(id) => setParams({ id: String(id) })} />
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-4">
       <Title />
-      {!productId ? (
-        <ProductPicker onPick={(id) => setParams({ id: String(id) })} />
-      ) : (
+      {
         <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-text-muted">
@@ -103,7 +109,7 @@ export function UomManagerPage() {
             <LazyTabRenderer tab="UOM" id={productId} />
           </Suspense>
         </>
-      )}
+      }
     </div>
   )
 }

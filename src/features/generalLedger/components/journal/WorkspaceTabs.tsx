@@ -41,7 +41,9 @@ export function WorkspaceTabs() {
         <div key={group.name} className="flex flex-wrap items-center gap-1">
           <span className="mr-2 text-xs font-bold uppercase tracking-wide text-text-faint">{group.name}</span>
           {group.tabs.map((tab) => {
-            const active = pathname === tab.to || pathname.startsWith(`${tab.to}/`)
+            // a binding tab covers its index, to-dispatch and dispatched pages
+            const base = tab.to.replace(/\/to-dispatch$/, '')
+            const active = pathname === base || pathname.startsWith(`${base}/`)
             return (
               <Link
                 key={tab.to}

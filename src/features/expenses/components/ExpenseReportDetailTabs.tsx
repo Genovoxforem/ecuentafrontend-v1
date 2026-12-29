@@ -15,6 +15,7 @@ import { ImageCropModal } from './ImageCropModal'
 import { ROUTES } from '../../../routes'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { htmlToText } from '../../../utils/text'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 // Non-default Expense Report tabs — lazy-loaded from their own chunk (see
 // App.tsx's own comment for OrderDetailTabs/QuotationDetailTabs, the same
@@ -189,9 +190,9 @@ function DocumentsTab({ id }: { id: string | undefined }) {
                   <tr key={i} className="border-b border-border last:border-0">
                     <td className="px-3 py-2">
                       {doc.downloadUrl ? (
-                        <a href={doc.downloadUrl} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                        <BackendFileLink href={doc.downloadUrl} target="_blank" rel="noreferrer" className="text-brand hover:underline">
                           {doc.name}
-                        </a>
+                        </BackendFileLink>
                       ) : (
                         doc.name
                       )}

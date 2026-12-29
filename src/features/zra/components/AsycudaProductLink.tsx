@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X } from 'lucide-react'
+import { AlertTriangle, X } from 'lucide-react'
 import { useAsycudaProductSearch, useAsycudaSaveImportProduct } from '../asycudaImport.queries'
 import type { LinkedProduct } from '../asycudaImportMapper'
 import { ROUTES } from '../../../routes'
@@ -44,16 +44,24 @@ export function AsycudaProductLink({ taskCd, itemSeq, initial }: { taskCd: strin
 
   if (linked) {
     return (
-      <div className="relative inline-flex items-center max-w-[160px] rounded-md border border-input-border bg-surface pl-2 pr-1 py-1">
-        <Link to={ROUTES.productDetail.replace(':id', linked.id)} title={linked.name} className="truncate text-xs text-brand hover:underline">
-          {linked.name}
-        </Link>
+      <div className="inline-flex h-8 w-40 items-center gap-1.5 rounded-md border border-input-border bg-input-bg pl-2 pr-1.5">
+        {linked.missing ? (
+          <span title="This product was not found in the product list (it may have been deleted). Remove it and pick another." className="flex min-w-0 flex-1 items-center gap-1 text-xs text-warning-fg">
+            <AlertTriangle size={12} className="shrink-0" />
+            <span className="truncate">{linked.name}</span>
+          </span>
+        ) : (
+          <Link to={ROUTES.productDetail.replace(':id', linked.id)} title={linked.name} className="min-w-0 flex-1 truncate text-xs text-brand hover:underline">
+            {linked.name}
+          </Link>
+        )}
         <button
           type="button"
           onClick={handleRemove}
           disabled={save.isPending}
           title="Remove Product"
-          className="absolute -top-1.5 -right-1.5 grid h-4 w-4 place-items-center rounded-full bg-danger text-white leading-none disabled:opacity-60"
+          aria-label="Remove Product"
+          className="grid h-4 min-h-0 w-4 shrink-0 place-items-center rounded-full bg-danger text-white leading-none hover:opacity-90 disabled:opacity-60"
         >
           <X size={9} />
         </button>

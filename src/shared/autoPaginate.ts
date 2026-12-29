@@ -146,6 +146,14 @@ function attach(table: HTMLTableElement) {
 // A table inside a dialog or overlay keeps its pager next to it; every other pager goes to the page footer.
 const inOverlay = (table: HTMLTableElement) => !!table.closest('[role="dialog"], [aria-modal="true"], .fixed, [data-no-autopage]')
 
+// A page box cut shorter than what it holds (a flex item shrunk to the screen height, the rest spilling out below it). A footer bar goes
+// right after that box, so it would sit in the middle of the spilled content; such a page keeps the bar under its table instead.
+function pageSpills(root: HTMLElement): boolean {
+  return Array.from(root.children).some(
+    (c) => !c.classList.contains('auto-pager') && c.scrollHeight > c.clientHeight + 2 && getComputedStyle(c).overflowY === 'visible',
+  )
+}
+
 // Same place as the footer of the lists that page themselves (ListPagination): the bar sits at the bottom of the page and stays
 // in view while the page scrolls. With more than one pager on a page, each stays under its own table so it is clear which it belongs to.
 function placeBars(root: HTMLElement) {
@@ -155,7 +163,7 @@ function placeBars(root: HTMLElement) {
     if (!table || !table.isConnected) bar.remove()
   }
   const live = Array.from(root.querySelectorAll<HTMLElement>('.auto-pager'))
-  const footer = live.length === 1 && !inOverlay(barTable.get(live[0])!) ? live[0] : null
+  const footer = live.length === 1 && !inOverlay(barTable.get(live[0])!) && !pageSpills(root) ? live[0] : null
   for (const bar of live) {
     const table = barTable.get(bar)!
     if (bar === footer) {

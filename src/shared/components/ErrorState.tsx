@@ -23,6 +23,8 @@ function describe(kind: ErrorKind): Omit<Parsed, 'kind'> {
       return { heading: 'Something went wrong on the server', hint: 'The request reached the server but it could not complete it. Try again; if it keeps happening, contact support.', Icon: ServerCrash }
     case 'session':
       return { heading: 'Your session needs attention', hint: 'You may have been signed out or may not have access to this data. Sign in again and retry.', Icon: Lock }
+    case 'unavailable':
+      return { heading: 'Not available yet', hint: 'The server has no data feed for this page yet, so there is nothing to show here. Nothing is wrong on your side.', Icon: SearchX }
     case 'notfound':
       return { heading: 'This data is not available', hint: 'The service did not find what this page asked for.', Icon: SearchX }
     default:
@@ -74,23 +76,25 @@ export function ErrorState({ title, message, onRetry, children }: ErrorStateProp
 
   return (
     <div role="alert" className="mx-auto flex w-full max-w-xl flex-col items-center rounded-xl border border-border bg-surface-alt px-6 py-10 text-center shadow-sm">
-      <span className={`mb-4 flex h-14 w-14 items-center justify-center rounded-full ${kind === 'offline' ? 'bg-warning-bg text-warning-fg' : 'bg-danger-bg text-danger-fg'}`}>
+      <span className={`mb-4 flex h-14 w-14 items-center justify-center rounded-full ${kind === 'offline' || kind === 'unavailable' ? 'bg-warning-bg text-warning-fg' : 'bg-danger-bg text-danger-fg'}`}>
         <Icon size={26} aria-hidden="true" />
       </span>
-      <p className="text-xs font-medium uppercase tracking-wide text-text-faint">{title}</p>
+      {kind !== 'unavailable' && <p className="text-xs font-medium uppercase tracking-wide text-text-faint">{title}</p>}
       <h2 className="mt-1 text-lg font-semibold text-text!">{heading}</h2>
       <p className="mt-2 max-w-md text-sm text-text-muted">{hint}</p>
 
       <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-        <button
-          type="button"
-          onClick={() => void retry()}
-          disabled={retrying}
-          className="inline-flex h-9 items-center gap-2 rounded-md bg-brand px-4 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
-        >
-          <RefreshCw size={14} className={retrying ? 'animate-spin' : ''} aria-hidden="true" />
-          {retrying ? 'Trying again…' : 'Try again'}
-        </button>
+        {kind !== 'unavailable' && (
+          <button
+            type="button"
+            onClick={() => void retry()}
+            disabled={retrying}
+            className="inline-flex h-9 items-center gap-2 rounded-md bg-brand px-4 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60"
+          >
+            <RefreshCw size={14} className={retrying ? 'animate-spin' : ''} aria-hidden="true" />
+            {retrying ? 'Trying again…' : 'Try again'}
+          </button>
+        )}
         {children}
       </div>
 

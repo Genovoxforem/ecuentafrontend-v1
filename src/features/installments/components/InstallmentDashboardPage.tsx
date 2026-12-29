@@ -1,57 +1,34 @@
-import { useState, type ComponentType, type ReactNode } from 'react'
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { lazy, Suspense, useState, type ComponentType } from 'react'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { AssetKpi, Cur, EmptyState } from '../../fixedAsset/components/AssetUi'
 import { fmtDate, int, money } from '../../fixedAsset/assetModels'
 import { isoDate } from '../../fixedAsset/assetModels'
-import { useInstallmentCustomers, useInstallmentDashboard, useInstallmentTemplates, type DashboardFilter } from '../installments.data'
-import { CHART_COLORS, monthLabel } from '../installmentHelpers'
+import { LAYBY_DASHBOARD_DEFAULT, useInstallmentCustomers, useInstallmentDashboard, useInstallmentTemplates, type DashboardFilter } from '../installments.data'
 import { FILTER_INPUT, FilterField, InstallmentHeading, InstallmentSubNav, QueryStates } from './InstallmentUi'
 
-const fmtAxis = (v: number) => Number(v).toLocaleString('en-US')
-
-function ChartCard({ title, children, height = 240 }: { title: string; children: ReactNode; height?: number }) {
-  return (
-    <Card className="!h-auto">
-      <p className="mb-2 text-sm font-bold text-text!">{title}</p>
-      <div style={{ height }}>{children}</div>
-    </Card>
-  )
-}
-
-const tip = { formatter: (v: unknown) => money(v as number) }
+const InstallmentDashboardCharts = lazy(() => import('./InstallmentDashboardCharts'))
 
 // Installment dashboard (classic installment/dashboard.php): filters, 8 KPI tiles, 6 charts and the due calendar, all from
 // installment/api/reports.php?action=dashboard (plans.php?action=customers|templates fill the customer and plan filters).
 export function InstallmentDashboardPage({ icon }: { icon: ComponentType<{ size?: number; className?: string }> }) {
-  const [f, setF] = useState<DashboardFilter>({ from: '', to: '', customer: '', template: '', currency: '', status: '' })
+  const [f, setF] = useState<DashboardFilter>(LAYBY_DASHBOARD_DEFAULT)
   const set = (k: keyof DashboardFilter, v: string) => setF((cur) => ({ ...cur, [k]: v }))
-  const customers = useInstallmentCustomers('')
-  const templates = useInstallmentTemplates()
+  // The dashboard figures are asked first; the customer and template lists only fill the filter boxes, so they wait for the figures.
   const q = useInstallmentDashboard(f)
+  const customers = useInstallmentCustomers('', !!q.data)
+  const templates = useInstallmentTemplates(!!q.data)
   const d = q.data
   const today = isoDate(new Date())
 
-  const trendMonths = d ? Array.from(new Set([...d.trend.due, ...d.trend.collected].map((m) => m.month))).sort() : []
-  const pick = (arr: Array<{ month: string; amount: number }>) => Object.fromEntries(arr.map((m) => [m.month, m.amount]))
-  const dueBy = d ? pick(d.trend.due) : {}
-  const colBy = d ? pick(d.trend.collected) : {}
-  const trend = trendMonths.map((m) => ({ month: m, Due: dueBy[m] ?? 0, Collected: colBy[m] ?? 0 }))
-  const statusData = d
-    ? [
-        { name: 'Paid', value: d.status.paid, color: '#12805c' },
-        { name: 'Partially paid', value: d.status.partial, color: '#b45309' },
-        { name: 'Pending', value: d.status.pending, color: '#3b5bdb' },
-        { name: 'Overdue', value: d.status.overdue, color: '#c92a2a' },
-      ]
-    : []
 
   return (
     <div className="space-y-4">
       <InstallmentHeading icon={icon} title="Layby dashboard">
         Collections, outstanding balances and what falls due next.
       </InstallmentHeading>
-      <InstallmentSubNav active="dashboard" />
+      {/* tabs, filters and the eight figures stay pinned while the charts scroll under them */}
+      <div className="sticky -top-6 z-20 -mx-6 space-y-3 border-b border-border bg-white px-6 pb-3 pt-2 dark:bg-gray-950">
+      <InstallmentSubNav active="dashboard" bare />
 
       <Card className="!h-auto">
         <div className="flex flex-wrap items-end gap-3">
@@ -94,10 +71,8 @@ export function InstallmentDashboardPage({ icon }: { icon: ComponentType<{ size?
         </div>
       </Card>
 
-      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the layby dashboard" />
-
       {d && (
-        <div className={`space-y-4 ${q.isPlaceholderData ? 'opacity-60' : ''}`}>
+        <div className={q.isPlaceholderData ? 'opacity-60' : ''}>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
             <AssetKpi label="Layby plans" value={int(d.kpi.plans)} />
             <AssetKpi label="Total installment amount" value={<Cur value={d.kpi.total} currency={d.currency} />} />
@@ -108,88 +83,17 @@ export function InstallmentDashboardPage({ icon }: { icon: ComponentType<{ size?
             <AssetKpi label="Pending installments" value={int(d.kpi.pending)} note={`${int(d.kpi.partial)} partially paid`} />
             <AssetKpi label="Paid installments" value={int(d.kpi.paid)} tone="ok" />
           </div>
+        </div>
+      )}
+      </div>
 
-          <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-            <ChartCard title="Monthly collection">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={d.monthly.map((m) => ({ month: monthLabel(m.month), Collected: m.amount }))}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} tickFormatter={fmtAxis} />
-                  <Tooltip {...tip} />
-                  <Legend />
-                  <Bar dataKey="Collected" fill="#12805c" />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-            <ChartCard title="Installment status">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={statusData} dataKey="value" nameKey="name" innerRadius="52%" outerRadius="85%">
-                    {statusData.map((s) => (
-                      <Cell key={s.name} fill={s.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                  <Legend />
-                </PieChart>
-              </ResponsiveContainer>
-            </ChartCard>
-          </div>
+      <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the layby dashboard" />
 
-          <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-            <ChartCard title="Collection trend — due vs collected">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={trend}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11 }} tickFormatter={monthLabel} />
-                  <YAxis tick={{ fontSize: 11 }} tickFormatter={fmtAxis} />
-                  <Tooltip {...tip} />
-                  <Legend />
-                  <Line type="monotone" dataKey="Due" stroke="#3b5bdb" strokeWidth={2} />
-                  <Line type="monotone" dataKey="Collected" stroke="#12805c" strokeWidth={2} />
-                </LineChart>
-              </ResponsiveContainer>
-            </ChartCard>
-            <ChartCard title="Outstanding aging">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={Object.entries(d.aging).map(([bucket, v]) => ({ bucket, Outstanding: v }))}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} tickFormatter={fmtAxis} />
-                  <Tooltip {...tip} />
-                  <Bar dataKey="Outstanding" fill="#c92a2a" />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <ChartCard title="Plan performance">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={d.performance.map((p) => ({ label: p.label, Scheduled: p.total, Collected: p.paid }))}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                  <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={0} angle={-15} textAnchor="end" height={56} />
-                  <YAxis tick={{ fontSize: 11 }} tickFormatter={fmtAxis} />
-                  <Tooltip {...tip} />
-                  <Legend />
-                  <Bar dataKey="Scheduled" fill={CHART_COLORS[0]} />
-                  <Bar dataKey="Collected" fill={CHART_COLORS[1]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-            <ChartCard title="Top customers by outstanding">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart layout="vertical" data={d.top_customers.map((c) => ({ label: c.label, Outstanding: c.amount }))}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-                  <XAxis type="number" tick={{ fontSize: 11 }} tickFormatter={fmtAxis} />
-                  <YAxis type="category" dataKey="label" tick={{ fontSize: 11 }} width={110} />
-                  <Tooltip {...tip} />
-                  <Bar dataKey="Outstanding" fill="#b45309" />
-                </BarChart>
-              </ResponsiveContainer>
-            </ChartCard>
-          </div>
+      {d && (
+        <div className={`space-y-4 ${q.isPlaceholderData ? 'opacity-60' : ''}`}>
+          <Suspense fallback={<div className="h-64 animate-pulse rounded-xl bg-surface-alt" aria-label="Loading the charts" />}>
+            <InstallmentDashboardCharts d={d} />
+          </Suspense>
 
           <Card className="!h-auto">
             <p className="text-sm font-bold text-text!">

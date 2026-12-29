@@ -12,20 +12,22 @@ export function SalaryPaymentCreatePage() {
       load={loadSalaryForm}
       save={saveSalaryPayment}
       icon={Banknote}
-      title="New Payment - Salaries"
+      title="New salary payment"
       queryKey="/salaries/card.php"
       redirectTo={ROUTES.ledgerSalaryList}
+      saveAndNew
+      // live order and wording (salaries/card.php?action=create, 28 Dec 2026)
       fields={[
+        { name: 'datep', label: 'Date of payment', kind: 'date', required: true, now: true },
+        { name: 'datev', label: 'Value date', kind: 'date', now: true },
         { name: 'fk_user', label: 'Employee', required: true },
         { name: 'label', label: 'Label', required: true },
-        { name: 'datep', label: 'Date of payment', kind: 'date', required: true },
-        { name: 'datev', label: 'Value date', kind: 'date' },
-        { name: 'datesp', label: 'Start date of period', kind: 'date', required: true },
-        { name: 'dateep', label: 'End date of period', kind: 'date', required: true },
+        { name: 'datesp', label: 'Date start period', kind: 'date', required: true },
+        { name: 'dateep', label: 'Date end period', kind: 'date', required: true },
         { name: 'amount', label: 'Amount', required: true },
         { name: 'accountid', label: 'Bank account', required: true },
-        { name: 'paymenttype', label: 'Payment type', required: true },
-        { name: 'num_payment', label: 'Number' },
+        { name: 'paymenttype', label: 'Payment Type', required: true },
+        { name: 'num_payment', label: 'Number (Check/Transfer NO)' },
         { name: 'fk_project', label: 'Project' },
       ]}
     />

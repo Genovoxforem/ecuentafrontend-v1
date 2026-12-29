@@ -5,6 +5,7 @@ import { LegacyLoadingCard, LegacyErrorCard } from '../../../products/components
 import { useSalesInvoiceDocuments, useUploadSalesDocument, useDeleteSalesDocument, useAddSalesDocumentLink, useDeleteSalesDocumentLink, useLinkableObjects, useLinkSalesObject, useUnlinkSalesObject, LINKABLE_OBJECT_TYPES } from '../../salesInvoiceTabs.queries'
 import { EmptyState, TabTitle, inputCls, parseMarginRows, selectCls } from './InvoiceDetailShared'
 import { useSalesInvoice } from '../../salesInvoice.queries'
+import { BackendFileLink } from '../../../../shared/components/BackendFileLink'
 
 // compta/sales/api/documents.php-backed tab (see sales/js/documents.js,
 // DocumentsTab.render()): this tab has NO Generate PDF form of its own.
@@ -95,14 +96,14 @@ export function DocumentsTab({ id }: { id: string | undefined }) {
           <ul className="divide-y divide-border">
             {data.files.map((f) => (
               <li key={f.name} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <a href={f.download_url} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline truncate">
+                <BackendFileLink href={f.download_url} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline truncate">
                   {f.name}
-                </a>
+                </BackendFileLink>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="text-text-muted text-xs">{f.size}</span>
-                  <a href={f.download_url} target="_blank" rel="noreferrer" title="Download" className="rounded-md border border-input-border p-1.5 text-text-muted hover:bg-surface-hover">
+                  <BackendFileLink href={f.download_url} target="_blank" rel="noreferrer" title="Download" className="rounded-md border border-input-border p-1.5 text-text-muted hover:bg-surface-hover">
                     <Download size={13} />
-                  </a>
+                  </BackendFileLink>
                   <button
                     type="button"
                     onClick={() => deleteDoc.mutate(f.name)}

@@ -1,11 +1,11 @@
 import { useParams } from 'react-router-dom'
-import { ProjectDashboardPage, ProjectUnavailablePage } from '../../features/projects/components/ProjectDashboardPage'
+import { ProjectDashboardPage } from '../../features/projects/components/ProjectDashboardPage'
+import { ProjectGanttPage } from '../../features/projects/components/ProjectGanttPage'
+import { ProjectSettingsPage } from '../../features/projects/components/ProjectSettingsPage'
 import { ProjectCreateForm } from '../../features/projects/components/ProjectCreateForm'
 import { ProjectDetail } from '../../features/projects/components/ProjectDetail'
 import { ProjectsListPage } from '../../features/projects/components/ProjectsListPage'
 import { ProjectStatisticsPage } from '../../features/projects/components/ProjectStatisticsPage'
-import { TaskStatisticsPage } from '../../features/projects/components/TaskStatisticsPage'
-import { TaskCreateForm } from '../../features/projects/components/TaskCreateForm'
 import { TasksListPage } from '../../features/projects/components/TasksListPage'
 import { TimeSpentPage } from '../../features/projects/components/TimeSpentPage'
 import { ProjectCategoryCreateForm } from '../../features/projects/components/ProjectCategoryCreateForm'
@@ -34,8 +34,9 @@ export function ProjectOpenProjectsListModule() {
 export function ProjectStatsModule() {
   return <ProjectStatisticsPage />
 }
+// the live menu entry "New task" opens the Tasks tab (projet/app.php#tasks); its "+ New task" opens the New task dialog
 export function ProjectTaskCreateModule() {
-  return <TaskCreateForm />
+  return <TasksListPage />
 }
 export function ProjectTaskListModule() {
   return <TasksListPage />
@@ -53,8 +54,9 @@ export function SupplierProposalStatsModule() {
   return <VendorProposalStatisticsPage />
 }
 
+// The live menu's Tasks/activities > Statistics opens the same #stats tab as Leads | Projects > Statistics (its figures include the tasks).
 export function ProjectTaskStatsModule() {
-  return <TaskStatisticsPage />
+  return <ProjectStatisticsPage />
 }
 
 export function ProjectDashboardModule() {
@@ -62,9 +64,9 @@ export function ProjectDashboardModule() {
 }
 
 export function ProjectGanttModule() {
-  return <ProjectUnavailablePage view="gantt" />
+  return <ProjectGanttPage />
 }
 
 export function ProjectSettingsModule() {
-  return <ProjectUnavailablePage view="settings" />
+  return <ProjectSettingsPage />
 }

@@ -4,15 +4,15 @@ import { Boxes, Package, Wrench } from 'lucide-react'
 // productAjax.ts's avatarBg/avatarColor) so list rows match the reference
 // app's per-product icon instead of a flat monochrome one. Falls back to a
 // neutral badge when rich data hasn't loaded yet or a ref wasn't found.
-// With `kind` it is the live Products & Services icon: cubes for a product, a wrench for a service,
+// With `kind` it is the live Products & Services icon (avatar theme-subtle theme-ecuenta: brand glyph on a soft brand tint): cubes for a product, a wrench for a service,
 // and a dot for the ZRA item registration (green registered, amber pending or failed).
 export function ProductAvatar({ bg, color, kind, zraOk }: { bg?: string | null; color?: string | null; kind?: 'product' | 'service'; zraOk?: boolean }) {
   if (kind) {
     const Glyph = kind === 'service' ? Wrench : Boxes
     return (
-      <span className="relative inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-500" data-kind={kind}>
+      <span className="ec-prod-ico relative inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-brand/15 text-brand" data-kind={kind}>
         <Glyph size={14} aria-hidden="true" />
-        <span className={`absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border border-surface-alt ${zraOk ? 'bg-success' : 'bg-warning'}`} title={zraOk ? 'ZRA registered' : 'ZRA pending'} />
+        <span className={`absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border border-surface-alt ${zraOk ? 'bg-success' : 'ec-prod-ico-dot--pending bg-warning'}`} title={zraOk ? 'ZRA registered' : 'ZRA pending'} />
       </span>
     )
   }

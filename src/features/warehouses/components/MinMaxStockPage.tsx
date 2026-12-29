@@ -240,7 +240,6 @@ export function MinMaxStockPage() {
 
         <Card className="!h-auto">
           <div className="flex flex-wrap items-center gap-3">
-            <TableExportButtons title="Min-Max Stock Levels" getExportData={getExportData} />
             <input
               type="text"
               aria-label="Search"
@@ -265,10 +264,10 @@ export function MinMaxStockPage() {
               <option value="no_min">No minimum</option>
               <option value="no_levels">No levels at all</option>
             </select>
-            <button type="button" onClick={() => run()} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+            <button type="button" onClick={() => run()} className="inline-flex h-[32px] items-center gap-1.5 rounded-lg bg-brand px-4 text-sm font-medium text-white hover:bg-brand-hover">
               <Search size={14} /> Search
             </button>
-            <button type="button" onClick={handleClear} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-muted hover:bg-surface-hover">
+            <button type="button" onClick={handleClear} className="inline-flex h-[32px] items-center gap-1.5 rounded-lg border border-border px-4 text-sm font-medium text-text-muted hover:bg-surface-hover">
               <RotateCcw size={14} /> Reset
             </button>
             <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -279,7 +278,7 @@ export function MinMaxStockPage() {
                   setPage(1)
                 }}
                 aria-label="Entries per page"
-                className="text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5"
+                className="h-[32px] rounded-md border border-input-border bg-input-bg px-2 text-sm text-text"
               >
                 {PAGE_SIZE_OPTIONS.map((n) => (
                   <option key={n} value={n}>
@@ -291,13 +290,14 @@ export function MinMaxStockPage() {
                 type="button"
                 onClick={handleApplySuggested}
                 disabled={applySuggested.isPending}
-                className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-50"
+                className="inline-flex h-[32px] items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-50"
               >
                 {applySuggested.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Wand2 size={14} />} Apply suggested
               </button>
-              <button type="button" onClick={() => setShowImportModal(true)} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover">
+              <button type="button" onClick={() => setShowImportModal(true)} className="inline-flex h-[32px] items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium text-text hover:bg-surface-hover">
                 <Upload size={14} /> Import CSV
               </button>
+              <TableExportButtons title="Min-Max Stock Levels" getExportData={getExportData} />
             </div>
           </div>
         </Card>

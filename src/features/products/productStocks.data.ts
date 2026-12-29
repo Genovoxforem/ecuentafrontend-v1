@@ -1,17 +1,21 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
 
-// The live "Stocks and location (warehouse) of products" page (product/reassort.php) is one table: Ref, Label,
-// Barcode, Stock on hand (+ unit), Min. stock, Target stock, Unit price (TTC), Status, Flags, 50 rows a page, with the
-// Search / Barcode / Warehouse / ZRA / Sell / Buy / Low stock filters. The page itself reads the session-only
-// reassort_api.php; the app reads product/stock/fapi/reassort.php, which since fapi round 14 lists every product of the type
-// (114 on newecuenta, as the live page) with `unit` ("Millilitre" for 1001), checked 12 Dec 2026.
+// The live "Stocks and location (warehouse) of products" page (product/reassort.php, redesigned on live): five figure
+// cards (Products, Out of stock, Low stock, To reorder, Stock value at cost), the filters Search / Barcode / Warehouse /
+// ZRA / Sell / Buy / Low stock only / To reorder only, Clear / CSV / Search, and the columns Ref / Label / Barcode /
+// Stock On Hand / Min. Stock / Target Stock / To Order / Stock Value / Supplier / Unit Price / Status / Flags, sortable
+// on Ref, Label, Stock On Hand and To Order, 50 a page. Live reads the session-only reassort_api.php; the app reads
+// product/stock/fapi/reassort.php. Checked 28 Dec 2026 on newecuenta, both at the same moment, all 117 rows:
+// stock, stock value, price and flags agree. Since round 21 (BUG-277, GET-checked 29 Dec 2026) the key API also sends live's
+// `summary` {total 118, out_of_stock 9, never_stocked, low 0, reorder 0, stock_value 69469.76} for the filters asked, the
+// supplier (PANADOL500: one), takes reorder=1 (0 rows, as live's To reorder 0) and sorts, and sets to_order / below_alert only
+// when a target / minimum is set. The five figures are the server's summary; the rows (118) are still loaded whole and
+// sorted and paged in the browser, which gives the same order as the server sort.
 const URL = '/product/stock/fapi/reassort.php'
 
 export type ZraFilter = '' | 'synced' | 'notsynced'
 export interface StockFilters {
-  page: number
-  limit: number
   search: string
   barcode: string
   warehouse: string
@@ -19,6 +23,16 @@ export interface StockFilters {
   tosell: '' | '0' | '1'
   tobuy: '' | '0' | '1'
   low: boolean
+  /** live "To reorder only": reorder=1 on the server */
+  reorder: boolean
+}
+/** live's five figure cards, reassort.php `summary` for the same filters */
+export interface StockSummary {
+  total: number
+  outOfStock: number
+  low: number
+  reorder: number
+  stockValue: number
 }
 export interface StockRow {
   id: number
@@ -29,29 +43,43 @@ export interface StockRow {
   unit: string
   alert: number
   desired: number
+  toOrder: number
+  cost: number
+  stockValue: number
+  supplier: string | null
   priceTtc: number
   low: boolean
+  zra: string
   toSell: boolean
   toBuy: boolean
   batch: boolean
 }
 
 const n = (v: unknown) => Number(v) || 0
-const toRow = (r: any): StockRow => ({
-  id: n(r.id),
-  ref: String(r.ref ?? ''),
-  label: String(r.label ?? ''),
-  barcode: String(r.barcode ?? ''),
-  stock: n(r.stock_physique),
-  unit: String(r.unit ?? ''),
-  alert: n(r.stock_limit),
-  desired: n(r.desired_stock),
-  priceTtc: n(r.price_ttc),
-  low: Boolean(r.below_alert),
-  toSell: n(r.to_sell) === 1,
-  toBuy: n(r.to_buy) === 1,
-  batch: Boolean(r.batch_enabled),
-})
+const toRow = (r: any): StockRow => {
+  const desired = n(r.desired_stock)
+  const alert = n(r.stock_limit)
+  return {
+    id: n(r.id),
+    ref: String(r.ref ?? ''),
+    label: String(r.label ?? ''),
+    barcode: String(r.barcode ?? ''),
+    stock: n(r.stock_physique),
+    unit: String(r.unit ?? ''),
+    alert,
+    desired,
+    toOrder: n(r.to_order),
+    cost: n(r.pmp),
+    stockValue: n(r.stock_value),
+    supplier: r.supplier ? String(r.supplier) : null,
+    priceTtc: n(r.price_ttc),
+    low: Boolean(r.below_alert),
+    zra: String(r.zra?.status ?? ''),
+    toSell: n(r.to_sell) === 1,
+    toBuy: n(r.to_buy) === 1,
+    batch: Boolean(r.batch_enabled),
+  }
+}
 
 /** The live row colouring: Out of stock (<= 0), Low stock (below the alert level), Reorder (under the target), In stock. */
 export function stockStatus(r: StockRow): { label: string; tone: 'bad' | 'warn' | 'ok' } {
@@ -60,7 +88,26 @@ export function stockStatus(r: StockRow): { label: string; tone: 'bad' | 'warn' 
   if (r.desired > 0 && r.stock < r.desired) return { label: 'Reorder', tone: 'warn' }
   return { label: 'In stock', tone: 'ok' }
 }
+export const needsReorder = (r: StockRow) => r.desired > 0 && r.stock < r.desired
 
+async function readAll(params: Record<string, string | number>, signal?: AbortSignal): Promise<{ rows: StockRow[]; summary: StockSummary | null }> {
+  const out: StockRow[] = []
+  let summary: StockSummary | null = null
+  for (let page = 1; page < 50; page++) {
+    const d = await fapiGet<any>(URL, { ...params, page, limit: 500 }, signal)
+    if (page === 1 && d.summary) {
+      const s = d.summary
+      summary = { total: n(s.total), outOfStock: n(s.out_of_stock), low: n(s.low), reorder: n(s.reorder), stockValue: n(s.stock_value) }
+    }
+    const items = (d.items ?? []) as any[]
+    out.push(...items.map(toRow))
+    const total = n(d.pagination?.total)
+    if (!items.length || out.length >= total) break
+  }
+  return { rows: out, summary }
+}
+
+/** Every row matching the server-side filters (the page then sorts, pages and counts them). */
 export function useProductStocks(f: StockFilters) {
   return useQuery({
     queryKey: ['products', 'stocksTable', f],
@@ -72,15 +119,11 @@ export function useProductStocks(f: StockFilters) {
       if (f.tosell) base.tosell = f.tosell
       if (f.tobuy) base.tobuy = f.tobuy
       if (f.low) base.toolowstock = 1
-      // "Not synced" is every status but succeeded; the API takes one status per call (succeeded | queued | none),
-      // so that choice reads queued and none whole and pages the two together here.
-      if (f.zra === 'notsynced') {
-        const parts = await Promise.all(['queued', 'none'].map((z) => fapiGet<any>(URL, { ...base, zrastatus: z, page: 1, limit: 500 }, signal)))
-        const all = parts.flatMap((d) => ((d.items ?? []) as any[]).map(toRow)).sort((a, b) => a.ref.localeCompare(b.ref))
-        return { rows: all.slice((f.page - 1) * f.limit, f.page * f.limit), total: all.length }
-      }
-      const d = await fapiGet<any>(URL, { ...base, ...(f.zra === 'synced' ? { zrastatus: 'succeeded' } : {}), page: f.page, limit: f.limit }, signal)
-      return { rows: ((d.items ?? []) as any[]).map(toRow), total: n(d.pagination?.total) }
+      if (f.reorder) base.reorder = 1
+      // The live ZRA choice, search_zrastatus=1 (synced) / 0 (not synced), round 20 (BUG-183). Read on newecuenta 28 Dec 2026: 2 + 116 = all 118
+      // products, so every product falls in one of the two.
+      if (f.zra) base.search_zrastatus = f.zra === 'synced' ? 1 : 0
+      return readAll(base, signal)
     },
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,

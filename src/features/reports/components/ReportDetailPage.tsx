@@ -9,6 +9,7 @@ import { MonthlyStatementReportView } from './MonthlyStatementReportView'
 import { MonthlyCustomerReportView } from './MonthlyCustomerReportView'
 import { TillReportView } from './TillReportView'
 import { OverallReportView } from './OverallReportView'
+import { YearEndSummaryView } from './YearEndSummaryView'
 import { EntitywiseDailyView } from './EntitywiseDailyView'
 import {
   AgingDetailsClassicView,
@@ -93,6 +94,7 @@ function ReportBody() {
   // compta/facture/listreport_ajax.php (the classic invoice list) and the classic sales order list
   if (found.report.real === 'till') return <TillReportView />
   if (found.report.real === 'overall-report') return <OverallReportView />
+  if (found.report.real === 'year-end-summary') return <YearEndSummaryView />
   if (found.report.real === 'entitywise-daily') return <EntitywiseDailyView />
   // accountancy/fapi/balance.php and the income / expense by year report: opened here, inside the Reports Center
   if (found.report.real === 'account-balance' || found.report.real === 'income-expense') {

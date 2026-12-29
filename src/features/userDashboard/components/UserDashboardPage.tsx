@@ -60,7 +60,7 @@ import {
 // and "Team & people", from userdashboard/fapi/people.php and weather.php (userDashboard.data.ts). The other cards of the classic tab (pay,
 // leave, attendance, requests, Core HR) come from userdashboard/fapi/me.php (Payroll data, another owner) and are not built here.
 
-const FACE_COLORS = ['#1677FF', '#7A5AF8', '#12B76A', '#F79009', '#0BA5C7', '#EE46BC', '#F04438', '#6172F3', '#15B79E']
+const FACE_COLORS = ['#1D63E0', '#7A5AF8', '#047857', '#B54708', '#0E7490', '#C11574', '#D92D20', '#4F5FD9', '#0F766E']
 const faceColor = (name: string) => {
   let h = 0
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0

@@ -1,10 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '../../api/axios'
+import { useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
 import { fetchAllPages } from '../../api/fapiRow'
 
-// The task LIST is projet/fapi/tasks.php (fapi only). Create, delete and add-time-spent still call the old REST /api/project-tasks/
-// (api/project-tasks/index.php), which answers 404 on newecuenta: they need fapi writers (master AN-100, report: Projects).
+// Tasks are read from projet/fapi/tasks.php (key API). There is no key API that creates or deletes a task or saves time spent
+// (projet/fapi/tasks.php only lists), so the app has no task writes. The old /api/project-tasks/ calls answered 404 on
+// newecuenta (28 Dec 2026) and were removed.
 
 export interface TaskRow {
   id: number
@@ -21,11 +21,6 @@ export interface TaskRow {
   projectStatusCode?: number | null
   thirdPartyName?: string
   timeSpentSeconds?: number | null
-}
-
-interface WebEnvelope<T> {
-  success: boolean
-  data: T
 }
 
 // projet/fapi/tasks.php: the task list as key-authenticated JSON (the old /api/project-tasks/ answers 404 on newecuenta).
@@ -107,52 +102,5 @@ export function useTasksPage(params: TasksPageParams) {
     },
     staleTime: 1000 * 30,
     placeholderData: (prev) => prev,
-  })
-}
-
-export interface NewTaskInput {
-  projectId: number
-  parentTaskId?: number
-  ref?: string
-  label: string
-  description?: string
-  dateStart?: string // yyyy-mm-dd
-  dateEnd?: string // yyyy-mm-dd
-  plannedWorkloadSeconds?: number
-  progress?: number
-}
-
-export function useCreateTask() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (input: NewTaskInput) => {
-      const { data } = await api.post<WebEnvelope<{ id: number; ref: string }>>('/project-tasks/', input)
-      return data.data
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['projects', 'tasks'] }),
-  })
-}
-
-export function useDeleteTask() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (id: number) => {
-      const { data } = await api.delete<WebEnvelope<{ id: number }>>('/project-tasks/', { params: { id } })
-      return data.data
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['projects', 'tasks'] }),
-  })
-}
-
-// Real Task::addTimeSpent() — durationSeconds matches Dolibarr's own real
-// convention for this field (3600 = 1h).
-export function useAddTimeSpent() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ id, ...input }: { id: number; date: string; durationSeconds: number; note?: string }) => {
-      const { data } = await api.post<WebEnvelope<{ id: number }>>('/project-tasks/', input, { params: { id, action: 'addtimespent' } })
-      return data.data
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['projects', 'tasks'] }),
   })
 }

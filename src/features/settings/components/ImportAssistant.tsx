@@ -42,36 +42,40 @@ export function ImportAssistant() {
         title="Import"
         onBack={() => setStep('list')}
         tabs={<span className="border-b-2 border-brand px-1 pb-2 text-xs font-bold uppercase tracking-wide text-text!">Step 1</span>}
+        // the title, Step 1 and the note stay in view; only the dataset table scrolls, inside its card, under its pinned headings
+        scrollsInternally
       >
-        <Card className="!h-auto border-info-fg/30 bg-info-bg text-sm text-info-fg">Choose dataset you want to import…</Card>
+        <Card className="!h-auto shrink-0 border-info-fg/30 bg-info-bg text-sm text-info-fg">Choose dataset you want to import…</Card>
         {datasets.isLoading && <LegacyLoadingCard label="Loading the importable datasets…" />}
         {datasets.isError && <LegacyErrorCard title="Couldn't load the importable datasets" message={datasets.error instanceof Error ? datasets.error.message : 'Unknown error.'} onRetry={() => void datasets.refetch()} />}
         {datasets.data && (
-          <Card className="!h-auto !p-0 overflow-hidden">
-            <div className="grid grid-cols-[1fr_2fr_3rem] px-4 py-2.5 border-b border-border text-sm font-bold text-text!">
+          <Card className="!h-auto min-h-0 flex-1 !p-0 overflow-hidden">
+            <div className="grid shrink-0 grid-cols-[1fr_2fr_3rem] px-4 py-2.5 border-b border-border text-sm font-bold text-text!">
               <span>Module/Application</span>
               <span>Importable Dataset</span>
               <span />
             </div>
-            {datasets.data.map((d) => {
-              const Icon = ENTITY_ICONS[d.entity_icon ?? '']
-              return (
-                <div key={d.code} className="grid grid-cols-[1fr_2fr_3rem] px-4 py-2.5 border-b border-border last:border-0 items-center">
-                  <span className="text-sm text-text!">{d.module}</span>
-                  <span className={`flex items-center gap-2 text-sm ${d.permitted ? 'text-text!' : 'text-text-faint'}`} title={d.permitted ? undefined : 'You do not have the right to import this dataset'}>
-                    {Icon ? <Icon size={14} className="shrink-0" /> : <span className="w-3.5 shrink-0" />}
-                    {d.label}
-                  </span>
-                  <span className="flex justify-end">
-                    {d.permitted && (
-                      <Link to={`${ROUTES.importCustomers}?dataset=${encodeURIComponent(d.code)}&step=2`} aria-label={d.label} title="New Import" className="text-brand hover:text-brand-hover">
-                        <CircleArrowRight size={16} />
-                      </Link>
-                    )}
-                  </span>
-                </div>
-              )
-            })}
+            <div data-testid="import-datasets-scroll" className="soft-scrollbar min-h-0 flex-1 overflow-y-auto">
+              {datasets.data.map((d) => {
+                const Icon = ENTITY_ICONS[d.entity_icon ?? '']
+                return (
+                  <div key={d.code} className="grid grid-cols-[1fr_2fr_3rem] px-4 py-2.5 border-b border-border last:border-0 items-center">
+                    <span className="text-sm text-text!">{d.module}</span>
+                    <span className={`flex items-center gap-2 text-sm ${d.permitted ? 'text-text!' : 'text-text-faint'}`} title={d.permitted ? undefined : 'You do not have the right to import this dataset'}>
+                      {Icon ? <Icon size={14} className="shrink-0" /> : <span className="w-3.5 shrink-0" />}
+                      {d.label}
+                    </span>
+                    <span className="flex justify-end">
+                      {d.permitted && (
+                        <Link to={`${ROUTES.importCustomers}?dataset=${encodeURIComponent(d.code)}&step=2`} aria-label={d.label} title="New Import" className="text-brand hover:text-brand-hover">
+                          <CircleArrowRight size={16} />
+                        </Link>
+                      )}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
           </Card>
         )}
       </SetupShell>

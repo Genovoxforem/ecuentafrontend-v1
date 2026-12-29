@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, Download, Search, X } from 'lucide-react'
 import { useSalonQuery } from '../salon.queries'
+import { InvoiceNote, InvoiceViewModal, RowButtons, SendToZra, useInvoiceActions } from './SalonInvoiceActions'
 import { Empty, Panel, SALON_BTN, SALON_INPUT, SalonPager, ScreenHead, TD, TDR, TH, THR, downloadCsv, fmtD, money, useDebounced } from './SalonUi'
 
 // Salon & Spa > Invoices (classic #/invoices): the salon's invoices (or every customer invoice) with status chips, ZRA / type / date filters, sort and
@@ -58,7 +59,9 @@ const zraTag = (z: string, t?: string | null) =>
   )
 
 export function SalonInvoices() {
-  const [scope, setScope] = useState<'salon' | 'all'>('salon')
+  // Live (onelist_v1): one list of every customer invoice, no Salon / All switch.
+  const scope = 'all'
+  const act = useInvoiceActions()
   const [f, setF] = useState(BLANK)
   const [qDraft, setQDraft] = useState('')
   const q = useDebounced(qDraft)
@@ -94,7 +97,6 @@ export function SalonInvoices() {
     </th>
   )
   const chip = (on: boolean) => `inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${on ? 'border-brand bg-brand/10 text-brand' : 'border-border text-text-muted hover:bg-surface-hover'}`
-  const seg = (on: boolean) => `px-3 py-2 text-sm font-medium ${on ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`
 
   return (
     <div className="space-y-4">
@@ -102,14 +104,6 @@ export function SalonInvoices() {
         sub={p && sm ? `${p.total.toLocaleString()} invoice${p.total === 1 ? '' : 's'} · K${money(sm.total)} invoiced · K${money(sm.due)} outstanding` : list.isLoading ? 'Loading…' : ''}
         actions={
           <>
-            <div className="inline-flex overflow-hidden rounded-lg border border-border" role="group" aria-label="Which invoices">
-              <button type="button" className={seg(scope === 'salon')} aria-pressed={scope === 'salon'} onClick={() => { setScope('salon'); setPage(1) }}>
-                Salon invoices
-              </button>
-              <button type="button" className={seg(scope === 'all')} aria-pressed={scope === 'all'} onClick={() => { setScope('all'); setPage(1) }}>
-                All customer invoices
-              </button>
-            </div>
             <button
               type="button"
               className={SALON_BTN}
@@ -123,7 +117,7 @@ export function SalonInvoices() {
                 )
               }
             >
-              <Download size={14} /> Export page
+              <Download size={14} /> Export CSV
             </button>
           </>
         }
@@ -169,6 +163,8 @@ export function SalonInvoices() {
           )}
         </div>
       </Panel>
+      <InvoiceNote a={act} />
+      <InvoiceViewModal a={act} />
       <Panel>
         <div className={`overflow-x-auto ${list.isFetching && d ? 'opacity-60' : ''}`} aria-busy={list.isFetching}>
           <table className="w-full text-sm">
@@ -181,34 +177,32 @@ export function SalonInvoices() {
                 <th className={THR}>Balance</th>
                 <th className={TH}>Status</th>
                 <th className={TH}>ZRA</th>
+                <th className={THR}>
+                  <span className="sr-only">View and PDF</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {list.isError ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={8}>
                     <Empty big="Couldn't load the invoices" text={list.error instanceof Error ? list.error.message : 'Unknown error.'} />
                   </td>
                 </tr>
               ) : !d ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={8}>
                     <Empty big="Loading invoices…" />
                   </td>
                 </tr>
               ) : !d.items.length ? (
                 <tr>
-                  <td colSpan={7}>
-                    <Empty big={scope === 'salon' ? 'No salon invoices yet — invoices appear here once a checkout is invoiced.' : 'No invoices match.'} />
+                  <td colSpan={8}>
+                    <Empty big="No invoices match." />
                     <p className="-mt-6 flex justify-center gap-4 pb-6 text-sm">
                       {active > 0 && (
                         <button type="button" onClick={clear} className="text-brand hover:underline">
                           Clear filters
-                        </button>
-                      )}
-                      {scope === 'salon' && active === 0 && (
-                        <button type="button" onClick={() => setScope('all')} className="text-brand hover:underline">
-                          Show all customer invoices
                         </button>
                       )}
                     </p>
@@ -242,7 +236,13 @@ export function SalonInvoices() {
                       <td className={TD}>
                         <Tag cls={stCls}>{stText}</Tag>
                       </td>
-                      <td className={TD}>{zraTag(r.zra, r.zra_text)}</td>
+                      <td className={TD}>
+                        {zraTag(r.zra, r.zra_text)}
+                        <SendToZra r={r} a={act} />
+                      </td>
+                      <td className={TDR}>
+                        <RowButtons r={r} a={act} />
+                      </td>
                     </tr>
                   )
                 })

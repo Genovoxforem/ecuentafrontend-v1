@@ -6,13 +6,15 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { inputClasses } from '../../../shared/components/forms/FormField'
 import { LegacyErrorCard } from '../../products/components/LegacyReportStates'
+import { PaymentsReportPreview } from './PaymentsReportPreview'
 import { formatDateTimeAmPm } from '../../../utils/format'
 
 // The live Reporting page (compta/paiement/rapport.php, newecuenta 10 Dec 2026): pick a month and year, "Create" builds that month's PDF of
 // customer payments, and the table lists the PDFs already built for the year (Reporting | Size | Date). Its JSON is
 // compta/paiement/fapi/rapport.php: the title, the columns, `files` and the year/month options. Two things have no JSON route:
 //  - Create (building the PDF) is refused by the endpoint (405), so the button is shown but cannot be used;
-//  - the PDF itself is served by /document.php, which answers the login page to the app's API key, so a file name is not a link.
+//  - the stored PDF itself is served only by /document.php (the file's `url`), which needs the classic session (BUG-286). So the name opens the
+//    month in the app instead (PaymentsReportPreview, 29 Dec 2026): rapport.php?year=&month= with the API key, laid out like the stored PDF, no password.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 interface PaymentReportFiles {
@@ -25,6 +27,7 @@ interface PaymentReportFiles {
     month: number
     size: number
     date: string
+    url?: string
   }>
   options: { report_years?: number[] }
 }
@@ -33,6 +36,7 @@ export function PaymentsReportPage() {
   const now = new Date()
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [year, setYear] = useState(now.getFullYear())
+  const [opened, setOpened] = useState<{ file: string; year: number; month: number } | null>(null)
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['payments', 'report-files', year],
     queryFn: () =>
@@ -101,9 +105,13 @@ export function PaymentsReportPage() {
             {data?.files.map((f) => (
               <tr key={f.file} className="border-b border-border last:border-0">
                 <td className="py-2 pr-2">
-                  <span className="inline-flex items-center gap-1.5 text-brand">
+                  <button
+                    type="button"
+                    onClick={() => setOpened({ file: f.file, year: f.year, month: f.month })}
+                    className="inline-flex items-center gap-1.5 text-brand hover:underline"
+                  >
                     <FileText size={14} className="text-danger" /> {f.file}
-                  </span>
+                  </button>
                 </td>
                 <td className="py-2 pr-2 text-right tabular-nums">{f.size} Bytes</td>
                 <td className="py-2 pr-2 text-right tabular-nums">{formatDateTimeAmPm(f.date)}</td>
@@ -112,6 +120,7 @@ export function PaymentsReportPage() {
           </tbody>
         </table>
       </Card>
+      {opened && <PaymentsReportPreview {...opened} onClose={() => setOpened(null)} />}
     </div>
   )
 }

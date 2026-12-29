@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { ChevronDown } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
@@ -12,6 +13,17 @@ import { useWarehousePickerOptions } from '../warehouseExtras.queries'
 // sub-product choice, eat-by / sell-by dates, and the inventory code of a transfer) are shown switched off.
 const INPUT = 'h-9 w-full rounded-md border border-input-border bg-input-bg px-3 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-60'
 const NOT_SENT = 'Not available in the API'
+
+// A native select drawn like the searchable Product box next to it: same chevron, normal weight, grey while nothing is chosen.
+function SelectBox({ className = '', ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+  const empty = rest.value === ''
+  return (
+    <span className="relative block">
+      <select {...rest} className={`${INPUT} appearance-none pr-9 font-normal ${empty ? 'text-text-faint' : ''} ${className}`} />
+      <ChevronDown size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-faint" />
+    </span>
+  )
+}
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -97,39 +109,40 @@ export function StockMoveForm({ mode }: { mode: 'correct' | 'transfer' }) {
           e.preventDefault()
           save()
         }}
-        className="max-w-4xl rounded-xl border border-border bg-surface-alt p-4"
+        className="w-full rounded-xl border border-border bg-surface-alt p-4"
       >
         <h3 className="mb-3 text-sm font-bold text-text">{correcting ? 'Stock correction' : 'Transfer stock to another warehouse'}</h3>
         {error && <p role="alert" className="mb-3 text-sm font-medium text-danger">{error}</p>}
-        <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-4">
           <Field label="Product *" hint={productId ? undefined : 'Current stock is shown after selection.'}>
             <SearchableSelect
               value={productId}
               onChange={setProductId}
               options={(products ?? []).filter((p) => p.type === 'product').map((p) => ({ value: String(p.id), label: `${p.ref} — ${p.label}` }))}
               placeholder="— select —"
+              className="[&>button]:h-9 [&>button]:rounded-md [&>button]:py-0"
             />
           </Field>
           <Field label={correcting ? 'Warehouse *' : 'Source warehouse *'} hint={correcting ? 'Closed warehouses can only be decreased.' : undefined}>
-            <select value={from} onChange={(e) => setFrom(e.target.value)} className={INPUT}>{options(warehouses)}</select>
+            <SelectBox value={from} onChange={(e) => setFrom(e.target.value)}>{options(warehouses)}</SelectBox>
           </Field>
           {correcting ? (
             <Field label="Movement *">
-              <select value={movement} onChange={(e) => setMovement(e.target.value as '0' | '1')} className={INPUT}>
+              <SelectBox value={movement} onChange={(e) => setMovement(e.target.value as '0' | '1')}>
                 <option value="0">Add (increase stock)</option>
                 <option value="1">Remove (decrease stock)</option>
-              </select>
+              </SelectBox>
             </Field>
           ) : (
             <Field label="Target warehouse *" hint="Only open warehouses can receive stock.">
-              <select value={to} onChange={(e) => setTo(e.target.value)} className={INPUT}>{options(warehouses.filter((w) => w.open))}</select>
+              <SelectBox value={to} onChange={(e) => setTo(e.target.value)}>{options(warehouses.filter((w) => w.open))}</SelectBox>
             </Field>
           )}
           <Field label="Quantity *">
             <input type="number" min={0} step="any" value={qty} onChange={(e) => setQty(e.target.value)} className={INPUT} />
           </Field>
           <Field label="Unit" hint={NOT_SENT}>
-            <select disabled className={INPUT}><option>Base unit</option></select>
+            <SelectBox disabled><option>Base unit</option></SelectBox>
           </Field>
           <Field label="Movement label *">
             <input value={label} onChange={(e) => setLabel(e.target.value)} className={INPUT} />
@@ -151,7 +164,7 @@ export function StockMoveForm({ mode }: { mode: 'correct' | 'transfer' }) {
                 <input disabled className={INPUT} />
               </Field>
               <Field label="Kits" hint={NOT_SENT}>
-                <span className="flex items-center gap-2"><input type="checkbox" disabled /> Do not change stock of sub-products</span>
+                <span className="flex h-[32px] items-center gap-2"><input type="checkbox" disabled /> Do not change stock of sub-products</span>
               </Field>
             </>
           )}
@@ -164,8 +177,8 @@ export function StockMoveForm({ mode }: { mode: 'correct' | 'transfer' }) {
           </p>
         )}
         <div className="mt-4 flex justify-end gap-2">
-          <Link to={ROUTES.stockMovementsList} className="rounded-lg border border-input-border px-4 py-2 text-sm font-medium text-text-muted hover:bg-surface-hover">Cancel</Link>
-          <button type="submit" disabled={saving} className="rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60">
+          <Link to={ROUTES.stockMovementsList} className="inline-flex h-[32px] items-center rounded-lg border border-input-border px-4 text-sm font-medium text-text-muted hover:bg-surface-hover">Cancel</Link>
+          <button type="submit" disabled={saving} className="inline-flex h-[32px] items-center rounded-lg bg-brand px-4 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60">
             {saving ? 'Saving…' : correcting ? 'Save correction' : 'Transfer'}
           </button>
         </div>

@@ -99,7 +99,8 @@ export function useCreateContact() {
   return useMutation({
     mutationFn: async (input: NewContactInput) => {
       const payload: CreateContactInput = {
-        lastname: input.lastName || input.firstName || '',
+        // as the live form: the last name as typed (it may be empty; live requires the first name only)
+        lastname: input.lastName || '',
         firstname: input.firstName || '',
         poste: input.jobPosition || '',
         address: input.address || '',

@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, getStoredToken } from '../../api/axios'
+import { getStoredToken } from '../../api/axios'
 import { fapiGet } from '../../api/fapiEnvelope'
 import { getSignedInUser } from '../auth/AuthContext'
-import { isCrossOriginDeployment, resolveBackendUrl } from '../../api/backends'
+import { resolveBackendUrl } from '../../api/backends'
 
 interface GeneralSettings {
   app_name: string
-  company_logo?: string
   tpin: string
   branch_code: string
   // Raw "id:code:label" const value (e.g. "239:ZM:Zambia") — parse with a
@@ -20,18 +19,11 @@ interface GeneralSettings {
   entity: number
 }
 
-interface GeneralSettingsResponse {
-  success: boolean
-  settings: GeneralSettings
-}
-
-// GET /api/general/ — company/currency/entity settings, shared by every
-// backend this app talks to (see src/api/backends.ts).
-// On the deployed site (another origin than the backend) GET /api/general/ is blocked by the browser: its preflight answer carries no
-// Access-Control-Allow-Origin (seen 28 Nov 2026 from https://ecuentafrontend.ecuenta.app). core/fapi/company.php sends the CORS headers for
-// that origin and carries the same company fields (name, currency, TPIN, branch, country, time zone; checked live 28 Nov 2026), so it is read
-// there, and whenever /api/general/ fails. It has no logo and no entity: the logo is left out (the initials show) and the entity is the
-// signed-in user's own (kept from the sign-in).
+// The company settings every page shares (name, currency, TPIN, branch, country, time zone), from core/fapi/company.php only (key API).
+// The old classic /api/general/ is no longer called (28 Dec 2026): the browser blocked it on the deployed site (no CORS headers), it always
+// answered time zone "UTC" (BUG-69) and it had no TPIN, branch or country. company.php has no logo and no entity. The logo URL
+// /api/general/ gave (viewimage.php?modulepart=mycompany) served the same stock placeholder as a file name that does not exist (checked
+// 28 Dec 2026), so no real logo is lost: the initials show. The entity is the signed-in user's own (kept from the sign-in).
 async function generalFromCompany(): Promise<GeneralSettings> {
   const d = await fapiGet<{ name?: string; currency?: string; tpin?: string; branch_code?: string; timezone?: string; country?: { id?: number; code?: string; name?: string } | null }>(
     '/core/fapi/company.php',
@@ -53,16 +45,7 @@ async function generalFromCompany(): Promise<GeneralSettings> {
 export function useGeneralSettings() {
   return useQuery({
     queryKey: ['settings', 'general'],
-    queryFn: async () => {
-      if (isCrossOriginDeployment()) return generalFromCompany()
-      try {
-        const { data } = await api.get<GeneralSettingsResponse>('/general/')
-        if (data?.settings) return data.settings
-      } catch {
-        // fall back to core/fapi/company.php below
-      }
-      return generalFromCompany()
-    },
+    queryFn: generalFromCompany,
     staleTime: 1000 * 60 * 10,
   })
 }
@@ -75,7 +58,7 @@ export interface CompanyAccountDetails {
   name: string
   // The dictionary id of the country (239 = Zambia on newecuenta): what the Company page's Country select holds.
   countryId: number | null
-  // The company time zone (core/fapi/company.php timezone = MAIN_SERVER_TZ). /api/general/ always answers "UTC" (BUG-69).
+  // The company time zone (core/fapi/company.php timezone = MAIN_SERVER_TZ). The old /api/general/ always answered "UTC" (BUG-69).
   timezone: string
   // The company contact fields core/fapi/company.php returns (all empty on newecuenta, like the classic Company page).
   address: string
@@ -106,8 +89,8 @@ export interface CompanyZraInfo {
   email: string
 }
 
-// core/fapi/company.php carries the company's TPIN, branch code and country (key-authenticated JSON); /api/general/ omits
-// them, and the company time zone. The classic account summary (admin/company.php) is no longer read.
+// core/fapi/company.php carries the company's TPIN, branch code, country and time zone (key-authenticated JSON). The classic account
+// summary (admin/company.php) is no longer read.
 async function fetchCompanyAccountDetails(): Promise<CompanyAccountDetails> {
   const d = await fapiGet<{
     name?: string

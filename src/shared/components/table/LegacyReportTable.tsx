@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { Card } from '../dashboard/DashboardKit'
@@ -13,8 +13,35 @@ const PAGE_SIZE_OPTIONS = [15, 25, 50, 100]
 // Salary): export buttons, page-size select and search box like the legacy
 // DataTable, with client-side filtering/pagination over the parsed rows.
 // heading: a title on the left of the toolbar with the number of entries (live Activity Log, 14 Dec 2026); search: a search box the page draws itself
-// (in its filter bar), which then replaces the toolbar one.
-export function LegacyReportTable({ title, table, hiddenColumns = [], heading, search: outerSearch }: { title: string; table: ReportTable; hiddenColumns?: string[]; heading?: string; search?: string }) {
+// (in its filter bar), which then replaces the toolbar one. select: a first "Select" column of checkboxes, by row position (live Sales Invoices);
+// toolbar: extra buttons drawn before the export icons.
+export interface ReportRowSelect {
+  isSelected: (row: number) => boolean
+  toggle: (row: number) => void
+  // the rows the header box ticks or clears (the filtered rows of the current page)
+  setMany: (rows: number[], on: boolean) => void
+  canSelect?: (row: number) => boolean
+}
+
+export function LegacyReportTable({
+  title,
+  table,
+  hiddenColumns = [],
+  heading,
+  search: outerSearch,
+  emptyText = 'No data available in table',
+  select,
+  toolbar,
+}: {
+  title: string
+  table: ReportTable
+  hiddenColumns?: string[]
+  heading?: string
+  search?: string
+  emptyText?: string
+  select?: ReportRowSelect
+  toolbar?: ReactNode
+}) {
   const [innerSearch, setSearch] = useState('')
   const search = outerSearch ?? innerSearch
   const [pageSize, setPageSize] = useState(15)
@@ -89,6 +116,7 @@ export function LegacyReportTable({ title, table, hiddenColumns = [], heading, s
           />
         </div>
         )}
+        {toolbar}
         <TableExportButtons title={title} getExportData={getExportData} />
       </div>
 
@@ -98,6 +126,16 @@ export function LegacyReportTable({ title, table, hiddenColumns = [], heading, s
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-surface-alt shadow-[0_1px_0_var(--color-border)]">
             <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-b border-border">
+              {select && (
+                <th className="w-10 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all rows of this page"
+                    checked={pageRows.length > 0 && pageRows.filter(({ idx }) => select.canSelect?.(idx) ?? true).every(({ idx }) => select.isSelected(idx))}
+                    onChange={(e) => select.setMany(pageRows.map(({ idx }) => idx).filter((idx) => select.canSelect?.(idx) ?? true), e.target.checked)}
+                  />
+                </th>
+              )}
               {visible.map(({ h, i }) => (
                 <th key={i} className="font-medium px-3 py-2 whitespace-nowrap">
                   {h}
@@ -108,8 +146,8 @@ export function LegacyReportTable({ title, table, hiddenColumns = [], heading, s
           <tbody>
             {pageRows.length === 0 ? (
               <tr>
-                <td colSpan={Math.max(visible.length, 1)} className="px-3 py-8 text-center italic text-text-faint">
-                  No data available in table
+                <td colSpan={Math.max(visible.length + (select ? 1 : 0), 1)} className="px-3 py-8 text-center italic text-text-faint">
+                  {emptyText}
                 </td>
               </tr>
             ) : (
@@ -117,6 +155,11 @@ export function LegacyReportTable({ title, table, hiddenColumns = [], heading, s
                 const isTotal = r.some((c) => /^Total\s*:/i.test(c))
                 return (
                   <tr key={ri} className={`border-b border-border last:border-0 ${isTotal ? 'font-semibold' : ''}`}>
+                    {select && (
+                      <td className="w-10 px-3 py-2">
+                        {!isTotal && (select.canSelect?.(idx) ?? true) && <input type="checkbox" aria-label={`Select ${r[0] ?? 'row'}`} checked={select.isSelected(idx)} onChange={() => select.toggle(idx)} />}
+                      </td>
+                    )}
                     {visible.map(({ i }) => {
                       const to = table.links?.[idx]?.[i]
                       return (

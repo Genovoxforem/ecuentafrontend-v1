@@ -147,7 +147,7 @@ function StatCard({
 // is still real and correctly saved. Only bailing out on a missing name used
 // to blank the whole cell, hiding a perfectly valid date along with it; now
 // the date renders on its own whenever it's the only thing available.
-function CreatorCell({ id, name, date }: { id: number | null; name: string; date: string }) {
+function CreatorCell({ name, date }: { name: string; date: string }) {
   const user = useUserByName(name)
   const userId = user?.id
   if (!name && !date) return null
@@ -156,16 +156,25 @@ function CreatorCell({ id, name, date }: { id: number | null; name: string; date
     if (!formattedDate) return null
     return (
       <div className="whitespace-nowrap text-xs text-text-faint">
-        On : {id ? <Link to={ROUTES.customerDetail.replace(':id', String(id))} className="text-brand hover:underline">{formattedDate}</Link> : formattedDate}
+        On : {formattedDate}
       </div>
     )
   }
+  const when = formatUtcDateTimeAmPm(date)
+  // as the live list draws it: the creator's avatar, then the name (a link) with "On : date time" as plain small text on the line below
   return (
     <div className="flex items-center gap-2">
       <Tooltip content={<UserCard name={name} user={user} />}>
-        <Avatar name={name} size={26} color="bg-teal-500" className="text-xs" />
+        {/* the live avatar is a link to the user's page, like the name beside it */}
+        {userId !== undefined ? (
+          <Link to={ROUTES.userDetail.replace(':id', String(userId))} aria-label={name}>
+            <Avatar name={name} size={26} color="bg-teal-700" className="text-xs" />
+          </Link>
+        ) : (
+          <Avatar name={name} size={26} color="bg-teal-700" className="text-xs" />
+        )}
       </Tooltip>
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+      <div className="min-w-0 leading-snug">
         {userId !== undefined ? (
           <Tooltip content={<UserCard name={name} user={user} />} className="block min-w-0">
             <Link to={ROUTES.userDetail.replace(':id', String(userId))} className="block truncate text-brand hover:underline">
@@ -175,11 +184,7 @@ function CreatorCell({ id, name, date }: { id: number | null; name: string; date
         ) : (
           <div className="truncate text-brand">{name}</div>
         )}
-        {formatUtcDateTimeAmPm(date) && (
-          <div className="whitespace-nowrap text-xs text-text-faint">
-            On : {id ? <Link to={ROUTES.customerDetail.replace(':id', String(id))} className="text-brand hover:underline">{formatUtcDateTimeAmPm(date)}</Link> : formatUtcDateTimeAmPm(date)}
-          </div>
-        )}
+        {when && <div className="whitespace-nowrap text-xs text-text-faint">On : {when}</div>}
       </div>
     </div>
   )
@@ -256,21 +261,23 @@ function UserCard({ name, user }: { name: string; user?: { login: string; email:
 // no closed third party exists on newecuenta, so that label is not seen there.
 const statusLabel = (status: ThirdPartyRow['status']) => (status === 'Active' ? 'Open' : 'Closed')
 
-const AVATAR_COLORS = ['bg-rose-500', 'bg-sky-500', 'bg-emerald-500', 'bg-amber-500', 'bg-violet-500', 'bg-teal-500', 'bg-indigo-500', 'bg-pink-500']
+const AVATAR_COLORS = ['bg-rose-600', 'bg-sky-700', 'bg-emerald-700', 'bg-amber-700', 'bg-violet-600', 'bg-teal-700', 'bg-indigo-600', 'bg-pink-600']
 const avatarColor = (row: ThirdPartyRow) => AVATAR_COLORS[Math.abs(row.id ?? row.name.length) % AVATAR_COLORS.length]
 
 // The server's Type cell: a P (prospect) and a C (customer) letter, the one that does not apply dimmed. Other natures (vendor lists) keep their text.
-// The live list's Type cell (societe/api/list.php cust_type, read on newecuenta 10 Dec 2026): customers get "P" (dimmed) + "C" linking to
-// the customer card, vendors get a "V" badge linking to the vendor card.
+// The live list's Type cell (societe/api/list.php cust_type, read on newecuenta 10 Dec 2026): customers get "P" (dimmed) + "C", vendors a "V"
+// badge linking to the vendor card. Both P and C open the customer information card (live: comm/card.php?socid=N, checked 26 Dec 2026).
 function TypeCell({ row }: { row: ThirdPartyRow }) {
-  const href = row.id ? `${ROUTES.customerDetail.replace(':id', String(row.id))}?tab=customer` : null
+  const href = row.id ? ROUTES.customerCard.replace(':id', String(row.id)) : null
   const vendorHref = row.id ? `${ROUTES.customerDetail.replace(':id', String(row.id))}?tab=vendor` : null
   const isParty = /customer|prospect/i.test(row.nature)
   const isVendor = /vendor/i.test(row.nature)
   if (!isParty && !isVendor) return <>{row.nature}</>
   const letter = (l: 'P' | 'C' | 'V', label: string, on: boolean) => {
     const to = l === 'V' ? vendorHref : href
-    const cls = `inline-flex h-5 w-5 items-center justify-center rounded text-xs font-bold ${l === 'V' ? 'bg-surface-hover text-text' : 'bg-brand/15 text-brand'} ${on ? '' : 'opacity-40'}`
+    // 24px pills like the live list's 22px ones: a solid background, the letter in the brand blue when the party is of that kind and in muted grey when it is not
+    // (both stay readable), and no link underline.
+    const cls = `inline-flex h-6 w-6 items-center justify-center rounded-md text-xs font-bold !no-underline ${on ? (l === 'V' ? 'bg-surface-hover text-text ring-1 ring-border' : 'bg-brand/25 text-brand ring-1 ring-brand/50') : 'bg-surface-hover text-text-muted ring-1 ring-border/60'}`
     return (
       <Tooltip content={label}>
         {to ? (
@@ -349,20 +356,23 @@ export function ThirdPartyList({
         sort: true,
         value: (r) => r.name,
         cell: (r) => (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <Tooltip content={<ThirdPartyCard row={r} />}>
-              <Avatar name={r.name} size={26} color={avatarColor(r)} className="text-xs" />
-            </Tooltip>
-            {r.id ? (
+          <div className="leading-snug">
+            <div className="flex items-center gap-2">
               <Tooltip content={<ThirdPartyCard row={r} />}>
-                <Link to={ROUTES.customerDetail.replace(':id', String(r.id))} className="text-brand hover:underline">
-                  {r.name}
-                </Link>
+                <Avatar name={r.name} size={26} color={avatarColor(r)} className="text-xs" />
               </Tooltip>
-            ) : (
-              <span className="text-brand">{r.name}</span>
-            )}
-            {r.partyCode && <span className="whitespace-nowrap text-xs text-text-muted">Code: {r.partyCode}</span>}
+              {r.id ? (
+                <Tooltip content={<ThirdPartyCard row={r} />}>
+                  <Link to={ROUTES.customerDetail.replace(':id', String(r.id))} className="text-brand hover:underline">
+                    {r.name}
+                  </Link>
+                </Tooltip>
+              ) : (
+                <span className="text-brand">{r.name}</span>
+              )}
+            </div>
+            {/* the live list puts the code on its own line under the name, indented past the avatar */}
+            {r.partyCode && <div className="whitespace-nowrap pl-9 text-xs text-text-muted">Code: {r.partyCode}</div>}
           </div>
         ),
       },
@@ -372,11 +382,11 @@ export function ThirdPartyList({
         sort: true,
         value: (r) => r.country,
         cell: (r) => (
-          <span className="flex flex-wrap items-center gap-x-2">
+          <span className="flex flex-col items-start">
             {r.country}
             {/* the live list shows the pill on every row, "ZMW" when the third party has no currency of its own (vendor 38, 10 Dec 2026) */}
             <Tooltip content="Currency">
-              <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-medium text-text-muted">{r.currency || r.outstandingCurrency || 'ZMW'}</span>
+              <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-medium text-text-muted">{(r.currency || r.outstandingCurrency || 'ZMW') === 'USD' ? 'USD $' : r.currency || r.outstandingCurrency || 'ZMW'}</span>
             </Tooltip>
           </span>
         ),
@@ -389,7 +399,8 @@ export function ThirdPartyList({
         cell: (r) => (
           <span className="whitespace-nowrap font-semibold">
             <Tooltip content="Outstanding balance (unpaid invoices)">
-              {formatMoney(r.outstandingBalance)} {r.outstandingCurrency || r.currency || 'ZMW'}
+              {/* the live list prints a US-dollar balance as "$0.00" and every other currency as "0.00 ZMW" (seen on the one USD customer, 26 Dec 2026) */}
+              {(r.outstandingCurrency || r.currency) === 'USD' ? `$${formatMoney(r.outstandingBalance)}` : `${formatMoney(r.outstandingBalance)} ${r.outstandingCurrency || r.currency || 'ZMW'}`}
             </Tooltip>
           </span>
         ),
@@ -411,7 +422,7 @@ export function ThirdPartyList({
         header: 'Contact',
         value: (r) => r.email || r.phone,
         cell: (r) => (
-          <span className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
+          <span className="flex flex-col gap-y-0.5 leading-snug">
             {r.email && (
               <Tooltip content="Email" className="flex items-center gap-1.5">
                 <Mail size={13} className="shrink-0 text-text-faint" />
@@ -428,7 +439,7 @@ export function ThirdPartyList({
         ),
       },
       { key: 'type', header: 'Type', value: (r) => r.nature, cell: (r) => <TypeCell row={r} /> },
-      { key: 'creation', header: 'Created', sort: true, value: (r) => r.creationDate, cell: (r) => <CreatorCell id={r.id} name={r.creatorName} date={r.creationDate} /> },
+      { key: 'creation', header: 'Created', sort: true, value: (r) => r.creationDate, cell: (r) => <CreatorCell name={r.creatorName} date={r.creationDate} /> },
       {
         key: 'status',
         header: 'Status',
@@ -514,7 +525,7 @@ export function ThirdPartyList({
           columns={columns}
           rows={isLoading ? undefined : rows}
           loading={isLoading}
-          initialQuery={{ per: PAGE_SIZE_OPTIONS[0] }}
+          initialQuery={{ per: PAGE_SIZE_OPTIONS[0], sort: 'creation', dir: 'desc' }}
           perPageOptions={PAGE_SIZE_OPTIONS}
           searchPlaceholder="Search name, TPIN, email…"
           searchMatch={(r, q) => matchesSearch(r, q, normalizePhoneSearch)}

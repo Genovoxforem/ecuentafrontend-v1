@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { salonGet } from './salon.api'
 
-// GET custom/salon/api/index.php?action=boot — the signed-in user, their rights and the module's switches.
+// GET custom/salon/fapi/index.php?action=boot — the signed-in user, their rights and the module's switches.
 export interface SalonBoot {
   ok: boolean
   module?: { name: string; version: string }

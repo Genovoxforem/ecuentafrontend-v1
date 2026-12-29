@@ -130,18 +130,22 @@ function yearSeries(rows: Movement[], year: number, extra: BucketDates = {}): Da
   return series
 }
 
-function donut(rows: Movement[]): DashSide['donut'] {
+type DonutRow = Pick<Movement, 'invoiceType' | 'dashboardStatus'>
+
+export function donut(rows: DonutRow[], withCreditNotes: boolean): DashSide['donut'] {
+  // The classic Home (index.php, newecuenta 28 Dec 2026: ecBuildDonut('salesDonutChart', ['Completed', 'Started', 'Draft', 'Credit notes'],
+  // [45, 105, 32, 8])): the credit notes (type 2, whatever their status) are their own slice, the other invoices go by status, and every
+  // slice counts in the total (190 = the invoice list with credit notes). The purchase donut has the three status slices only.
+  const isCreditNote = (r: DonutRow) => withCreditNotes && r.invoiceType === 2
+  const others = rows.filter((r) => !isCreditNote(r))
   const slices = [
-    { label: 'Completed', count: rows.filter((r) => r.dashboardStatus === 2).length },
-    { label: 'Started', count: rows.filter((r) => r.dashboardStatus === 1).length },
-    { label: 'Draft', count: rows.filter((r) => r.dashboardStatus === 0).length },
+    { label: 'Completed', count: others.filter((r) => r.dashboardStatus === 2).length },
+    { label: 'Started', count: others.filter((r) => r.dashboardStatus === 1).length },
+    { label: 'Draft', count: others.filter((r) => r.dashboardStatus === 0).length },
+    ...(withCreditNotes ? [{ label: 'Credit notes', count: rows.filter(isCreditNote).length }] : []),
   ]
   const total = Math.max(1, slices.reduce((t, s) => t + s.count, 0))
-  // Refund: classic shows 0 on newecuenta although 5 credit notes (type 2) are counted in Completed/Started/Draft, so credit
-  // notes are NOT the Refund slice (tried, showed 5 / 4%). The 4th status bucket, closed-unpaid (fk_statut 3, also 0 live), is
-  // used; classic's exact rule is not verified. Like classic, the slice is left out of the total.
-  const refund = rows.filter((r) => r.dashboardStatus === 3).length
-  return [...slices, { label: 'Refund', count: refund }].map((s) => ({ ...s, percent: Math.round((s.count / total) * 100) }))
+  return slices.map((s) => ({ ...s, percent: Math.round((s.count / total) * 100) }))
 }
 
 function last7(rows: Movement[]): DashInvoiceRow[] {
@@ -292,7 +296,7 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
           : {}),
       },
       sales: {
-        donut: donut(sales),
+        donut: donut(sales, true),
         tiles: [
           ...(salesOrders.data !== undefined ? [{ label: 'Sales Orders', value: salesOrders.data.total }] : []),
           ...(quotations.data !== undefined ? [{ label: 'Quotations', value: quotations.data }] : []),
@@ -315,7 +319,7 @@ export function useComputedHomeDashboard(accounts: BankAccountRow[] | undefined)
         lines: [],
       },
       purchase: {
-        donut: donut(purchases),
+        donut: donut(purchases, false),
         tiles: [
           ...(purchaseTiles.data ? [{ label: 'Purchase Orders', value: purchaseTiles.data.purchaseOrders }, { label: 'Proposals', value: purchaseTiles.data.supplierProposals }, { label: 'Asycuda', value: purchaseTiles.data.asycuda }] : []),
         ],

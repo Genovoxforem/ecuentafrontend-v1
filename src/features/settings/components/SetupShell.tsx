@@ -24,6 +24,7 @@ export function SetupShell({
   saveDisabled = false,
   saved,
   footerExtra,
+  scrollsInternally = false,
   children,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>
@@ -45,10 +46,13 @@ export function SetupShell({
   saved?: ReactNode
   // Anything else the footer needs next to Save (a secondary button).
   footerExtra?: ReactNode
+  // A page whose content ends in a card that scrolls inside itself (a long table): the page stays put and only that card scrolls (StickyFormShell).
+  scrollsInternally?: boolean
   children: ReactNode
 }) {
   return (
     <StickyFormShell
+      scrollsInternally={scrollsInternally}
       headerClassName={tabs && underlinedTabs ? 'pt-3 pb-0' : 'py-3'}
       header={
         <div>

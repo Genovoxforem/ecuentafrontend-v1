@@ -1,47 +1,65 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { ProjectTabs } from './ProjectTabs'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ListKpiCard, ListKpiRow } from '../../../shared/components/ListKpiCard'
-import { SearchableSelect } from '../../../shared/components/forms/SearchableSelect'
-import { useCustomerOptions } from '../../customers/customerOptions'
 import { useProjectStats } from '../projectStats.queries'
 import { useTaskStats } from '../taskStats.queries'
+import { useProjectBoot } from '../projectApp.data'
 import { StatsBarChart } from './StatsBarChart'
 
-const selectCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30 appearance-none w-full'
+const selectCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
+const labelCls = 'flex items-center gap-2 text-xs font-medium text-text-muted'
 const money = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-// The live Statistics tab (projet/app.php#stats): Year and Third party filters, the year's figures, four charts and the table of years. Its
-// third filter, "Created by", is left out: projet/fapi/stats.php?userid= answers a web page instead of JSON (BUG-228).
+// The live Statistics tab (projet/js/app-stats.js): Year, Third party and Created by (the lists of the live app's boot answer), the year's
+// figures, the charts and the table of years. Every filter goes to stats.php and task_stats.php; when task_stats.php fails the task figure and
+// chart are left out, as on live. Leads | Projects > Statistics and Tasks/activities > Statistics both open this tab, as the live menu does.
 export function ProjectStatisticsPage() {
+  const [thisYear] = useState(() => new Date().getFullYear())
   const [year, setYear] = useState<string | undefined>(undefined)
   const [socid, setSocid] = useState('')
-  const { data, isLoading, isError, error } = useProjectStats(year, socid || undefined)
-  const { data: tasks } = useTaskStats(year)
-  const { data: customers = [] } = useCustomerOptions()
-  const customerOptions = useMemo(() => customers.map((customer) => ({ value: customer.id, label: customer.name })), [customers])
-  const selectedYear = year ?? data?.selectedYear ?? ''
+  const [userid, setUserid] = useState('')
+  const boot = useProjectBoot().data
+  const { data, isLoading, isError, error } = useProjectStats(year, socid || undefined, userid || undefined)
+  const { data: tasks } = useTaskStats(year, socid || undefined, userid || undefined)
+  const selectedYear = year ?? data?.selectedYear ?? String(thisYear)
   const totals = data?.totals
   const taskChart = tasks?.charts[0]
-  const charts = [...(data?.charts ?? []), ...(taskChart ? [{ ...taskChart, title: 'Tasks by month' }] : [])]
+  // the opportunity figures and chart only when the module follows leads (boot config.use_opportunities), as on live
+  const useOpp = boot ? !!boot.config.use_opportunities : true
+  const charts = [...(data?.charts ?? []).filter((c) => useOpp || c.title !== 'Opportunity amount by month'), ...(taskChart ? [{ ...taskChart, title: 'Tasks by month' }] : [])]
 
   return (
     <div className="space-y-3">
       <ProjectTabs view="stats" />
       <Card className="!h-auto !p-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="block w-36">
-            <span className="mb-1 block text-xs font-medium text-text-muted">Year</span>
-            <select value={selectedYear} onChange={(event) => setYear(event.target.value || undefined)} className={selectCls} disabled={isLoading}>
-              {(data?.yearOptions ?? []).map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className={labelCls}>
+            Year
+            <select value={selectedYear} onChange={(event) => setYear(event.target.value || undefined)} className={selectCls}>
+              {[0, 1, 2, 3, 4, 5].map((back) => (
+                <option key={back} value={thisYear - back}>{thisYear - back}</option>
               ))}
             </select>
           </label>
-          <div className="w-full min-w-[220px] sm:w-72">
-            <span className="mb-1 block text-xs font-medium text-text-muted">Third party</span>
-            <SearchableSelect value={socid} onChange={setSocid} options={customerOptions} placeholder="All" />
-          </div>
+          <label className={labelCls}>
+            Third party
+            <select value={socid} onChange={(event) => setSocid(event.target.value)} className={`${selectCls} min-w-64`}>
+              <option value="">All</option>
+              {(boot?.third_parties ?? []).map((t) => (
+                <option key={t.id} value={t.id}>{t.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className={labelCls}>
+            Created by
+            <select value={userid} onChange={(event) => setUserid(event.target.value)} className={selectCls}>
+              <option value="">All</option>
+              {(boot?.users ?? []).map((u) => (
+                <option key={u.id} value={u.id}>{u.label}</option>
+              ))}
+            </select>
+          </label>
         </div>
       </Card>
 
@@ -53,10 +71,10 @@ export function ProjectStatisticsPage() {
       {isLoading && <p className="text-sm text-text-muted">Loading…</p>}
 
       {totals && (
-        <ListKpiRow count={tasks?.totals ? 4 : 3}>
+        <ListKpiRow count={(useOpp ? 3 : 1) + (tasks?.totals ? 1 : 0)}>
           <ListKpiCard label={`Projects created in ${data.selectedYear}`} value={String(totals.count)} caption={`Previous year ${totals.previous}`} />
-          <ListKpiCard label="Opportunity amount" value={money(totals.amount)} caption="ZMW" />
-          <ListKpiCard label="Weighted amount" value={money(totals.weighted)} caption="ZMW" tone="ok" />
+          {useOpp && <ListKpiCard label="Opportunity amount" value={money(totals.amount)} caption={boot?.config.currency ?? 'ZMW'} />}
+          {useOpp && <ListKpiCard label="Weighted amount" value={money(totals.weighted)} caption={boot?.config.currency ?? 'ZMW'} tone="ok" />}
           {tasks?.totals && <ListKpiCard label="Tasks created" value={String(tasks.totals.count)} caption={`Previous year ${tasks.totals.previous}`} />}
         </ListKpiRow>
       )}
@@ -91,9 +109,6 @@ export function ProjectStatisticsPage() {
                     ))}
                   </tr>
                 ))}
-                {!data.table.rows.length && (
-                  <tr><td colSpan={data.table.headers.length} className="px-3 py-5 text-center text-sm text-text-faint">Nothing here yet</td></tr>
-                )}
               </tbody>
             </table>
           </div>

@@ -11,6 +11,7 @@ import {
   deleteBankTransactionCategory,
   deleteBankDocument,
   loadAccountOptions,
+  loadAccountStates,
   loadBankAccountsDetailed,
   loadOpenAccountsRaw,
   mapBankAccountRow,
@@ -368,6 +369,16 @@ export function useBankAccountFormOptions() {
   return useQuery({
     queryKey: ['banking', 'accounts', 'createFormOptions', 'fapi'],
     queryFn: (): Promise<BankAccountFormContext> => loadAccountOptions(),
+    staleTime: 1000 * 60 * 10,
+  })
+}
+
+// The State/Province choices follow the chosen Account country, as on the classic form (form_options&country_id=, round 20).
+export function useBankAccountStates(countryId: string) {
+  return useQuery({
+    queryKey: ['banking', 'accounts', 'createFormOptions', 'states', countryId],
+    queryFn: () => loadAccountStates(countryId),
+    enabled: !!countryId,
     staleTime: 1000 * 60 * 10,
   })
 }

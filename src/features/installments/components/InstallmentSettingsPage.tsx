@@ -1,5 +1,7 @@
 import { useMemo, useState, type ComponentType } from 'react'
+import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
+import { StickyFormShell } from '../../../shared/components/layout/StickyFormShell'
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { Badge, Banner, DynamicForm, EmptyState, FormDialog, NoticeStrip } from '../../fixedAsset/components/AssetUi'
 import { DANGER_GHOST_BTN, GHOST_BTN, PRIMARY_BTN, TD, TDR, TH, THR, useNotice, type FormItem, type FormValues } from '../../fixedAsset/assetUiHelpers'
@@ -92,7 +94,7 @@ function groupFields(tab: string, d: SettingsData): FormItem[] {
   }
 }
 
-function SettingsGroup({ tab, d, onNotice }: { tab: string; d: SettingsData; onNotice: (text: string, tone?: 'ok' | 'bad') => void }) {
+function SettingsGroup({ tab, d, onNotice, footerSlot }: { tab: string; d: SettingsData; onNotice: (text: string, tone?: 'ok' | 'bad') => void; footerSlot: HTMLElement | null }) {
   const items = useMemo(() => groupFields(tab, d), [tab, d])
   const keys = items.flatMap((i) => ('key' in i ? [i.key] : []))
   const [values, setValues] = useState<FormValues>(() => Object.fromEntries(keys.map((k) => [k, d.values[k] ?? ''])))
@@ -127,16 +129,19 @@ function SettingsGroup({ tab, d, onNotice }: { tab: string; d: SettingsData; onN
             {message}
           </p>
         )}
-        <div className="mt-4 text-right">
-          {canSave ? (
+      </Card>
+      {/* Save lives in the page footer bar (the shell's footer slot), not under the fields. */}
+      {footerSlot &&
+        createPortal(
+          canSave ? (
             <button type="button" className={PRIMARY_BTN} disabled={save.isPending} onClick={submit}>
               Save
             </button>
           ) : (
             <span className="text-sm text-text-muted">Read-only — you need the {tab === 'accounting' ? 'accounting mappings' : 'settings'} right.</span>
-          )}
-        </div>
-      </Card>
+          ),
+          footerSlot,
+        )}
       {tab === 'accounting' && (
         <Card className="!h-auto !p-0">
           <div className="border-b border-border px-4 py-3 font-bold text-text!">Accounting readiness</div>
@@ -407,9 +412,12 @@ export function InstallmentSettingsPage({ icon }: { icon: ComponentType<{ size?:
   const q = useInstallmentSettings()
   const { notice, show } = useNotice()
   const d = q.data
+  // The Save button of a settings group is drawn into the shell's footer bar through this slot; Plans and Permissions have no form, so no bar.
+  const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null)
+  const hasForm = !!d && tab !== 'plans' && tab !== 'permissions'
 
   return (
-    <div className="space-y-4">
+    <StickyFormShell scrollsInternally={false} header={null} headerClassName="!hidden" footerRight={hasForm ? <div ref={setFooterSlot} className="flex items-center gap-3" /> : null}>
       <InstallmentHeading icon={icon} title="Layby settings">
         Plans, payment rules, numbering, accounting and notifications.
       </InstallmentHeading>
@@ -423,8 +431,8 @@ export function InstallmentSettingsPage({ icon }: { icon: ComponentType<{ size?:
       </nav>
       <NoticeStrip notice={notice} />
       <QueryStates loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} what="the layby settings" />
-      {d && (tab === 'plans' ? <PlansTab d={d} onNotice={show} /> : tab === 'permissions' ? <PermissionsTab d={d} /> : <SettingsGroup key={tab} tab={tab} d={d} onNotice={show} />)}
+      {d && (tab === 'plans' ? <PlansTab d={d} onNotice={show} /> : tab === 'permissions' ? <PermissionsTab d={d} /> : <SettingsGroup key={tab} tab={tab} d={d} onNotice={show} footerSlot={footerSlot} />)}
       {d && d.templates.length === 0 && tab === 'plans' && <EmptyState title="No templates yet" />}
-    </div>
+    </StickyFormShell>
   )
 }

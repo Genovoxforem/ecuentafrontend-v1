@@ -8,7 +8,6 @@ import { resolveLegacyRoute } from '../../../shared/legacyRoute'
 import { writeSessionCache } from '../../../utils/sessionCache'
 import { loadNewestUnread, loadUnreadCount, type UnreadAlertItem } from '../notifications.data'
 import {
-  POLL_MS,
   TONES,
   TOAST_MS,
   alertBody,
@@ -16,11 +15,17 @@ import {
   bridgeToast,
   detailLines,
   isPromptSnoozed,
+  loadNotifSetup,
   markShown,
+  pollMs,
+  popupAllowed,
+  promptAllowed,
   peopleLine,
   promptKey,
   shownKey,
   snoozePrompt,
+  type NotifEngine,
+  type NotifPrefs,
 } from '../desktopAlerts'
 
 const hasNotificationApi = () => typeof window !== 'undefined' && 'Notification' in window
@@ -56,6 +61,8 @@ export function DesktopNotifications() {
   const [enabledNote, setEnabledNote] = useState(false)
   const [toast, setToast] = useState<UnreadAlertItem | null>(null)
   const lastCount = useRef<number | null>(null)
+  // config + prefs_get, read once when the page goes idle (live _notifBootstrap)
+  const setup = useRef<{ engine: NotifEngine | null; prefs: NotifPrefs | null }>({ engine: null, prefs: null })
 
   const userId = user?.id ?? ''
   const entity = user?.entity ?? ''
@@ -64,6 +71,7 @@ export function DesktopNotifications() {
 
   const fire = useCallback(
     async (count: number) => {
+      if (!popupAllowed(setup.current.engine, setup.current.prefs)) return
       const item = await loadNewestUnread()
       if (!item || !markShown(shownKey(userId, item.id))) return
       const title = alertTitle(item)
@@ -85,7 +93,7 @@ export function DesktopNotifications() {
     [navigate, userId],
   )
 
-  // Unread count every POLL_MS while the tab is visible; it also keeps the bell's number current.
+  // Unread count every poll_seconds while the tab is visible; it also keeps the bell's number current.
   useEffect(() => {
     if (!userId) return
     let interval: ReturnType<typeof setInterval> | undefined
@@ -107,7 +115,7 @@ export function DesktopNotifications() {
     }
     const start = () => {
       stop()
-      if (!document.hidden) interval = setInterval(poll, POLL_MS)
+      if (!document.hidden) interval = setInterval(poll, pollMs(setup.current.engine))
     }
     const onVisibility = () => {
       if (!started) return
@@ -117,14 +125,20 @@ export function DesktopNotifications() {
         start()
       }
     }
+    let alive = true
     const cancelIdle = whenIdle(() => {
-      started = true
-      void poll()
-      start()
-      if (hasNotificationApi() && Notification.permission === 'default' && !isPromptSnoozed(key)) setShowPrompt(true)
+      void loadNotifSetup().then((s) => {
+        if (!alive) return
+        setup.current = s
+        started = true
+        void poll()
+        start()
+        if (hasNotificationApi() && Notification.permission === 'default' && promptAllowed(s.engine, s.prefs) && !isPromptSnoozed(key)) setShowPrompt(true)
+      })
     })
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
+      alive = false
       cancelIdle()
       stop()
       document.removeEventListener('visibilitychange', onVisibility)
@@ -148,7 +162,8 @@ export function DesktopNotifications() {
     setShowPrompt(false)
     try {
       const grant = await Notification.requestPermission()
-      // Live also saves prefs browser=1 here (notification_api.php prefs_save); the fapi has no such action yet (BUG-246).
+      // Live also saves prefs browser=1 here (prefs_save). core/fapi/notifications.php has prefs_save since 26 Dec 2026, but it is a
+      // write on the live server: not sent until one approved test (BUG-246).
       if (grant === 'granted') setEnabledNote(true)
     } catch {
       // the browser refused to ask

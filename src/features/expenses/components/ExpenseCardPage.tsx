@@ -51,6 +51,7 @@ import { ExpensePayDialog } from './ExpensePayDialog'
 import { PrintPreviewDialog } from './PrintPreviewDialog'
 import { SendExpenseEmailModal } from './SendExpenseEmailModal'
 import { StatusBadge, PaidBadge } from './expenseParts'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 const amount = (s: string) => parseFloat(s.replace(/,/g, '')) || 0
 
@@ -281,14 +282,14 @@ function DocumentsCard({ id, canUpload }: { id: string; canUpload: boolean }) {
             {f.thumbUrl ? <img src={f.thumbUrl} alt="" className="h-8 w-8 rounded object-cover" /> : <FileText size={22} className="text-text-faint" />}
             <div className="min-w-0 flex-1">
               {/* A file download, not a backend page. */}
-              <a href={f.downloadUrl} target="_blank" rel="noopener noreferrer" className="block truncate font-medium text-text! hover:underline">
+              <BackendFileLink href={f.downloadUrl} target="_blank" rel="noopener noreferrer" className="block truncate font-medium text-text! hover:underline">
                 {f.name}
-              </a>
+              </BackendFileLink>
               <p className="text-xs text-text-faint">
                 {f.size} · {f.date}
               </p>
             </div>
-            <a
+            <BackendFileLink
               href={f.downloadUrl}
               target="_blank"
               rel="noopener noreferrer"
@@ -297,7 +298,7 @@ function DocumentsCard({ id, canUpload }: { id: string; canUpload: boolean }) {
               aria-label={`Download ${f.name}`}
             >
               <Download size={13} />
-            </a>
+            </BackendFileLink>
             {canUpload && (
               <button
                 type="button"
@@ -423,9 +424,9 @@ export function ExpenseCardPage() {
                           <td className="px-3 py-2.5 text-center">
                             {l.receipt ? (
                               // A file download, not a backend page.
-                              <a href={l.receipt.previewUrl} target="_blank" rel="noopener noreferrer" title={l.receipt.name} className="text-success-fg">
+                              <BackendFileLink href={l.receipt.previewUrl} target="_blank" rel="noopener noreferrer" title={l.receipt.name} className="text-success-fg">
                                 <Paperclip size={15} />
-                              </a>
+                              </BackendFileLink>
                             ) : (
                               <span className="text-text-faint">—</span>
                             )}

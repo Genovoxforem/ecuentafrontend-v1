@@ -43,4 +43,6 @@ const make = (path: string, body: (v: Record<string, string>) => object, done: s
 export const saveSocialCharge = make('/compta/sociales/fapi/charge.php?action=create', socialChargeBody, 'Social/fiscal tax created.')
 export const saveVariousPayment = make('/compta/bank/various_payment/fapi/payment.php?action=create', variousPaymentBody, 'Miscellaneous payment created.')
 export const saveSalaryPayment = make('/salaries/fapi/payment.php?action=create', salaryPaymentBody, 'Salary payment created.')
-export const saveLoan = make('/loan/fapi/loan.php?action=create', loanBody, 'Loan created.')
+// loan/fapi/create.php (API #675, round 20) writes the loan and its bank line only with confirm:true (without it: 200, executed:false).
+// Not run on the live server.
+export const saveLoan = make('/loan/fapi/create.php', (v) => ({ ...loanBody(v), confirm: true }), 'Loan created.')

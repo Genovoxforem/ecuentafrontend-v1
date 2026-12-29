@@ -49,6 +49,8 @@ export interface SalesSummary {
   invoiceStatus: InvoiceStatusRow[]
   topProducts: TopProductRow[]
   topProductsYear: number
+  // the live Total row under the list (top_products_total_qty)
+  topProductsTotal: number
 }
 
 // The dashboard only shows five counts, so each one is read from the total the backend already returns instead of
@@ -165,6 +167,8 @@ function useSalesCounts() {
   return useQuery({ queryKey: ['sales', 'dashboard-counts'], queryFn: fetchSalesCounts, staleTime: 1000 * 60 })
 }
 
+const round2 = (n: number) => Math.round(n * 100) / 100
+
 // `selectedYear`: the Top Sold Product's year select of the classic page (the current year until one is chosen).
 export function useSalesSummary(selectedYear?: number) {
   const countsQuery = useSalesCounts()
@@ -223,14 +227,17 @@ export function useSalesSummary(selectedYear?: number) {
       contracts: counts.contracts,
       customers: counts.customers,
     },
-    todaysInvoiceAmount: daily.sales.total_ttc,
-    todaysInvoiceCount: daily.sales.invoice_count,
+    // live "Today's invoices" counts the day's invoices of every status, drafts included (28 Dec 2026: 3 validated 155.00 + 2 drafts
+    // 90.00 = "245.00 ZMW, 5 invoice(s) today"); `sales` holds the validated ones only, so the status rows are summed when sent
+    todaysInvoiceAmount: daily.invoices_by_status ? round2(daily.invoices_by_status.reduce((s, r) => s + (Number(r.amount_ttc) || 0), 0)) : daily.sales.total_ttc,
+    todaysInvoiceCount: daily.invoices_by_status ? daily.invoices_by_status.reduce((s, r) => s + (Number(r.count) || 0), 0) : daily.sales.invoice_count,
     todaysRefundAmount: daily.refunds.total_ttc,
     todaysCreditNoteCount: daily.refunds.count,
     invoiceStatus: breakdown.data,
     // the classic list prints "ref - label" (Cappuccino - Cappuccino, 101 - Water) and links the name to the product card
     topProducts: annual.top_products.map((product) => ({ product: product.ref ? `${product.ref} - ${product.label}` : product.label, count: product.qty, ref: product.ref, id: product.product_id })),
     topProductsYear: year,
+    topProductsTotal: annual.top_products_total_qty ?? annual.top_products.reduce((s, p) => s + (Number(p.qty) || 0), 0),
   }
 
   return { data: summary, isError: false, isLoading: false }

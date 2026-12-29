@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Mail, Phone, Smartphone, MapPin, IdCard, MessageCircle, UserPen, Lock, Unlock, Loader2, X, Plus, List } from 'lucide-react'
+import { Mail, Phone, Smartphone, MapPin, IdCard, Send, UserPen, Lock, Unlock, Loader2, X, Plus, List } from 'lucide-react'
 import { ROUTES } from '../../../routes'
 import { Avatar } from '../../../shared/components/Avatar'
 import { InBanner } from '../../../shared/components/layout/bannerSlot'
 import { useUser, useUserDetail } from '../users.queries'
 import { useToggleUserStatus } from '../userDetailTabs.queries'
 import { entityGlance, useUserActivityCounts } from '../userGlance.data'
+import { useUserPayrollSummary } from '../userStatutory.data'
+import { WhatsappLogoIcon } from '@phosphor-icons/react'
 import { BackendUnavailableCard, isBackendUnavailable } from '../../../shared/components/BackendUnavailable'
 import { ActivitiesTab } from './userDetail/activitiesTab'
 import { HrBankTab } from './userDetail/hrBankTab'
@@ -40,12 +42,14 @@ export function UserDetail() {
   const { detail } = useUserDetail(id)
   const toggleStatus = useToggleUserStatus(id)
   const activityCounts = useUserActivityCounts(id).data
+  const payroll = useUserPayrollSummary(id)
   const [tab, setTab] = useState<Tab>('Overview')
   const [permModule, setPermModule] = useState<string | null>(null)
 
   // "<zip> <town>, <country> - <state>": whatever of the five the user has (userprofile/fapi/user.php names the country and the state).
+  // The live profile summary prints the town alone ("Mansa") when there is one (compared 11 Dec 2026, user 1).
   const locationLabel = detail
-    ? [[[detail.zip, detail.town].filter(Boolean).join(' '), detail.countryLabel].filter(Boolean).join(', '), detail.stateLabel].filter(Boolean).join(' - ')
+    ? detail.town || [[[detail.zip, detail.town].filter(Boolean).join(' '), detail.countryLabel].filter(Boolean).join(', '), detail.stateLabel].filter(Boolean).join(' - ')
     : ''
 
   if (isLoading) {
@@ -109,7 +113,9 @@ export function UserDetail() {
     URL.revokeObjectURL(url)
   }
 
-  const mobile = detail?.mobile || ''
+  // The live summary prints the contact number when the user has no mobile (user 1: user_mobile "", contact_phone 1001859412, read 21 Dec 2026);
+  // its Contact & address card still shows Mobile "—", and so does the Overview tab here. user.phone is contact_phone first.
+  const mobile = detail?.mobile || user.phone || ''
   const rights = detail?.nbRights ?? 0
   const groups = detail?.groups ?? []
   const entity = entityGlance(detail?.entity)
@@ -130,9 +136,10 @@ export function UserDetail() {
         </div>
       </InBanner>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] gap-5 items-start">
+      {/* The tab column stretches to the row height, so a short tab (Overview) can grow its cards down to the bottom of the profile card. */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] gap-5">
         {/* Profile summary (left) */}
-        <aside aria-label="Profile summary" className="rounded-xl border border-border bg-surface-alt p-5 lg:sticky lg:top-2 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto">
+        <aside aria-label="Profile summary" className="self-start rounded-xl border border-border bg-surface-alt p-5 lg:sticky lg:top-2 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto">
           <div className="flex flex-col items-center text-center">
             <div className="relative">
               <Avatar name={user.name || user.login} size={96} className="text-3xl" />
@@ -170,11 +177,12 @@ export function UserDetail() {
               aria-label="Send e-mail"
               className={`${ICON_BTN} ${detail?.actions.canEmail && user.email ? '' : 'pointer-events-none opacity-50'}`}
             >
-              <Mail size={16} />
+              {/* live draws a paper plane and the WhatsApp logo here (21 Dec 2026) */}
+              <Send size={16} />
             </a>
             {detail?.actions.canWhatsapp && (
               <a href={detail.urls.whatsapp} target="_blank" rel="noreferrer" title="WhatsApp" aria-label="WhatsApp" className={ICON_BTN}>
-                <MessageCircle size={16} />
+                <WhatsappLogoIcon size={16} />
               </a>
             )}
             {detail?.actions.canEnable && (
@@ -242,13 +250,24 @@ export function UserDetail() {
             ) : (
               <Glance label="Activities" value="Not available" sub="Could not be loaded" na />
             )}
-            <Glance label="Payroll" value="Not available" sub="No payroll summary in the API" na />
+            {payroll.data ? (
+              payroll.data.assignment ? (
+                // wording for an assigned user not verified on live (no user on newecuenta has an assignment, 21 Dec 2026)
+                <Glance label="Payroll" value="Set up" />
+              ) : (
+                <Glance label="Payroll" value="Not set up" sub="No active payroll setup" />
+              )
+            ) : (
+              <Glance label="Payroll" value="Not available" sub={payroll.isLoading ? 'Loading…' : 'Could not be loaded'} na />
+            )}
             {entity && <Glance label="Entity" value={entity.value} sub={entity.sub} />}
+            {/* live At a glance ends with Security (read on users 1, 3, 5, 6, 21 Dec 2026): "Admin" for an admin or super admin, "Standard" for everyone else */}
+            <Glance label="Security" value={(detail ? !!detail.admin : user.isAdmin) ? 'Admin' : 'Standard'} />
           </dl>
         </aside>
 
         {/* Tabs and their content (right) */}
-        <div className="min-w-0">
+        <div className="flex min-w-0 flex-col">
           <nav aria-label="Profile sections" className="border-b border-border">
             <ul role="tablist" className="flex items-center gap-1 overflow-x-auto">
               {TABS.map((t) => (
@@ -268,7 +287,7 @@ export function UserDetail() {
               ))}
             </ul>
           </nav>
-          <div className="mt-4 space-y-4">
+          <div className="mt-4 flex flex-1 flex-col gap-4">
             {tab === 'Overview' && <OverviewTab user={user} detail={detail} />}
             {tab === 'Permissions' && <PermissionsTab userId={id} permModule={permModule} setPermModule={setPermModule} hasGroups={(detail?.groups.length ?? 0) > 0} isAdmin={!!detail?.admin} />}
             {tab === 'HR / Bank' && <HrBankTab userId={id} canEdit={detail?.canEdit ?? false} />}

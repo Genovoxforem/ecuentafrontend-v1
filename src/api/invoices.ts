@@ -165,6 +165,9 @@ export interface SalesOverviewData {
     total_ttc: number
     invoice_count: number
   }>
+  top_products_total_qty?: number
+  // the period's customer invoices (type 0) by status, drafts included: status 0 draft, 1 unpaid, 2 paid, 3 cancelled
+  invoices_by_status?: Array<{ status: number; label: string; count: number; amount_ht: number; amount_ttc: number }>
 }
 
 export interface ProductPrice {
@@ -229,6 +232,25 @@ export async function fetchInvoices(params: InvoiceListParams = {}, signal?: Abo
 }> {
   const res = await fapi.get<FapiListResponse<InvoiceRow>>('/compta/facture/fapi/list.php', { params, signal })
   return res.data.data
+}
+
+// compta/facture/fapi/credit_notes.php: every credit note with the invoice it corrects (corrects_invoice {id, ref}). list.php carries no such link
+// (BUG-276), so the Sales Invoices list reads it here for the chips under the Ref (newecuenta 28 Dec 2026: 8 credit notes, each with corrects_invoice).
+export interface CreditNoteLink {
+  id: number
+  ref: string
+  correctsId: number
+  correctsRef: string
+}
+export async function fetchCreditNoteLinks(signal?: AbortSignal): Promise<CreditNoteLink[]> {
+  type Item = { id: number | string; ref: string; corrects_invoice?: { id?: number | string | null; ref?: string | null } | null }
+  const page = async (n: number) => (await fapi.get<FapiListResponse<Item>>('/compta/facture/fapi/credit_notes.php', { params: { page: n, limit: 500 }, signal })).data.data
+  const first = await page(1)
+  const all = [...first.items]
+  for (let n = 2; n <= (first.pagination?.pages ?? 1); n++) all.push(...(await page(n)).items)
+  return all
+    .filter((c) => c.corrects_invoice?.id && c.corrects_invoice.ref)
+    .map((c) => ({ id: Number(c.id), ref: c.ref, correctsId: Number(c.corrects_invoice!.id), correctsRef: String(c.corrects_invoice!.ref) }))
 }
 
 // compta/facture/fapi/list.php?action=summary: the filtered counts and amounts of the list without its rows. paid_ttc is the amount collected and

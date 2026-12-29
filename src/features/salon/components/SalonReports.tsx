@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Download, Minus, TrendingDown, TrendingUp } from 'lucide-react'
-import { useSalonQuery } from '../salon.queries'
+import { useSalonBoot, useSalonQuery } from '../salon.queries'
+import { SalonCashClosings } from './SalonCashClosings'
 import { Empty, PAY_NAME, Panel, SALON_BTN, SALON_INPUT, STATUS_COLOR, STATUS_NAME, TD, TDR, TH, THR, downloadCsv, money } from './SalonUi'
 
 // Salon & Spa > Reports (classic #/reports, "Reports & analytics"): the KPI cards with their change against the previous period, the revenue trend,
@@ -45,17 +46,27 @@ const fmtDM = (ds: string) => {
 const PAY_COLOR: Record<string, string> = { cash: '#12835f', card: '#2f6fe4', airtel: '#d33f4c', mtn: '#e0a81e', mobile: '#6d3beb', lenco: '#0e8f9c', giftcard: '#b4852f', loyalty: '#99a0b4', other: '#99a0b4' }
 
 function Kpi({ k, v, cur, prev, sub }: { k: string; v: string | number; cur: number; prev: number; sub?: string }) {
-  const d = prev === 0 ? (cur > 0 ? 100 : 0) : Math.round(((cur - prev) / prev) * 1000) / 10
+  // Live: no previous period -> a "New" badge when there is something now, nothing when there is not.
+  const d = prev === 0 ? 0 : Math.round(((cur - prev) / prev) * 1000) / 10
   const up = d > 0
-  const Icon = up ? TrendingUp : d < 0 ? TrendingDown : Minus
+  const Icon = up || (prev === 0 && cur > 0) ? TrendingUp : d < 0 ? TrendingDown : Minus
   return (
     <div className="min-w-44 flex-1 rounded-2xl border border-border bg-surface p-4">
       <div className="flex items-start justify-between">
         <div className="text-2xl font-bold text-text!">{v}</div>
-        <span title="vs previous period" className={`inline-flex items-center gap-1 text-xs font-semibold ${up ? 'text-success-fg' : d < 0 ? 'text-danger-fg' : 'text-text-muted'}`}>
-          <Icon size={13} />
-          {Math.abs(d)}%
-        </span>
+        {prev === 0 ? (
+          cur > 0 && (
+            <span title="Nothing in the previous period of the same length" className="inline-flex items-center gap-1 text-xs font-semibold text-success-fg">
+              <TrendingUp size={13} />
+              New
+            </span>
+          )
+        ) : (
+          <span title="Compared with the previous period of the same length" className={`inline-flex items-center gap-1 text-xs font-semibold ${up ? 'text-success-fg' : d < 0 ? 'text-danger-fg' : 'text-text-muted'}`}>
+            <Icon size={13} />
+            {Math.abs(d)}%
+          </span>
+        )}
       </div>
       <div className="text-xs font-semibold text-text-muted">{k}</div>
       {sub && <div className="text-xs text-text-faint">{sub}</div>}
@@ -80,7 +91,90 @@ function HBar({ label, value, max, display, color, sub }: { label: string; value
   )
 }
 
+// Reports has two tabs when the user may see the cash side (report.view, cash.variance or cash.session): Overview and Cash closings.
 export function SalonReports() {
+  const boot = useSalonBoot().data
+  const r = boot?.rights as Record<string, unknown> | undefined
+  const canCash = !!(r?.['report.view'] || r?.['cash.variance'] || r?.['cash.session'])
+  // Administrator = boot.user.admin (the key API's boot carries it since the backend fix of 22 Dec 2026).
+  const admin = !!boot?.user?.admin
+  const canCost = !!r && (admin || r.menu_mode === 'super' || !!r['menu.payroll_month'])
+  const [tab, setTab] = useState<'overview' | 'cash'>('overview')
+  const tabs = canCash ? (
+    <div className="inline-flex overflow-hidden rounded-lg border border-border" role="tablist" aria-label="Reports">
+      {([['overview', 'Overview'], ['cash', 'Cash closings']] as const).map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`px-3 py-2 text-sm font-medium ${tab === k ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
+          {l}
+        </button>
+      ))}
+    </div>
+  ) : null
+  return tab === 'cash' && canCash ? <SalonCashClosings tabs={tabs} /> : <ReportsOverview tabs={tabs} canCost={canCost} />
+}
+
+function StaffCostPanel({ months, cc }: { months: Array<{ month: string; paid: boolean; people: number; gross: number; employer: number; net: number; cost: number; sales: number }>; cc: string }) {
+  const paid = months.filter((m) => m.paid)
+  const sum = (f: 'cost' | 'net' | 'sales') => paid.reduce((a, m) => a + m[f], 0)
+  const pct = (c: number, s: number) => (s > 0 ? `${((c / s) * 100).toFixed(1)}%` : '—')
+  const tile = (k: string, v: string, sub: string) => (
+    <div className="min-w-44 flex-1 rounded-2xl border border-border bg-surface p-4">
+      <div className="text-2xl font-bold text-text!">{v}</div>
+      <div className="text-xs font-semibold text-text-muted">{k}</div>
+      <div className="text-xs text-text-faint">{sub}</div>
+    </div>
+  )
+  return (
+    <Panel title="Staff cost" action={<span className="text-xs text-text-muted">Paid payroll months · all branches</span>}>
+      <div className="flex flex-wrap gap-3 p-4">
+        {tile(`Staff cost · ${cc}`, money(sum('cost')), 'pay + employer NAPSA/NHIMA')}
+        {tile(`Net paid · ${cc}`, money(sum('net')), 'after staff deductions')}
+        {tile(`Sales · ${cc}`, money(sum('sales')), 'completed services, same months')}
+        {tile('Staff cost of sales', pct(sum('cost'), sum('sales')), `${paid.length} paid month${paid.length === 1 ? '' : 's'}`)}
+      </div>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-border bg-surface-alt">
+            <th className={TH}>Month</th>
+            {['People', 'Sales', 'Pay', 'Employer', 'Staff cost', 'Of sales'].map((h) => (
+              <th key={h} className={THR}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {months.map((m) => (
+            <tr key={m.month} className="border-b border-border last:border-0">
+              <td className={TD}>{new Date(`${m.month}-01T12:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</td>
+              {m.paid ? (
+                <>
+                  <td className={TDR}>{m.people}</td>
+                  <td className={TDR}>{money(m.sales)}</td>
+                  <td className={TDR}>{money(m.gross)}</td>
+                  <td className={TDR}>{money(m.employer)}</td>
+                  <td className={TDR}>
+                    <b>{money(m.cost)}</b>
+                  </td>
+                  <td className={TDR}>{pct(m.cost, m.sales)}</td>
+                </>
+              ) : (
+                <>
+                  <td className={TDR} />
+                  <td className={TDR}>{money(m.sales)}</td>
+                  <td colSpan={4} className={`${TDR} text-text-muted`}>
+                    Not paid yet
+                  </td>
+                </>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Panel>
+  )
+}
+
+function ReportsOverview({ tabs, canCost }: { tabs: ReactNode; canCost: boolean }) {
   const today = ymd(new Date())
   const [range, setRange] = useState({ from: addDays(today, -29), to: today, preset: '30d' })
   const [tab, setTab] = useState<'product' | 'service'>('product')
@@ -89,12 +183,15 @@ export function SalonReports() {
   const q = useSalonQuery<Overview>('reportOverview', params, valid)
   const occ = useSalonQuery<{ staff: Array<{ name: string; utilization: number; color?: string; booked_minutes?: number; capacity_minutes?: number }> }>('reportOccupancy', params, valid)
   const cons = useSalonQuery<{ rows: Array<{ product_id: number; label: string; qty: number; used_in?: number | string }> }>('reportConsumption', params, valid)
+  const sc = useSalonQuery<{ months: Array<{ month: string; paid: boolean; people: number; gross: number; employer: number; net: number; cost: number; sales: number }> }>('reportStaffCost', params, valid && canCost)
   const d = q.data
   const presets: Array<[string, string, number]> = [['today', 'Today', 1], ['7d', '7 days', 7], ['30d', '30 days', 30], ['90d', '90 days', 90]]
   const cc = d?.currency ?? ''
 
+  // The range bar stays at the top while the report scrolls (the scrolling area has p-6, so the bar reaches its edges with -mx-6 / -top-6).
   const head = (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="sticky -top-6 z-20 -mx-6 -mt-6 flex flex-wrap items-center gap-3 border-b border-border bg-surface px-6 py-3">
+      {tabs}
       <div className="inline-flex overflow-hidden rounded-lg border border-border">
         {presets.map(([k, l, n]) => (
           <button key={k} type="button" onClick={() => setRange({ from: addDays(today, -(n - 1)), to: today, preset: k })} className={`px-3 py-2 text-sm font-medium ${range.preset === k ? 'bg-brand text-white' : 'text-text hover:bg-surface-hover'}`}>
@@ -144,6 +241,7 @@ export function SalonReports() {
         <Kpi k="Avg ticket" v={money(cur.avg_ticket)} cur={cur.avg_ticket} prev={prev.avg_ticket} sub="per completed visit" />
         <Kpi k="New clients" v={cur.clients_new} cur={cur.clients_new} prev={prev.clients_new} sub={`${cur.clients_active} active in range`} />
       </div>
+      {canCost && sc.data && <StaffCostPanel months={sc.data.months} cc={cc} />}
       <Panel
         title="Revenue trend"
         action={
@@ -196,7 +294,7 @@ export function SalonReports() {
               ))}
             </div>
           ) : (
-            <Empty big="No payments in range." />
+            <Empty big="No payments collected in range." />
           )}
         </Panel>
       </div>
@@ -238,7 +336,7 @@ export function SalonReports() {
                 </tbody>
               </table>
             ) : (
-              <Empty big="Nothing in this range." />
+              <Empty big="Nothing sold in this range." />
             )}
           </Panel>
         )}
@@ -261,7 +359,7 @@ export function SalonReports() {
               ))}
             </div>
           ) : (
-            <Empty big="No team activity in range." />
+            <Empty big="No performer-attributed services in range." />
           )}
         </Panel>
       </div>
@@ -300,7 +398,7 @@ export function SalonReports() {
               ))}
             </div>
           ) : (
-            <Empty big="No team to show." />
+            <Empty big="Add team members and set working hours under Rosters to see occupancy." />
           )}
         </Panel>
       )}

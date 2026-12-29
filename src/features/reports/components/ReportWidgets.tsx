@@ -22,15 +22,15 @@ const TONE_BAR: Record<ReportTone, string> = {
 }
 
 const TONE_BADGE: Record<ReportTone, string> = {
-  green: 'bg-emerald-500 text-white',
-  orange: 'bg-orange-500 text-white',
-  blue: 'bg-blue-500 text-white',
-  red: 'bg-red-500 text-white',
-  rose: 'bg-rose-500 text-white',
-  purple: 'bg-violet-500 text-white',
-  teal: 'bg-teal-500 text-white',
-  indigo: 'bg-indigo-500 text-white',
-  amber: 'bg-amber-500 text-white',
+  green: 'bg-emerald-700 text-white',
+  orange: 'bg-orange-700 text-white',
+  blue: 'bg-blue-600 text-white',
+  red: 'bg-red-600 text-white',
+  rose: 'bg-rose-600 text-white',
+  purple: 'bg-violet-600 text-white',
+  teal: 'bg-teal-700 text-white',
+  indigo: 'bg-indigo-600 text-white',
+  amber: 'bg-amber-700 text-white',
 }
 
 export const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'

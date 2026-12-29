@@ -186,6 +186,8 @@ export interface TableReportPage {
   options: Record<string, ClassicOption[]>
   // the summary cards the live page shows above the table (redesigned report pages, 16 Dec 2026), from the same answer
   cards?: ReportCard[]
+  // a short status the live page prints in its toolbar ("1 pending" on Recurring invoices), from the same answer
+  note?: string
 }
 
 export interface ReportCard {

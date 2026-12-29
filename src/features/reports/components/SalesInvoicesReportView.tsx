@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { BarChart3, Calculator, CalendarDays, Coins, FileText, Receipt, RotateCcw, Search, ShieldCheck, User, UserRound, Wallet, type LucideIcon } from 'lucide-react'
+import { BarChart3, Calculator, CalendarDays, Coins, FileText, Files, LoaderCircle, Receipt, RotateCcw, Search, ShieldCheck, User, UserRound, Wallet, type LucideIcon } from 'lucide-react'
+import { useConfirm } from '../../../shared/components/ConfirmDialog'
+import { checkMergePdfs, useMergeInvoicePdfs } from '../mergeInvoicePdfs.data'
 import { DateRangePicker } from '../../../shared/components/DateRangePicker'
 import { BannerNote } from '../../../shared/components/layout/bannerSlot'
 import { LegacyReportTable } from '../../../shared/components/table/LegacyReportTable'
@@ -108,8 +110,9 @@ function FilledPills<T extends string>({ label, value, options, onChange }: { la
 // "Sales Invoices" of the Reports Center. Rows are loaded from compta/facture/fapi/list.php, including the payment-mode/terms labels and actual paid/balance values:
 // Ref. (with the customer reference), Receipt No, Invoice date, Third-party, Payment type, Amount (inc. tax), Pending, Received,
 // Author and Status, filtered by period, Customer, Author, ZRA Status, Currency, Sales / Returns and All / Due / Partially Paid / Paid / Canceled.
-// The classic Select column + "Merge Selected PDFs" post to compta/facture/merge_invoice_pdfs.php and are not built; the table's own export buttons
-// export the filtered rows.
+// The Select column + "Merge Selected PDFs" run on compta/facture/fapi/merge_pdfs.php (API #676, round 20): the PDFs of the ticked invoices are checked
+// first, an invoice without a PDF is skipped only after the user agrees, and the merged file is downloaded. Share is not built (no API). The table's own
+// export buttons export the filtered rows.
 export function SalesInvoicesReportView() {
   const [range, setRange] = useState({ start: monthStart(), end: monthEnd() })
   const [type, setType] = useState<InvoiceTypeFilter>('')
@@ -126,6 +129,62 @@ export function SalesInvoicesReportView() {
   const q = useClassicInvoices({ from: range.start, to: range.end, type, status, userId: author, customerId: customer, zraStatus: zra, currency })
   const rows = useMemo(() => q.data?.invoices ?? [], [q.data])
   const table = useMemo(() => invoicesTable(rows, 'sales'), [rows])
+  // the ticked invoices, by id (a new answer keeps only the ids still listed)
+  const [picked, setPicked] = useState<Set<number>>(new Set())
+  const [mergeNote, setMergeNote] = useState('')
+  const merge = useMergeInvoicePdfs()
+  const confirm = useConfirm()
+  const listed = useMemo(() => new Set(rows.map((r) => r.id)), [rows])
+  const pickedIds = [...picked].filter((id) => listed.has(id))
+  const select = {
+    isSelected: (i: number) => !!rows[i] && picked.has(rows[i].id),
+    canSelect: (i: number) => !!rows[i],
+    toggle: (i: number) =>
+      setPicked((cur) => {
+        const next = new Set(cur)
+        const id = rows[i]?.id
+        if (id == null) return cur
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      }),
+    setMany: (idxs: number[], on: boolean) =>
+      setPicked((cur) => {
+        const next = new Set(cur)
+        for (const i of idxs) {
+          const id = rows[i]?.id
+          if (id == null) continue
+          if (on) next.add(id)
+          else next.delete(id)
+        }
+        return next
+      }),
+  }
+  async function mergeSelected() {
+    setMergeNote('')
+    try {
+      const check = await checkMergePdfs(pickedIds)
+      if (!check.can_merge) return setMergeNote('You are not allowed to merge invoice PDFs.')
+      if (pickedIds.length > check.max_invoices) return setMergeNote(`At most ${check.max_invoices} invoices can be merged at once.`)
+      let skipMissing = false
+      if (check.totals.missing > 0) {
+        if (check.totals.with_pdf === 0) return setMergeNote('None of the selected invoices has a PDF.')
+        const missing = check.items.filter((i) => !i.has_pdf).map((i) => i.ref)
+        const ok = await confirm({
+          title: 'Merge Selected PDFs',
+          message: `${missing.length} of the selected invoices have no PDF (${missing.join(', ')}). Merge the other ${check.totals.with_pdf}?`,
+          variant: 'default',
+          warningTitle: '',
+          confirmLabel: 'Merge',
+        })
+        if (!ok) return
+        skipMissing = true
+      }
+      merge.mutate({ ids: pickedIds, skipMissing }, { onError: (e) => setMergeNote(e instanceof Error ? e.message : 'The PDFs could not be merged.') })
+    } catch (e) {
+      setMergeNote(e instanceof Error ? e.message : 'The PDFs could not be checked.')
+    }
+  }
   const currencyCodes = useMemo(() => [...new Set([...(instanceCurrencies.data ?? []).map((c) => c.id), ...(q.data?.currencies ?? []), ...(currency ? [currency] : [])])].filter(Boolean), [instanceCurrencies.data, q.data, currency])
 
   const clearFilters = () => {
@@ -182,7 +241,27 @@ export function SalesInvoicesReportView() {
       {q.data && (
         <>
           <SummaryCards s={q.data.summary} />
-          <LegacyReportTable title="Sales Invoices" table={table} />
+          {mergeNote && (
+            <p role="alert" className="text-sm text-danger">
+              {mergeNote}
+            </p>
+          )}
+          <LegacyReportTable
+            title="Sales Invoices"
+            table={table}
+            emptyText="No Records Found For Selected Date Range"
+            select={select}
+            toolbar={
+              <button
+                type="button"
+                disabled={pickedIds.length === 0 || merge.isPending}
+                onClick={() => void mergeSelected()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border px-3 text-sm font-medium text-text hover:bg-surface-hover disabled:opacity-50"
+              >
+                {merge.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Files size={14} />} Merge Selected PDFs{pickedIds.length ? ` (${pickedIds.length})` : ''}
+              </button>
+            }
+          />
         </>
       )}
     </div>

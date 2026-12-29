@@ -112,6 +112,7 @@ export function ClassicTableReportView({ reportKey }: { reportKey: string }) {
           ))}
         </div>
       )}
+      {q.data?.note && <p className="text-sm font-medium text-text-muted">{q.data.note}</p>}
       {q.data && <TableWithTotals title={def.title} table={q.data.table} />}
     </div>
   )

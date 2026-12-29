@@ -1,18 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, X, Info, MapPin, Landmark, Receipt, FileText, StickyNote, Users2, CalendarClock, ShoppingCart, FileStack, Briefcase, Ticket, Wallet, Bell, Paperclip, Tags, BookOpen, BadgeDollarSign, Building2, Pencil, BadgeCheck, TriangleAlert, Mail, Phone, Truck, LoaderCircle, ChevronRight, Trash2, Globe } from 'lucide-react'
-import { Card, DetailMetricRow, DetailMetricTile, InfoChip, StatusPill } from '../../../shared/components/dashboard/DashboardKit'
-import { Avatar } from '../../../shared/components/Avatar'
+import { ChevronDown, ChevronLeft, ClipboardCheck, FileText, LoaderCircle, Pencil, Phone, RefreshCw, Trash2, TriangleAlert, Users, X } from 'lucide-react'
+import { Card, StatusPill } from '../../../shared/components/dashboard/DashboardKit'
 import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { deleteThirdParty } from '../../../api/customers'
 import { ROUTES } from '../../../routes'
 import { useTheme } from '../../../context/ThemeContext'
 import { formatMoney } from '../../../utils/format'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
-import { useCustomerDetail, useQuickUpdateCustomer, useThirdPartyExtra, type CustomerProfile, type CustomerEditableFields, type QuickEditSelects } from '../customerDetail.queries'
+import { useCustomerDetail, useQuickUpdateCustomer, useThirdPartyActions, useThirdPartyExtra, type CustomerProfile, type CustomerEditableFields, type QuickEditSelects } from '../customerDetail.queries'
+import { useCustomerAgenda } from '../customerDetailTabs.queries'
+import { useCustomerAlerts, useSyncThirdPartyZra } from '../customerMoney.data'
+import { AccountStatusDialog } from './customerDetail/accountStatusDialog'
 import { type QuickSelectValues, natureBadgeLabel } from './customerDetail/CustomerDetailShared'
-import { AccountsPayableTab, AccountsReceivableTab, GeneralLedgerTab, PaymentModesTab } from './customerDetail/accountingTabs'
+import { GeneralLedgerTab, PaymentModesTab } from './customerDetail/accountingTabs'
 import { ActivitiesTab, AgendaTab } from './customerDetail/activitiesAgendaTabs'
 import { ConsumptionTab } from './customerDetail/consumptionTab'
 import { ContractsTab } from './customerDetail/contractsTab'
@@ -41,76 +44,323 @@ export { TransactionsTab } from './customerDetail/transactionsTab'
 // remaining tabs render an honest "not built yet" card rather than
 // fabricated content, same convention as the Dictionary Setup page.
 
-// Every tab sits in one row, the same underline tab bar as the order, invoice and product pages. When the window is narrower than the
-// tabs, left and right arrows scroll the row (and the open tab is scrolled into view).
-function TabBar({ tabs, active, onSelect }: { tabs: { key: TabKey; label: string; icon: React.ComponentType<{ size?: number; className?: string }>; badge: number }[]; active: TabKey; onSelect: (k: TabKey) => void }) {
-  const scroller = useRef<HTMLDivElement>(null)
-  const [edge, setEdge] = useState({ left: false, right: false })
-  const measure = () => {
-    const el = scroller.current
-    if (!el) return
-    setEdge({ left: el.scrollLeft > 2, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 })
+// The live tab bar (societe/card.php, checked on newecuenta 26 Dec 2026): upper-case labels without icons, the open tab underlined, and the
+// tabs that do not fit the width moved into a "More" menu at the end, as live's fitNavTabs does. Badges as live: Events/Agenda = its number of
+// events, Notes = how many of the two notes are filled in.
+type TabItem = { key: TabKey; label: string; badge: number }
+const tabCls = 'flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 -mb-px px-2.5 py-2 text-xs font-semibold uppercase tracking-wide transition-colors'
+
+function TabBadge({ n }: { n: number }) {
+  return <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-brand/25 bg-brand/10 px-1.5 text-[11px] font-semibold text-brand">{n}</span>
+}
+
+function TabBar({ tabs, active, onSelect }: { tabs: TabItem[]; active: TabKey; onSelect: (k: TabKey) => void }) {
+  const rowRef = useRef<HTMLDivElement>(null)
+  const measureRef = useRef<HTMLDivElement>(null)
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [shown, setShown] = useState(tabs.length)
+  const [menuAt, setMenuAt] = useState<{ top: number; right: number } | null>(null)
+  const signature = tabs.map((t) => `${t.key}:${t.label}:${t.badge}`).join('|')
+  // How many tabs fit: the labels are laid out once off-screen (same classes), then added up against the row's width.
+  const fit = useCallback(() => {
+    const row = rowRef.current
+    const measure = measureRef.current
+    if (!row || !measure) return
+    const widths = Array.from(measure.children, (el) => el.getBoundingClientRect().width)
+    const moreWidth = widths.pop() ?? 0
+    const room = row.clientWidth
+    if (widths.reduce((s, w) => s + w, 0) <= room) {
+      setShown(widths.length)
+      return
+    }
+    let used = 0
+    let n = 0
+    while (n < widths.length && used + widths[n] + moreWidth <= room) used += widths[n++]
+    setShown(n)
+  }, [])
+  useLayoutEffect(fit, [fit, signature])
+  useEffect(() => {
+    const row = rowRef.current
+    if (!row) return
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', fit)
+      return () => window.removeEventListener('resize', fit)
+    }
+    const observer = new ResizeObserver(() => fit())
+    observer.observe(row)
+    void document.fonts?.ready.then(fit)
+    return () => observer.disconnect()
+  }, [fit])
+  // The menu is drawn on the page body (the heading card clips what overflows it) and closes on a click elsewhere, Escape, scrolling or resizing.
+  useEffect(() => {
+    if (!menuAt) return
+    const close = () => setMenuAt(null)
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node
+      if (!menuRef.current?.contains(target) && !moreRef.current?.contains(target)) close()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [menuAt])
+  const toggleMenu = () => {
+    if (menuAt) return setMenuAt(null)
+    const box = moreRef.current?.getBoundingClientRect()
+    if (box) setMenuAt({ top: box.bottom + 4, right: Math.max(8, window.innerWidth - box.right) })
   }
-  useEffect(() => {
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
-  }, [tabs.length])
-  useEffect(() => {
-    scroller.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [active])
-  const scrollBy = (dir: -1 | 1) => scroller.current?.scrollBy?.({ left: dir * 280, behavior: 'smooth' })
-  const arrow = 'flex shrink-0 items-center justify-center w-8 self-stretch text-text-muted hover:text-brand hover:bg-surface-hover transition-colors'
+  const visible = tabs.slice(0, shown)
+  const overflow = tabs.slice(shown)
+  const moreActive = overflow.some((t) => t.key === active)
+  const look = (on: boolean) => (on ? 'border-brand text-text!' : 'border-transparent text-text hover:border-border')
+  const content = (t: TabItem) => (
+    <>
+      {t.label}
+      {t.badge > 0 && <TabBadge n={t.badge} />}
+    </>
+  )
   return (
-    <div className="border-t border-border flex items-stretch">
-      <button type="button" aria-label="Scroll tabs left" onClick={() => scrollBy(-1)} disabled={!edge.left} className={`${arrow} ${edge.left ? '' : 'invisible'}`}>
-        <ChevronLeft size={16} />
-      </button>
-      <div ref={scroller} onScroll={measure} className="flex min-w-0 flex-1 items-center gap-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {tabs.map(({ key, label, icon: Icon, badge }) => (
-          <button
-            key={key}
-            type="button"
-            aria-current={active === key ? 'page' : undefined}
-            onClick={() => onSelect(key)}
-            className={`flex items-center gap-1.5 shrink-0 px-4 py-3 text-sm font-medium border-b-2 -mb-px whitespace-nowrap transition-colors ${active === key ? 'border-brand text-brand' : 'border-transparent text-text-muted hover:text-text hover:border-border'}`}
-          >
-            <Icon size={14} className="shrink-0" /> {label}
-            {badge > 0 && <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-danger-bg text-danger-fg text-xs font-bold">{badge}</span>}
+    <div className="relative border-t border-b border-border">
+      {/* The off-screen copy is made of buttons like the real tabs: the theme styles buttons on their own, and the page banner hides any
+          span in the heading that repeats its title ("Third-party"), which took this whole copy away while it was made of spans. */}
+      <div ref={measureRef} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 flex">
+        {tabs.map((t) => (
+          <button key={t.key} type="button" tabIndex={-1} className={`${tabCls} border-transparent`}>
+            {content(t)}
           </button>
         ))}
+        <button type="button" tabIndex={-1} className={`${tabCls} border-transparent`}>
+          More <ChevronDown size={12} />
+        </button>
       </div>
-      <button type="button" aria-label="Scroll tabs right" onClick={() => scrollBy(1)} disabled={!edge.right} className={`${arrow} ${edge.right ? '' : 'invisible'}`}>
-        <ChevronRight size={16} />
-      </button>
+      <div ref={rowRef} className="flex w-full min-w-0 items-center">
+        {visible.map((t) => (
+          <button key={t.key} type="button" aria-current={active === t.key ? 'page' : undefined} onClick={() => onSelect(t.key)} className={`${tabCls} ${look(active === t.key)}`}>
+            {content(t)}
+          </button>
+        ))}
+        {overflow.length > 0 && (
+          <button ref={moreRef} type="button" aria-haspopup="menu" aria-expanded={!!menuAt} onClick={toggleMenu} className={`${tabCls} ${look(moreActive)}`}>
+            More <ChevronDown size={12} />
+          </button>
+        )}
+      </div>
+      {menuAt &&
+        overflow.length > 0 &&
+        createPortal(
+          <div ref={menuRef} role="menu" style={{ position: 'fixed', top: menuAt.top, right: menuAt.right }} className="z-[1000] min-w-48 rounded-lg border border-border bg-surface py-1 shadow-lg">
+            {overflow.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="menuitem"
+                aria-current={active === t.key ? 'page' : undefined}
+                onClick={() => {
+                  onSelect(t.key)
+                  setMenuAt(null)
+                }}
+                className={`flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-sm hover:bg-surface-hover ${active === t.key ? 'font-semibold text-brand' : 'text-text'}`}
+              >
+                {content(t)}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
 
 const EMPTY_SELECTS: QuickSelectValues = { prospectCustomer: 'customer', vendor: 'no', forme: '', effectif: '', country: '', custcats: [], suppcats: [] }
 
-// One-click contact actions in the card header, like a CRM record: call, email, website. Shown only for what exists.
-function QuickContactLinks({ data }: { data: CustomerProfile }) {
-  const chip = 'inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-0.5 text-xs text-text-muted transition-colors hover:border-brand/50 hover:bg-brand/5 hover:text-brand'
-  const web = data.web ? (/^https?:\/\//i.test(data.web) ? data.web : `https://${data.web}`) : ''
-  if (!data.phone && !data.email && !web) return null
+// The live card draws a third party without a logo as its initials on a colour picked by its id (id mod 10) from this palette: ids ending
+// in 0-4, 8 and 9 were seen on newecuenta (26 Dec 2026); 5-7 are the same palette's remaining colours (no third party has such an id yet).
+const LOGO_COLOURS = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7', '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9']
+const logoInitials = (name: string) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w.charAt(0))
+    .join('')
+    .toUpperCase()
+
+function InitialsLogo({ id, name }: { id: number; name: string }) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {data.phone && (
-        <a href={`tel:${data.phone.replace(/\s+/g, '')}`} className={chip} title={`Call ${data.phone}`}>
-          <Phone size={11} /> {data.phone}
-        </a>
+    <div aria-hidden className="flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[10px] text-lg font-semibold text-white" style={{ backgroundColor: LOGO_COLOURS[Math.abs(id) % LOGO_COLOURS.length] }}>
+      {logoInitials(name)}
+    </div>
+  )
+}
+
+// ZRA status in the heading, as live draws it (societe-card.js mountZraStatus, read on newecuenta 26 Dec 2026): "ZRA status: Succeeded" in
+// green once ZRA accepted the third party ("It is succeeded"), otherwise "ZRA status: Queued" in amber with the stored status ("Queued for
+// offline sync") as its tooltip, followed by "Sync to ZRA" for a user allowed to sync. Round 20: get.php's actions.can_zra says who may sync,
+// and the button posts societe/fapi/zra_sync.php {socid} after live's "Are you sure? / Sync this third party with ZRA?" question. That post is
+// a real ZRA upload, so it was not run while testing.
+function ZraBadge({ socid, status }: { socid: string; status: string }) {
+  const canZra = !!useThirdPartyActions(socid).data?.can_zra
+  const sync = useSyncThirdPartyZra(socid)
+  const confirm = useConfirm()
+  const [note, setNote] = useState('')
+  if (!status) return null
+  const ok = /succeed|success/i.test(status)
+  if (ok)
+    return (
+      <span title={status} className="inline-flex items-center rounded-full border border-success-fg/30 bg-success-bg px-2 py-0.5 text-xs font-semibold text-success-fg">
+        ZRA status: {status.replace(/^it is succeeded$/i, 'Succeeded')}
+      </span>
+    )
+  return (
+    <>
+      <span title={status} className="inline-flex items-center rounded-full border border-warning-fg/30 bg-warning-bg px-2 py-0.5 text-xs font-semibold text-warning-fg">
+        ZRA status: Queued
+      </span>
+      {canZra && (
+        <button
+          type="button"
+          disabled={sync.isPending}
+          aria-label="Sync to ZRA"
+          onClick={async () => {
+            const ok = await confirm({ title: 'Are you sure?', message: 'Sync this third party with ZRA?', variant: 'default', warningTitle: '', confirmLabel: 'Yes, I am sure!', cancelLabel: 'No, cancel it!' })
+            if (!ok) return
+            setNote('')
+            sync.mutate(undefined, {
+              onSuccess: (r) => setNote(r.results?.[0]?.message || (r.synced ? 'ZRA sync updated' : 'ZRA sync failed')),
+              onError: (e) => setNote(e instanceof Error ? e.message : 'ZRA sync failed'),
+            })
+          }}
+          className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-0.5 text-xs font-medium text-text hover:bg-surface-hover disabled:opacity-60"
+        >
+          {sync.isPending ? <LoaderCircle size={11} className="animate-spin" aria-hidden /> : <RefreshCw size={11} aria-hidden />} Sync to ZRA
+        </button>
       )}
-      {data.email && (
-        <a href={`mailto:${data.email}`} className={chip} title={`Email ${data.email}`}>
-          <Mail size={11} /> {data.email}
-        </a>
+      {note && (
+        <span role="status" className="text-xs text-text-muted">
+          {note}
+        </span>
       )}
-      {web && (
-        <a href={web} target="_blank" rel="noreferrer" className={chip} title={web}>
-          <Globe size={11} /> {data.web}
-        </a>
-      )}
+    </>
+  )
+}
+
+// The heading's codes line (societe/assets/js/app.js updateHeaderCodes): customer and / or supplier code and accounting code, then country and
+// currency; "—" for anything empty.
+function HeaderCodes({ data }: { data: CustomerProfile }) {
+  const isCustomer = data.client > 0 || data.isCustomer
+  const both = isCustomer && data.isVendor
+  const dash = (v: string | null | undefined) => String(v ?? '').trim() || '—'
+  const parts: Array<[string, string, boolean]> = []
+  if (isCustomer) {
+    parts.push(['Customer code', dash(data.codeClient), true])
+    parts.push([both ? 'Customer accounting' : 'Accounting code', dash(data.codeCompta), true])
+  }
+  if (data.isVendor) {
+    parts.push(['Supplier code', dash(data.codeFournisseur), false])
+    parts.push([both ? 'Supplier accounting' : 'Accounting code', dash(data.codeComptaFournisseur), true])
+  }
+  parts.push(['Country', dash(data.countryLabel), true])
+  parts.push(['Currency', dash(data.currencyCode), true])
+  return (
+    <p className="text-xs text-text-muted">
+      {parts.map(([label, value, bold], i) => (
+        <span key={i}>
+          {i > 0 && ' · '}
+          {label}: <span className={bold ? 'font-bold text-text!' : 'text-text!'}>{value}</span>
+        </span>
+      ))}
+    </p>
+  )
+}
+
+// The six figures under the live heading (.sc-header-kpis): a label, the amount and the number of records in a ring. Invoices opens the
+// invoice list (live shows the invoices in a dialog); Outstanding turns red with a warning once it passes the customer's limit, as live does.
+// Activities: tasks, meetings and calls with the open total in the ring and "Today · Upcoming · Overdue" as tooltip. Live reads these from
+// societe/api/activities.php?action=alerts; the app now reads the same answer from societe/fapi/activities.php?action=alerts (round 20):
+// counts {today, upcoming, overdue, open} and by_type {task, meeting, calls}.
+const kpiRing = 'inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-text-muted/40 bg-surface-alt px-1.5 text-[11px] font-semibold text-text-muted'
+
+function HeaderKpis({ data }: { data: CustomerProfile }) {
+  const socid = String(data.id)
+  const alerts = useCustomerAlerts(socid).data
+  const sum = (k: 'open' | 'today' | 'upcoming' | 'overdue') => alerts?.counts[k] ?? 0
+  const open = sum('open')
+  const overLimit = data.maxOutstanding > 0 && data.kpiOutstanding > data.maxOutstanding
+  const invoicesTo = data.isVendor && data.client <= 0 ? `${ROUTES.vendorInvoiceList}?customerId=${data.id}` : `${ROUTES.invoiceList}?customerId=${data.id}`
+  const cell = 'flex min-w-0 flex-col gap-1 border-border px-4 py-1.5 lg:[&:not(:last-child)]:border-r'
+  const label = (text: string) => <span className="text-xs uppercase tracking-wider text-text-muted">{text}</span>
+  const figure = (amount: number, tone: string, count: number) => (
+    <span className="flex items-center gap-1.5">
+      <span className={`text-[16px] font-bold ${tone}`}>{formatMoney(amount)}</span>
+      <span className={kpiRing} title={`${count} records`}>
+        {count}
+      </span>
+    </span>
+  )
+  return (
+    <div className="grid grid-cols-2 border-b border-border py-1 sm:grid-cols-3 lg:grid-cols-6">
+      <div className={cell}>
+        {label('Quotations')}
+        {figure(data.kpiQuotation, 'text-text!', data.kpiQuotationCount)}
+      </div>
+      <div className={cell}>
+        {label('Orders')}
+        {figure(data.kpiOrder, 'text-text!', data.kpiOrderCount)}
+      </div>
+      <Link to={invoicesTo} aria-label="Open invoices" className={`${cell} hover:bg-surface-hover`}>
+        {label('Invoices')}
+        {figure(data.kpiInvoice, 'text-[#5b6fe0] dark:text-[#7c95ff]', data.kpiInvoiceCount)}
+      </Link>
+      <div className={cell}>
+        {label('Outstanding')}
+        <span className="flex items-center gap-1.5">
+          <span className={`flex items-center gap-1 text-[16px] font-bold ${overLimit ? 'text-danger' : 'text-amber-600 dark:text-amber-400'}`}>
+            {overLimit && (
+              <span title="Outstanding limit reached">
+                <TriangleAlert size={14} />
+              </span>
+            )}
+            {formatMoney(data.kpiOutstanding)}
+          </span>
+          <span className={kpiRing} title={`${data.kpiOutstandingCount} records`}>
+            {data.kpiOutstandingCount}
+          </span>
+        </span>
+      </div>
+      <div className={cell}>
+        {label('Advance')}
+        {figure(data.advance, 'text-emerald-600 dark:text-emerald-400', data.kpiAdvanceCount)}
+      </div>
+      <div className={cell} title={`Today ${sum('today')} · Upcoming ${sum('upcoming')} · Overdue ${sum('overdue')}`}>
+        {label('Activities')}
+        <span className="flex flex-wrap items-center gap-2 text-[16px] font-bold">
+          <span title="Tasks" className="flex items-center gap-1 text-[#2e7d32]">
+            <ClipboardCheck size={14} />
+            {alerts?.by_type.task ?? 0}
+          </span>
+          <span title="Meetings" className="flex items-center gap-1 text-[#1565c0]">
+            <Users size={14} />
+            {alerts?.by_type.meeting ?? 0}
+          </span>
+          <span title="Calls" className="flex items-center gap-1 text-[#e65100]">
+            <Phone size={14} />
+            {alerts?.by_type.calls ?? 0}
+          </span>
+          <span className={kpiRing} title={`${open} open activit${open === 1 ? 'y' : 'ies'}`}>
+            {open}
+          </span>
+        </span>
+      </div>
     </div>
   )
 }
@@ -123,50 +373,38 @@ function NotBuiltCard({ label }: { label: string }) {
   )
 }
 
-// Labels below are read straight from the real backend's own tab-bar
-// template (societe/templates/layout.php's $navItems array — the
-// authoritative source for what this exact page renders, not a guess from
-// a screenshot): each is either $langs->trans('<TransKey>') resolved
-// against the real English strings, or (for the four SPA-only additions
-// with no translation key) the literal hardcoded label in that same file.
-// Two real, load-bearing findings that weren't obvious from the UI alone:
-//   - 'rib' and 'paymentmodes' are NOT two different tabs — same file,
-//     same array entry (route 'paymentmodes', internal type 'rib', one
-//     label "Payment Information") — confirmed by the explicit `rib:
-//     'paymentmodes'` alias map in societe/assets/js/app.js. The previous
-//     version of this list had them as two separate tabs by mistake.
-//   - 'customer' has no static label at all in that file — its real label
-//     is computed per-record ("Prospect" / "Customer" / "Prospect |
-//     Customer", or hidden entirely when neither) — see CUSTOMER_TAB_LABEL
-//     below, driven by the same real client_label the backend already
-//     computes (CustomerProfile.clientLabel).
+// The tabs of the live Third-party card, in its order and with its wording (societe/card.php on newecuenta, 26 Dec 2026; shown upper-case).
+// The page's own config decides which exist: a customer or prospect has Contract-Follow, Customer and Pricing groups, a vendor has Vendor
+// (placed after Events/Agenda); neither has the Accounts receivable / payable tabs, so the app does not show them either.
+// 'rib' and 'paymentmodes' are one tab (route 'paymentmodes', live alias rib: 'paymentmodes'). The Customer tab's label is the record's own
+// client_label ("Customer", "Prospect", ...), and the tab is hidden when that is empty.
 const TABS = [
-  { key: 'societe', label: 'Third-party', icon: Info },
-  { key: 'transactions', label: 'Transactions', icon: ShoppingCart },
-  { key: 'activities', label: 'Activities', icon: CalendarClock },
-  { key: 'contacts', label: 'Contacts/Addresses', icon: Users2 },
-  { key: 'contracts', label: 'Contract-Follow', icon: FileStack },
-  { key: 'customer', label: '', icon: BadgeDollarSign },
-  { key: 'vendor', label: 'Vendor', icon: Truck },
-  { key: 'agenda', label: 'Events/Agenda', icon: CalendarClock },
-  { key: 'projects', label: 'Projects', icon: Briefcase },
-  { key: 'tickets', label: 'Tickets', icon: Ticket },
-  { key: 'expenses', label: 'Expenses', icon: Wallet },
-  { key: 'consumption', label: 'Related Items', icon: BadgeDollarSign },
-  { key: 'paymentmodes', label: 'Payment Information', icon: Landmark },
-  { key: 'notify', label: 'Notifications', icon: Bell },
-  { key: 'notes', label: 'Notes', icon: StickyNote },
-  { key: 'documents', label: 'Linked Files', icon: Paperclip },
-  { key: 'pricing_groups', label: 'Pricing Groups', icon: Tags },
-  { key: 'accounting_ar', label: 'Accounts Receivable', icon: BookOpen },
-  { key: 'accounting_ap', label: 'Accounts Payable', icon: BookOpen },
-  { key: 'general_ledger', label: 'General Ledger', icon: BookOpen },
+  { key: 'societe', label: 'Third-party' },
+  { key: 'transactions', label: 'Transactions' },
+  { key: 'activities', label: 'Tasks/activities' },
+  { key: 'contacts', label: 'Contacts/Addresses' },
+  { key: 'contracts', label: 'Contract-Follow' },
+  { key: 'customer', label: '' },
+  { key: 'agenda', label: 'Events/Agenda' },
+  { key: 'vendor', label: 'Vendor' },
+  { key: 'projects', label: 'Projects' },
+  { key: 'tickets', label: 'Tickets' },
+  { key: 'expenses', label: 'Expenses' },
+  { key: 'consumption', label: 'Related items' },
+  { key: 'paymentmodes', label: 'Payment information' },
+  { key: 'notify', label: 'Notifications' },
+  { key: 'notes', label: 'Notes' },
+  { key: 'documents', label: 'Linked files' },
+  { key: 'pricing_groups', label: 'Pricing groups' },
+  { key: 'general_ledger', label: 'General ledger' },
 ] as const
 
 type TabKey = (typeof TABS)[number]['key']
 
+// The Customer tab's label is the record's client_label ("Customer", "Prospect", ...). A third party that is neither (client 0) has no
+// Customer, Contract-Follow or Pricing groups tab on live; its client_label is then the word "None" (vendor 38), so client decides.
 function customerTabLabel(data: CustomerProfile): string {
-  return data.clientLabel
+  return Number(data.client) > 0 ? data.clientLabel : ''
 }
 
 // Valid TABS keys, for sanitizing an externally-supplied ?tab= query param
@@ -185,9 +423,12 @@ export function CustomerDetail() {
   const requestedTab = searchParams.get('tab')
   const [tab, setTab] = useState<TabKey>(requestedTab && TAB_KEYS.has(requestedTab as TabKey) ? (requestedTab as TabKey) : 'societe')
   const [isEditing, setIsEditing] = useState(false)
+  const [showStatement, setShowStatement] = useState(false)
   const [formValues, setFormValues] = useState<CustomerEditableFields>({})
   const updateCustomer = useQuickUpdateCustomer(Number(id))
   const { data: extra } = useThirdPartyExtra(id)
+  // the Events/Agenda badge: agenda.php's count is the live badge (13 / 1 / 1 for customers 39 / 44 / 43); same filters as the tab, so one fetch
+  const agendaCount = useCustomerAgenda(id, { type: '', status: '', user: '', search: '', from: '', to: '' }).data?.count ?? 0
   const [selectValues, setSelectValues] = useState<QuickSelectValues>(EMPTY_SELECTS)
   const confirm = useConfirm()
   const queryClient = useQueryClient()
@@ -216,6 +457,9 @@ export function CustomerDetail() {
   }
 
   const natureBadge = natureBadgeLabel(data)
+  const isClient = !!customerTabLabel(data)
+  const visibleTabs = TABS.filter((t) => (t.key !== 'customer' && t.key !== 'contracts' && t.key !== 'pricing_groups') || isClient).filter((t) => t.key !== 'vendor' || data.isVendor)
+  const shownTab: TabKey = visibleTabs.some((t) => t.key === tab) ? tab : 'societe'
   const displayName = [data.nameTitle, data.name, data.lastname].filter(Boolean).join(' ').trim() || data.name
 
   function startEditing() {
@@ -306,12 +550,9 @@ export function CustomerDetail() {
               (the banner already names the page) and no outer padding. */}
           <Card className="!h-auto !p-0 overflow-hidden !border-0 !rounded-none">
             <div className={`flex flex-wrap items-start justify-between gap-4 p-3 border-b ${isBlueMetal ? 'border-white/20' : 'border-border'}`}>
-              <div className="flex items-start gap-4 min-w-[240px] flex-1">
-                {/* logoUrl is a generic placeholder company icon on this
-                    backend (not a real uploaded photo), so always fall back
-                    to the initials badge rather than pass it through. */}
-                <Avatar name={data.name} size={52} rounded={isBlueMetal ? 'full' : 'lg'} color={isBlueMetal ? 'bg-teal-600' : 'bg-brand'} />
-                <div className={isBlueMetal ? 'flex flex-wrap items-center gap-x-4 gap-y-1' : 'space-y-1 pt-0.5'}>
+              <div className="flex items-start gap-3 min-w-[240px] flex-1">
+                <InitialsLogo id={data.id} name={data.name} />
+                <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {isEditing ? (
                       <div className="flex items-center gap-1.5">
@@ -331,99 +572,79 @@ export function CustomerDetail() {
                         />
                       </div>
                     ) : (
-                      <h2 className="text-base font-bold text-text!">{displayName}</h2>
+                      <h2 className="text-lg font-bold tracking-tight text-text!">{data.name}</h2>
                     )}
                     {isBlueMetal ? (
-                      <>
-                        <StatusPill tone="brand">{natureBadge}</StatusPill>
-                        <StatusPill tone={data.status === 1 ? 'success' : 'neutral'}>{data.status === 1 ? 'Active' : 'Closed'}</StatusPill>
-                        {data.zraStatus && (
-                          <StatusPill tone="success" icon={BadgeCheck}>
-                            {data.zraStatus}
-                          </StatusPill>
-                        )}
-                      </>
+                      <StatusPill tone="brand">{natureBadge}</StatusPill>
                     ) : (
-                      <>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-brand/10 text-brand text-xs font-medium">{natureBadge}</span>
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${data.status === 1 ? 'bg-success-bg text-success-fg' : 'bg-surface-hover text-text-muted'}`}>
-                          {data.status === 1 ? 'Active' : 'Closed'}
-                        </span>
-                        {data.zraStatus && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-bg text-success-fg text-xs font-medium">
-                            <BadgeCheck size={12} /> {data.zraStatus}
-                          </span>
-                        )}
-                      </>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-brand/10 text-brand text-xs font-medium">{natureBadge}</span>
                     )}
+                    {/* live shows no status badge for an open third party; a closed one is still flagged here */}
+                    {data.status !== 1 && <span className="inline-flex items-center rounded-full bg-surface-hover px-2 py-0.5 text-xs font-medium text-text-muted">Closed</span>}
+                    <ZraBadge socid={String(data.id)} status={data.zraStatus} />
                   </div>
-                  <QuickContactLinks data={data} />
-                  {isBlueMetal ? (
-                    <>
-                      <p className="text-xs text-text-faint shrink-0">
-                        #{data.id} {data.codeCompta && `· ${data.codeCompta}`}
-                      </p>
-                      {data.codeClient && <InfoChip icon={FileText} label="Customer code" value={data.codeClient} color="blue" />}
-                      {data.codeFournisseur && <InfoChip icon={Landmark} label="Supplier code" value={data.codeFournisseur} color="violet" />}
-                      {data.countryLabel && <InfoChip icon={MapPin} value={data.countryLabel} color="amber" />}
-                    </>
-                  ) : (
-                    <>
-                    <p className="text-xs text-text-faint">
-                      #{data.id} {data.codeCompta && `· ${data.codeCompta}`}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-faint">
-                      {data.codeClient && (
-                        <span className="flex items-center gap-1">
-                          <Building2 size={12} /> Customer code <span className="font-medium text-text!">{data.codeClient}</span>
-                        </span>
-                      )}
-                      {data.codeFournisseur && (
-                        <span className="flex items-center gap-1">
-                          <Building2 size={12} /> Supplier code <span className="font-medium text-text!">{data.codeFournisseur}</span>
-                        </span>
-                      )}
-                      {data.countryLabel && (
-                        <span className="flex items-center gap-1">
-                          <MapPin size={12} /> {data.countryLabel}
-                        </span>
-                      )}
-                    </div>
-                    </>
-                  )}
+                  {/* "#44 · e-mail · phone", "—" for a missing one, as on live */}
+                  <p className="text-xs text-text-muted">
+                    #{data.id} ·{' '}
+                    {data.email ? (
+                      <a href={`mailto:${data.email}`} className="text-brand hover:underline">
+                        {data.email}
+                      </a>
+                    ) : (
+                      '—'
+                    )}{' '}
+                    ·{' '}
+                    {data.phone ? (
+                      <a href={`tel:${data.phone.replace(/[^0-9+]/g, '')}`} className="text-brand hover:underline">
+                        {data.phone}
+                      </a>
+                    ) : (
+                      '—'
+                    )}
+                  </p>
+                  <HeaderCodes data={data} />
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {/* Same three actions as the legacy card's top-right: delete, the full edit form (create.php?edit=1) and close. */}
+                {/* The live card's four buttons: delete, generate the account statement, the full edit form (create.php?edit=1) and back to the list. */}
                 <button
                   type="button"
                   onClick={() => void handleDelete()}
                   disabled={removeCustomer.isPending}
-                  title="Delete this third party"
+                  title="Delete"
                   aria-label="Delete third party"
-                  className="rounded-md border border-danger/50 p-1.5 text-danger transition-colors hover:bg-danger-bg disabled:opacity-60"
+                  className="inline-flex items-center justify-center rounded-md border border-border bg-surface px-2.5 py-1 text-danger transition-colors hover:bg-danger-bg disabled:opacity-60"
                 >
-                  {removeCustomer.isPending ? <LoaderCircle size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                  {removeCustomer.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Trash2 size={14} />}
                 </button>
+                {/* Live opens the "Generation of the account status" dialog; it now runs on societe/fapi/account_statement.php (API #679). */}
+                <button
+                  type="button"
+                  onClick={() => setShowStatement(true)}
+                  title="Generation of the account status"
+                  aria-label="Generation of the account status"
+                  className="inline-flex items-center justify-center rounded-md border border-border bg-surface px-2.5 py-1 text-text transition-colors hover:bg-surface-hover"
+                >
+                  <FileText size={14} />
+                </button>
+                {showStatement && <AccountStatusDialog socid={String(data.id)} onClose={() => setShowStatement(false)} />}
                 <button
                   type="button"
                   onClick={() => navigate(ROUTES.customerEdit.replace(':id', String(data.id)))}
-                  title="Edit in the full form"
-                  aria-label="Edit in the full form"
-                  className="rounded-md border border-border p-1.5 text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+                  title="Modify"
+                  aria-label="Modify"
+                  className="inline-flex items-center justify-center rounded-md border border-border bg-surface px-2.5 py-1 text-brand transition-colors hover:bg-surface-hover"
                 >
-                  <Pencil size={16} />
+                  <Pencil size={14} />
                 </button>
                 <button
                   type="button"
                   onClick={() => navigate(ROUTES.customerList)}
-                  className={`rounded-md p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
-                    isBlueMetal ? 'border border-white/50 bg-slate-950/70 text-white hover:border-cyan-200 hover:bg-blue-800/90' : 'border border-border text-text-faint hover:bg-surface-hover hover:text-text'
-                  }`}
-                  title="Close"
-                  aria-label="Close customer details"
+                  title="Back to list"
+                  aria-label="Back to list"
+                  className="inline-flex items-center justify-center rounded-md border border-border bg-surface px-2.5 py-1 text-brand transition-colors hover:bg-surface-hover"
                 >
-                  <X size={16} />
+                  <X size={14} />
                 </button>
               </div>
             </div>
@@ -452,23 +673,15 @@ export function CustomerDetail() {
               </div>
             )}
 
-            <DetailMetricRow className="px-2 py-2 border-b border-border">
-              <DetailMetricTile label="Quotations" value={<>{formatMoney(data.kpiQuotation)} <span className="text-xs font-normal text-text-faint ml-1.5">{data.kpiQuotationCount}</span></>} icon={FileText} color="violet" />
-              <DetailMetricTile label="Orders" value={<>{formatMoney(data.kpiOrder)} <span className="text-xs font-normal text-text-faint ml-1.5">{data.kpiOrderCount}</span></>} icon={ShoppingCart} color="green" />
-              <DetailMetricTile label="Invoices" value={<>{formatMoney(data.kpiInvoice)} <span className="text-xs font-normal text-text-faint ml-1.5">{data.kpiInvoiceCount}</span></>} icon={Receipt} color="blue" />
-              <DetailMetricTile label="Outstanding" value={<>{formatMoney(data.kpiOutstanding)} <span className="text-xs font-normal text-text-faint ml-1.5">{data.kpiOutstandingCount}</span></>} icon={BadgeDollarSign} color="amber" />
-              <DetailMetricTile label="Advance" value={<>{formatMoney(data.advance)} <span className="text-xs font-normal text-text-faint ml-1.5">{data.kpiAdvanceCount}</span></>} icon={Wallet} color="rose" />
-            </DetailMetricRow>
+            <HeaderKpis data={data} />
 
             <TabBar
-              active={tab}
+              active={shownTab}
               onSelect={setTab}
-              tabs={TABS.filter((t) => (t.key !== 'customer' || customerTabLabel(data)) && (t.key !== 'vendor' || data.isVendor)).map(({ key, label, icon }) => ({
+              tabs={visibleTabs.map(({ key, label }) => ({
                 key,
-                icon,
                 label: key === 'customer' ? customerTabLabel(data) : label,
-                // Real count from the same profile fetch (task_count + call_count + meeting_count).
-                badge: key === 'agenda' ? data.taskCount + data.callCount + data.meetingCount : 0,
+                badge: key === 'agenda' ? agendaCount : key === 'notes' ? (data.notePublic ? 1 : 0) + (data.notePrivate ? 1 : 0) : 0,
               }))}
             />
           </Card>
@@ -476,26 +689,24 @@ export function CustomerDetail() {
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden -mx-6 p-0 space-y-1 no-scrollbar">
-        {tab === 'societe' && <ThirdPartyTab data={data} extra={extra} selectValues={selectValues} setSelectValues={setSelectValues} isEditing={isEditing} formValues={formValues} setField={setField} onEdit={startEditing} onSave={saveQuickEdit} onCancel={cancelEditing} saving={updateCustomer.isPending} />}
-        {tab === 'notes' && <NotesTab data={data} socid={id} />}
-        {tab === 'transactions' && <TransactionsTab socid={id} />}
-        {tab === 'activities' && <ActivitiesTab socid={id} />}
-        {tab === 'contacts' && <ContactsTab socid={id} />}
-        {tab === 'contracts' && <ContractsTab socid={id} />}
-        {tab === 'customer' && <CustomerTab socid={id} profile={data} />}
-        {tab === 'vendor' && <VendorTab socid={id} />}
-        {tab === 'agenda' && <AgendaTab socid={id} name={displayName} />}
-        {tab === 'pricing_groups' && <PricingGroupsTab socid={id} />}
-        {tab === 'documents' && <DocumentsTab socid={id} />}
-        {tab === 'notify' && <NotificationsTab socid={id} />}
-        {tab === 'consumption' && <ConsumptionTab socid={id} />}
-        {tab === 'tickets' && <TicketsTab socid={id} />}
-        {tab === 'projects' && <ProjectsTab socid={id} />}
-        {tab === 'expenses' && <ExpensesTab socid={id} />}
-        {tab === 'paymentmodes' && <PaymentModesTab socid={id} />}
-        {tab === 'accounting_ar' && <AccountsReceivableTab socid={id} />}
-        {tab === 'accounting_ap' && <AccountsPayableTab socid={id} />}
-        {tab === 'general_ledger' && <GeneralLedgerTab socid={id} />}
+        {shownTab === 'societe' && <ThirdPartyTab data={data} extra={extra} selectValues={selectValues} setSelectValues={setSelectValues} isEditing={isEditing} formValues={formValues} setField={setField} onEdit={startEditing} onSave={saveQuickEdit} onCancel={cancelEditing} saving={updateCustomer.isPending} />}
+        {shownTab === 'notes' && <NotesTab data={data} socid={id} />}
+        {shownTab === 'transactions' && <TransactionsTab socid={id} />}
+        {shownTab === 'activities' && <ActivitiesTab socid={id} />}
+        {shownTab === 'contacts' && <ContactsTab socid={id} />}
+        {shownTab === 'contracts' && <ContractsTab socid={id} />}
+        {shownTab === 'customer' && <CustomerTab socid={id} />}
+        {shownTab === 'vendor' && <VendorTab socid={id} />}
+        {shownTab === 'agenda' && <AgendaTab socid={id} name={displayName} />}
+        {shownTab === 'pricing_groups' && <PricingGroupsTab socid={id} />}
+        {shownTab === 'documents' && <DocumentsTab socid={id} />}
+        {shownTab === 'notify' && <NotificationsTab socid={id} />}
+        {shownTab === 'consumption' && <ConsumptionTab socid={id} />}
+        {shownTab === 'tickets' && <TicketsTab socid={id} />}
+        {shownTab === 'projects' && <ProjectsTab socid={id} />}
+        {shownTab === 'expenses' && <ExpensesTab socid={id} />}
+        {shownTab === 'paymentmodes' && <PaymentModesTab socid={id} />}
+        {shownTab === 'general_ledger' && <GeneralLedgerTab socid={id} />}
         {![
           'societe',
           'notes',
@@ -514,10 +725,8 @@ export function CustomerDetail() {
           'projects',
           'expenses',
           'paymentmodes',
-          'accounting_ar',
-          'accounting_ap',
           'general_ledger',
-        ].includes(tab) && <NotBuiltCard label={TABS.find((t) => t.key === tab)!.label} />}
+        ].includes(shownTab) && <NotBuiltCard label={TABS.find((t) => t.key === shownTab)!.label} />}
       </div>
     </div>
   )

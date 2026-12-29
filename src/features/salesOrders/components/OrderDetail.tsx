@@ -54,6 +54,7 @@ import { AddOrderEventModal } from './AddOrderEventModal'
 import { OrderQuickSearchPanel } from './OrderQuickSearchPanel'
 import { OrderHeaderEdit } from './OrderHeaderEdit'
 import { InfoRow, EventByAvatar, StatCard, deleteOrderDocument, TABS, type TabKey } from './OrderDetailShared'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 // Non-default tabs (Contacts, Shipments, Consumption, Notes, Documents,
 // Events/Agenda) are lazy-loaded from a separate chunk - only the active
@@ -521,6 +522,8 @@ function DetailsTab({
                           {line.productLabel || line.description || '—'}
                         </>
                       )}
+                      {/* live (ECDocLines.meta): a muted "Expiry: YYYY-MM-DD" under the product when the line has one */}
+                      {line.expiryDate && <div className="text-xs text-text-faint">Expiry: {line.expiryDate}</div>}
                     </td>
                     <td className="py-2 px-3 text-center text-text-muted">
                       {line.vatRate}% {line.vatCode && `(${line.vatCode})`}
@@ -883,14 +886,14 @@ function LinkedFilesCard({ id, data }: { id: string | undefined; data: OrderDeta
           <ul className="space-y-2">
             {docs.map((doc) => (
               <li key={doc.url} className="flex items-center justify-between gap-2 text-sm">
-                <a href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-brand hover:underline truncate">
+                <BackendFileLink href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-brand hover:underline truncate">
                   <FileText size={13} className="shrink-0" /> {doc.name}
-                </a>
+                </BackendFileLink>
                 <span className="flex items-center gap-2 text-xs text-text-faint shrink-0">
                   {doc.size} - {doc.date}
-                  <a href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text">
+                  <BackendFileLink href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text">
                     <Eye size={13} />
-                  </a>
+                  </BackendFileLink>
                   {doc.deletable && (
                     <button type="button" title="Delete" onClick={() => deleteOrderDocument(id, doc.name, refetch, confirm)} className="text-text-faint hover:text-danger">
                       <Trash2 size={13} />

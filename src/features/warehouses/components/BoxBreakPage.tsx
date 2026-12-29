@@ -537,7 +537,6 @@ function FilterBar({ value, onChange, onNew }: { value: HistoryFilterState; onCh
   return (
     <Card className="!h-auto !py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <TableExportButtons title="Box break history" getExportData={getExportData} />
         <select aria-label="Product" value={value.product} onChange={(e) => set({ product: e.target.value })} className={inputCls + ' appearance-none min-w-40 max-w-52'}>
           <option value="">All products</option>
           {(products ?? []).map((p) => (
@@ -571,6 +570,7 @@ function FilterBar({ value, onChange, onNew }: { value: HistoryFilterState; onCh
               <Plus size={14} /> New box break
             </button>
           )}
+          <TableExportButtons title="Box break history" getExportData={getExportData} />
         </div>
       </div>
     </Card>

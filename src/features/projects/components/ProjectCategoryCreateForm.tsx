@@ -8,6 +8,8 @@ import { ROUTES } from '../../../routes'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30 w-full'
 
+// The live New tag/category (categories/card.php?action=create&type=6): Ref.* | Description (a text area) | Color (text box with a colour
+// picker), then Add in (blank = top level), Create / Cancel.
 export function ProjectCategoryCreateForm() {
   const navigate = useNavigate()
   const { data: form, isLoading, isError, error } = useProjectCategoryCreateForm()
@@ -66,23 +68,26 @@ export function ProjectCategoryCreateForm() {
       {saved && <Card className="!h-auto !bg-success-bg border-success/40 text-success-fg text-sm font-medium">Category created.</Card>}
 
       <Card className="!h-auto">
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-text-faint mb-1">Ref.*</label>
             <input value={label} onChange={(e) => setLabel(e.target.value)} className={inputCls} />
           </div>
           <div>
             <label className="block text-xs font-medium text-text-faint mb-1">Description</label>
-            <input value={description} onChange={(e) => setDescription(e.target.value)} className={inputCls} />
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={1} className="!min-h-9 w-full resize-y rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30" />
           </div>
           <div>
             <label className="block text-xs font-medium text-text-faint mb-1">Color</label>
-            <input type="color" value={color || '#000000'} onChange={(e) => setColor(e.target.value)} className="h-9 w-full rounded-md border border-input-border bg-input-bg" />
+            <div className="flex items-center gap-1.5">
+              <input value={color} onChange={(e) => setColor(e.target.value)} className={inputCls} aria-label="Color" />
+              <input type="color" value={/^#[0-9a-f]{6}$/i.test(color) ? color : '#000000'} onChange={(e) => setColor(e.target.value)} aria-label="Pick a color" className="h-9 w-10 shrink-0 cursor-pointer rounded-md border border-input-border bg-input-bg" />
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium text-text-faint mb-1">Add in</label>
             <select value={parent} onChange={(e) => setParent(e.target.value)} className={inputCls + ' appearance-none'} disabled={isLoading}>
-              <option value="-1">—</option>
+              <option value="-1"></option>
               {form?.parentOptions.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}

@@ -1,11 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { fapi } from '../../api/axios'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
+import { resolveBackendAsset } from '../../api/backends'
 import { clearUserDirectory } from './userDirectory.data'
 
 // Editing a user (classic userprofile wizard in edit mode): the fields are read from userprofile/fapi/user.php?id= and saved with action=update on the
 // same endpoint, in the classic wizard's basic / professional / social shape. A save replaces the fields it is sent, so everything that was read goes back.
-// The labels of three fields follow the classic form, not the column names: office_phone is "Tpin/Aadhar", office_fax is "Employee Id" and
-// accountancy_code is "Employee NRC".
+// The labels of two fields follow the classic form, not the column names: office_fax is "Employee Id" and accountancy_code is "Employee NRC".
+// office_phone is not on the form and goes back as it was read. Round 20 (28 Dec 2026, BUG-263): user.php returns tax_id and device_uids, read on
+// newecuenta. They are saved the way the live wizard's script does (userprofile/assets/js/components/user-wizard.js, read 28 Dec 2026): TPIN as
+// basic.tax_id; every time sheet device row with a device and a UID as basic.device_uids [{device_id, uid}], the first one also as device / uid.
+// Service Charge: GET userprofile/fapi/commission.php?id= {percent, enabled, apply}; the box is shown and saved only when apply is 1, as on live;
+// the save is POST {action: 'save', id, enabled}. Photo: multipart action=upload_photo id photo, and action=delete_photo id. None of these
+// writes was run on newecuenta (live server).
 
 export interface EditableUser {
   id: number
@@ -48,6 +55,15 @@ export interface EditableUser {
   dateendvalidity: string | null
   birth: string | null
   socialnetworks?: Record<string, string> | null
+  tax_id?: string | null
+  device_uids?: Array<{ device_id: number | string; uid: string }> | null
+  photo?: string | null
+  photo_name?: string | null
+}
+
+export interface DeviceRow {
+  deviceId: string
+  uid: string
 }
 
 export interface UserEditValues {
@@ -56,6 +72,8 @@ export interface UserEditValues {
   lastName: string
   admin: boolean
   superAdmin: boolean
+  posUser: boolean
+  kotUser: boolean
   login: string
   password: string
   apiKey: string
@@ -71,11 +89,13 @@ export interface UserEditValues {
   countryId: string
   stateId: string
   employeeId: string
-  tpin: string
   mobile: string
   email: string
   deviceId: string
   deviceUid: string
+  // the time sheet devices after the first one (live: "Add device")
+  extraDevices: DeviceRow[]
+  taxId: string
   employeeNrc: string
   color: string
   defaultLang: string
@@ -95,12 +115,15 @@ const day = (v: string | null | undefined) => (v ?? '').slice(0, 10)
 const unset = (v: string) => (v === '0' || v === '-1' ? '' : v)
 
 export function toEditValues(u: EditableUser): UserEditValues {
+  const rows: DeviceRow[] = (u.device_uids ?? []).map((d) => ({ deviceId: id(d.device_id), uid: text(d.uid) }))
   return {
     civilityCode: text(u.civility_code),
     firstName: text(u.firstname),
     lastName: text(u.lastname),
     admin: Number(u.admin) === 1,
     superAdmin: Number(u.superadmin) === 1,
+    posUser: !!u.is_pos_user || u.idpers1 === 2,
+    kotUser: !!u.is_kot_user || u.idpers1 === 3,
     login: text(u.login),
     password: '',
     apiKey: '',
@@ -116,11 +139,12 @@ export function toEditValues(u: EditableUser): UserEditValues {
     countryId: id(u.country_id),
     stateId: id(u.state_id),
     employeeId: text(u.office_fax),
-    tpin: text(u.office_phone),
     mobile: text(u.user_mobile),
     email: text(u.email),
-    deviceId: unset(String(u.device ?? '')),
-    deviceUid: unset(String(u.uid || u.device_uid || '')),
+    deviceId: rows[0]?.deviceId ?? unset(String(u.device ?? '')),
+    deviceUid: rows[0]?.uid ?? unset(String(u.uid || u.device_uid || '')),
+    extraDevices: rows.slice(1),
+    taxId: text(u.tax_id),
     employeeNrc: text(u.accountancy_code),
     color: text(u.color),
     defaultLang: text(u.default_lang),
@@ -135,10 +159,19 @@ export function toEditValues(u: EditableUser): UserEditValues {
   }
 }
 
+// live: the rows with both a device and a UID
+export function deviceRows(v: Pick<UserEditValues, 'deviceId' | 'deviceUid' | 'extraDevices'>) {
+  return [{ deviceId: v.deviceId, uid: v.deviceUid }, ...v.extraDevices]
+    .map((r) => ({ device_id: Number(r.deviceId) || 0, uid: r.uid.trim() }))
+    .filter((r) => r.device_id > 0 && r.uid !== '')
+}
+
 export function toUpdateBody(u: EditableUser, v: UserEditValues) {
   const num = (x: string) => Number(x) || 0
-  // The device is sent back as it was read ("-1" for none) unless another one was picked.
-  const device = v.deviceId === unset(String(u.device ?? '')) ? (u.device ?? 0) : num(v.deviceId)
+  const rows = deviceRows(v)
+  // live: the first device row is also device / uid. With no complete row the device is sent back as it was read ("-1" for none) unless another one
+  // was picked.
+  const device = rows.length ? rows[0].device_id : v.deviceId === unset(String(u.device ?? '')) ? (u.device ?? 0) : num(v.deviceId)
   const shared = {
     job: v.job,
     fk_user: num(v.supervisorId),
@@ -150,7 +183,7 @@ export function toUpdateBody(u: EditableUser, v: UserEditValues) {
     country_id: num(v.countryId),
     state_id: num(v.stateId),
     device,
-    uid: v.deviceUid,
+    uid: rows.length ? rows[0].uid : v.deviceUid,
   }
   return {
     basic: {
@@ -160,18 +193,21 @@ export function toUpdateBody(u: EditableUser, v: UserEditValues) {
       gender: v.gender,
       email: v.email,
       user_mobile: v.mobile,
-      office_phone: v.tpin,
+      office_phone: text(u.office_phone),
       office_fax: v.employeeId,
+      tax_id: v.taxId,
+      device_uids: rows,
       employee: v.employee ? 1 : 0,
       admin: v.admin ? 1 : 0,
-      superadmin: v.superAdmin ? 1 : 0,
+      // live: Super Administrator is unticked and locked when Admin is No or the user is a POS / KOT user
+      superadmin: v.admin && v.superAdmin && !v.posUser && !v.kotUser ? 1 : 0,
       // The classic wizard sends the login details for an admin only; an empty password or API key keeps the current one.
       login: v.admin ? v.login : '',
       password: v.admin ? v.password : '',
       api_key: v.admin ? v.apiKey : '',
-      // The POS / KOT boxes are locked in the classic edit form: the role goes back as it is.
-      is_pos_user: u.is_pos_user || (u.idpers1 === 2 ? 1 : 0),
-      is_kot_user: u.is_kot_user || (u.idpers1 === 3 ? 1 : 0),
+      // live: POS and KOT can be ticked while Admin is Yes (one or the other); with Admin No they are locked and go back as they are
+      is_pos_user: v.posUser ? 1 : 0,
+      is_kot_user: v.kotUser ? 1 : 0,
       ...shared,
     },
     professional: {
@@ -218,3 +254,64 @@ export function useUpdateUser(userId: string | undefined) {
     },
   })
 }
+
+// Service Charge of a user (userprofile/fapi/commission.php, read 28 Dec 2026: {id, installed, percent, enabled, apply, can_edit}). With no id it answers
+// the defaults for a new user (id null).
+export interface UserCommission {
+  id: number | null
+  installed: boolean
+  percent: number | null
+  enabled: number
+  apply: number
+  can_edit: boolean
+}
+
+export function useUserCommission(userId?: string | number) {
+  return useQuery({
+    queryKey: ['users', 'commission', userId ?? 'new'],
+    queryFn: () => fapiGet<UserCommission>('/userprofile/fapi/commission.php', userId ? { id: Number(userId) } : undefined),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  })
+}
+
+// What the wizard sends after the user itself is saved (live does the same, one call after another, and reports a failure without undoing the save).
+export interface UserExtras {
+  serviceCharge?: boolean
+  photo?: File | null
+  deletePhoto?: boolean
+}
+
+export async function saveUserExtras(userId: number, extras: UserExtras): Promise<string[]> {
+  const failed: string[] = []
+  const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
+  if (extras.serviceCharge !== undefined) {
+    try {
+      await fapiPost('/userprofile/fapi/commission.php', { action: 'save', id: userId, enabled: extras.serviceCharge ? 1 : 0, confirm: true })
+    } catch (e) {
+      failed.push(`Service Charge update failed: ${why(e)}`)
+    }
+  }
+  if (extras.deletePhoto) {
+    try {
+      await fapiPost('/userprofile/fapi/user.php', { action: 'delete_photo', id: userId, confirm: true })
+    } catch (e) {
+      failed.push(`photo removal failed: ${why(e)}`)
+    }
+  }
+  if (extras.photo) {
+    try {
+      const fd = new FormData()
+      fd.append('action', 'upload_photo')
+      fd.append('id', String(userId))
+      fd.append('photo', extras.photo)
+      const res = await fapi.post<{ success?: boolean; message?: string }>('/userprofile/fapi/user.php', fd)
+      if (res.data && res.data.success === false) throw new Error(res.data.message || 'upload refused')
+    } catch (e) {
+      failed.push(`photo upload failed: ${why(e)}`)
+    }
+  }
+  return failed
+}
+
+export const userPhotoUrl = (u: Pick<EditableUser, 'photo'>) => (u.photo ? resolveBackendAsset(u.photo) : '')

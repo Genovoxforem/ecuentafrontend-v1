@@ -17,6 +17,7 @@ import {
 import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { useImportDatasets, useImportFiles, useImportFormats, useImportMapping, useImportProfiles, useDeleteImportFile, useDeleteImportProfile, useRunImport, useSaveImportProfile, useSimulateImport, useUploadImportFile } from '../imports.queries'
 import type { ImportDataset, ImportFormat, ImportRunInput } from '../imports.api'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 type WizardStep = 1 | 2 | 3 | 4 | 5 | 6
 type WizardParam = 'dataset' | 'format' | 'file' | 'step' | 'mapping' | 'first' | 'separator' | 'enclosure'
@@ -384,7 +385,7 @@ export function ImportCustomersWizard() {
                 {uploadFile.isError && <p role="alert" className="text-sm text-danger">{errorMessage(uploadFile.error, 'Could not upload the file.')}</p>}
                 <div className="divide-y divide-border rounded-lg border border-border">{(filesQuery.data?.files ?? []).length === 0 ? <p className="p-4 text-sm text-text-faint">No uploaded files for this dataset.</p> : filesQuery.data?.files.map((file) => <div key={file.name} className="flex flex-wrap items-center justify-between gap-3 p-3">
                   <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"><input type="radio" name="import-file" checked={fileName === file.name} onChange={() => pickFile(file.name)} /><span className="min-w-0"><span className="block truncate text-sm font-medium text-text!">{file.name}</span><span className="text-xs text-text-faint">{file.size} · {file.date}</span></span></label>
-                  <div className="flex items-center gap-3">{file.download_url && <a className="text-xs text-brand hover:underline" href={file.download_url} target="_blank" rel="noreferrer">Download</a>}<button type="button" aria-label={`Delete ${file.name}`} disabled={deleteFile.isPending} onClick={() => {
+                  <div className="flex items-center gap-3">{file.download_url && <BackendFileLink className="text-xs text-brand hover:underline" href={file.download_url} target="_blank" rel="noreferrer">Download</BackendFileLink>}<button type="button" aria-label={`Delete ${file.name}`} disabled={deleteFile.isPending} onClick={() => {
                     if (window.confirm(`Delete ${file.name}?`)) {
                       deleteFile.mutate(file.name, { onSuccess: () => { if (fileName === file.name) updateUrl({ file: null }) } })
                     }

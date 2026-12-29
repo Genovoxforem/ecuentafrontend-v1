@@ -17,6 +17,7 @@ import { fapi } from '../../../api/axios'
 import { formatMoney } from '../../../utils/format'
 import { SHIPPING_TAX_CATEGORIES } from '../commercialInvoiceCodes.data'
 import { fetchCustomerAdvance, fetchWizardDraft, fetchWizardRate, INVOICE_TYPES, saveWizardDraft, useWizardBootstrap, validateWizardInvoice, WizardError, type ValidatedInvoice } from '../commercialInvoice.data'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 // "New invoice - Wizard" (compta/facture/card-wizard.php): 4 steps — Invoice Basics, Products & Services,
 // Shipment & Payment, Review & Confirm. The same fields and rules as the backend page:
@@ -751,9 +752,9 @@ export function CommercialInvoiceWizard() {
               </Link>
             )}
             {result.pdf_url && (
-              <a href={result.pdf_url} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
+              <BackendFileLink href={result.pdf_url} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
                 Download PDF
-              </a>
+              </BackendFileLink>
             )}
             <button type="button" onClick={() => window.location.reload()} className="flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover">
               <Plus size={14} /> New Invoice

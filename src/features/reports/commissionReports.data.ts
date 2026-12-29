@@ -20,6 +20,11 @@ interface FapiCommissionDoc {
   // the creation date and time (compta/resultat/fapi/commission_det_report.php since 30 Nov 2026)
   datetime?: string | null
   amount: number
+  // round 20 (BUG-245, read on newecuenta 28 Dec 2026): the document type ("Sales invoice", "Supplier invoice"), the ref as live prints it
+  // ("SI2612-0001 (544)") and the customer / supplier / user of the document (party)
+  doc_type?: string
+  ref_label?: string
+  party?: string | null
 }
 
 interface FapiCommissionDetail {
@@ -37,8 +42,8 @@ export const COMMISSION_PAYMENT_TYPES: ClassicOption[] = [
 ]
 
 // ---- 16 Dec 2026: the redesigned live pages (cards, entity rows that open their documents, one list of documents with Type / Sales / Expense) ----------------
-// Both endpoints are read as they answer. Not in the JSON (so not shown): the customer / supplier / user of a document, whether an expense row is a supplier
-// invoice or an expense report (live splits 'Supplier x · Expense Reports y' and prints 'Supplier Invoice'), and a commission rate (commission: [] on newecuenta).
+// Both endpoints are read as they answer. Since round 20 each document carries its type and its customer / supplier / user, which the detail list
+// prints as live ("Customer / supplier / user" after Invoice ref). Not in the JSON: a commission rate (commission: [] on newecuenta).
 
 export interface CommissionDoc {
   entityId: number
@@ -46,6 +51,10 @@ export interface CommissionDoc {
   kind: 'sales' | 'expense'
   ref: string
   refClient: string
+  // the ref as live prints it, "IN-V-26-0093" or "SI2612-0001 (544)"; '' when the server sends none
+  refLabel: string
+  docType: string
+  party: string
   date: string
   amount: number
 }
@@ -83,6 +92,9 @@ export async function loadCommissionOverview(start: string, end: string, entity 
     kind: k,
     ref: r.ref,
     refClient: r.ref_client ?? '',
+    refLabel: r.ref_label ?? '',
+    docType: r.doc_type ?? '',
+    party: r.party ?? '',
     date: r.datetime || r.date,
     amount: Number(r.amount) || 0,
   })

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { fapiGet } from '../../api/fapiEnvelope'
 import type { ReportTable } from '../../shared/legacyReportTableParser'
 
@@ -46,21 +46,60 @@ export interface ActivityLog {
 interface ActivityAnswer {
   items: ActivitySession[]
   totals: ActivityLog['totals']
-  pagination?: { pages?: number }
+  pagination?: { page?: number; pages?: number; total?: number }
+  options?: { users?: Array<{ id: number; login?: string; name?: string }> } | null
 }
 
-// Every page of the sessions (200 each, capped at 25 pages) with the totals of the first one.
-export async function loadActivityLog(from: string, to: string, user: string): Promise<ActivityLog> {
-  const read = (page: number) => fapiGet<ActivityAnswer>('/custom/reports/fapi/activity_log.php', { date_from: from || undefined, date_to: to || undefined, user: user || undefined, page, limit: 200 })
-  const first = await read(1)
-  const pages = Math.min(first.pagination?.pages ?? 1, 25)
-  // the other pages are read together: each one is a round trip of its own (about 0.6 s on newecuenta)
-  const rest = await Promise.all(Array.from({ length: Math.max(pages - 1, 0) }, (_, i) => read(i + 2)))
-  return { items: [...first.items, ...rest.flatMap((r) => r.items)], totals: first.totals }
+// BUG-262 (28 Dec 2026, night 11): the live page (custom/reports/log_report.php, read 28 Dec 2026) asks its server for ONE page of 50 sessions at a time
+// (?ajax=1&page&perpage=50&user_id&from&to&q), with Previous / Next under the table, and its search (q, 0.3 s after typing stops) matches the user only:
+// GET-checked 28 Dec on newecuenta, live and activity_log.php's q give the same counts (q=Vox 4,496 / 4,507 a few logins apart, q=10.10, login or chrome 0).
+// The app used to read every page (up to 25 pages of 200, so 5,000 sessions at most; newecuenta has 4,515) and search in the browser; now one call a page.
+// created=0: the per-session counts are skipped (the table does not print them; Docs Created is created_by_user, still in the answer).
+export const ACTIVITY_PER_PAGE = 50
+
+export interface ActivityFilter {
+  from: string
+  to: string
+  user: string
+  q: string
 }
 
-export function useActivityLog(from: string, to: string, user: string) {
-  return useQuery({ queryKey: ['reports', 'activityLog', from, to, user], queryFn: () => loadActivityLog(from, to, user), staleTime: 60_000, retry: false })
+export interface ActivityPage {
+  items: ActivitySession[]
+  total: number
+  page: number
+  pages: number
+}
+
+const params = (f: ActivityFilter) => ({ date_from: f.from || undefined, date_to: f.to || undefined, user: f.user || undefined, q: f.q.trim() || undefined })
+
+export async function loadActivityPage(f: ActivityFilter, page: number, limit = ACTIVITY_PER_PAGE): Promise<ActivityPage> {
+  const d = await fapiGet<ActivityAnswer>('/custom/reports/fapi/activity_log.php', { ...params(f), page, limit, created: 0 })
+  const items = d.items ?? []
+  return { items, total: d.pagination?.total ?? d.totals?.sessions ?? items.length, page: d.pagination?.page ?? page, pages: Math.max(1, d.pagination?.pages ?? 1) }
+}
+
+export function useActivityPage(f: ActivityFilter, page: number, per = ACTIVITY_PER_PAGE) {
+  return useQuery({ queryKey: ['reports', 'activityLog', f, page, per], queryFn: () => loadActivityPage(f, page, per), staleTime: 60_000, retry: false, placeholderData: keepPreviousData })
+}
+
+// The live User select lists every user (its answer's `users`); activity_log.php gives the same list with options=1 (6 users on newecuenta, 28 Dec 2026,
+// E2E5 included, which core/fapi/users.php leaves out). Live prints name, else login.
+export async function loadActivityUsers(): Promise<Array<{ id: number; name: string }>> {
+  const d = await fapiGet<ActivityAnswer>('/custom/reports/fapi/activity_log.php', { page: 1, limit: 1, created: 0, options: 1 })
+  return (d.options?.users ?? []).map((u) => ({ id: u.id, name: u.name || u.login || String(u.id) }))
+}
+
+export function useActivityUsers() {
+  return useQuery({ queryKey: ['reports', 'activityLog', 'users'], queryFn: loadActivityUsers, staleTime: 10 * 60_000, retry: false })
+}
+
+// The export: every page of the filter in force, 200 a call (the API's most), up to 10,000 rows like the live export (100 calls of 100).
+export async function loadActivityAll(f: ActivityFilter): Promise<ActivitySession[]> {
+  const first = await loadActivityPage(f, 1, 200)
+  const pages = Math.min(first.pages, 50)
+  const rest = await Promise.all(Array.from({ length: Math.max(pages - 1, 0) }, (_, i) => loadActivityPage(f, i + 2, 200)))
+  return [...first.items, ...rest.flatMap((r) => r.items)]
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -115,7 +154,7 @@ export function sessionDetails(s: ActivitySession): string {
 
 export function activityTable(items: ActivitySession[]): ReportTable {
   return {
-    headers: ['Date', 'User', 'Login', 'IP', 'Details', 'Docs Created'],
+    headers: ['Date', 'User', 'Login', 'IP', 'Details', 'Docs created'],
     rows: items.map((s) => [utcDateTime(s.login), s.user?.name ?? '', s.login_name ?? '', s.ip ?? '', sessionDetails(s), docsCreated(s)]),
   }
 }

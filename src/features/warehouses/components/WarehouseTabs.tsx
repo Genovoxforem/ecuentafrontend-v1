@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Warehouse } from 'lucide-react'
 import { BannerNote } from '../../../shared/components/layout/bannerSlot'
@@ -47,7 +47,7 @@ export function WarehouseTabs({ view }: { view: WarehouseTab }) {
             key={t.key}
             to={hrefOf(t)}
             aria-current={t.key === view ? 'page' : undefined}
-            className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium ${t.key === view ? 'bg-brand !text-white' : 'text-text-muted hover:bg-surface-hover hover:text-text'}`}
+            className={`inline-flex h-8 items-center whitespace-nowrap rounded-md px-3 text-sm font-medium ${t.key === view ? 'bg-brand !text-white' : 'text-text-muted hover:bg-surface-hover hover:text-text'}`}
           >
             {t.label}
           </Link>
@@ -58,10 +58,38 @@ export function WarehouseTabs({ view }: { view: WarehouseTab }) {
 }
 
 // A workspace page under the tab row. Pages that fill the screen (lists with a fixed footer) keep doing so.
-export function WarehouseFrame({ view, children }: { view: WarehouseTab; children: ReactNode }) {
+// `scroll` is for pages that are longer than the screen (the dashboard and the report-like tabs): the title and tab row then stay at
+// the top while the page scrolls under them (sticky -top-6 negates the scroll container's own p-6, as the other sticky headers do), and
+// the height of that row is published as --wh-tabs-h so a page can pin its own toolbar right below it.
+export function WarehouseFrame({ view, scroll = false, children }: { view: WarehouseTab; scroll?: boolean; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null)
+  const bar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!scroll || !bar.current || !root.current) return
+    const el = bar.current
+    const host = root.current
+    const sync = () => host.style.setProperty('--wh-tabs-h', `${el.offsetHeight}px`)
+    sync()
+    const ro = new ResizeObserver(sync)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [scroll])
+  if (!scroll) {
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-3">
+        <WarehouseTabs view={view} />
+        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      </div>
+    )
+  }
+  // shrink-0: the page is a flex item of the scroll container and is longer than it; allowed to shrink it was cut to the screen height
+  // with the rest spilling out, so the shared table pager (autoPaginate), which goes after the page, landed in the middle of the
+  // "Latest stock movements" rows (29 Dec 2026).
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      <WarehouseTabs view={view} />
+    <div ref={root} className="flex min-h-full shrink-0 flex-col gap-3">
+      <div ref={bar} className="sticky -top-6 z-20 -mx-6 -mt-6 border-b border-border bg-white px-6 pb-2.5 pt-6 dark:bg-gray-950">
+        <WarehouseTabs view={view} />
+      </div>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
     </div>
   )

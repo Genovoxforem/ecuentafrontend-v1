@@ -10,6 +10,7 @@ import { RecordNotesTab, ContractDocumentsTab, ContractAgendaTab } from '../../c
 import { ContactsTab } from '../../purchaseOrders/components/PurchaseOrderDetail'
 import { useAddOrderLikeContact, useOrderLikeContacts } from '../../purchases/orderLikeContacts.queries'
 import { SP_BASE, useProposalAction, useProposalLines, useSupplierProposalDetail, type ProposalActionKey, type ProposalDetail, type ProposalLine } from '../supplierProposalDetail.queries'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 const inputCls = 'w-full text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand/30'
 
@@ -271,9 +272,9 @@ function ProposalMain({ data, id }: { data: ProposalDetail; id: string }) {
           <ul className="space-y-1.5">
             {data.documents.map((f) => (
               <li key={f.name} className="flex items-center justify-between gap-3 text-sm">
-                <a href={f.url} target="_blank" rel="noreferrer" className="text-brand hover:underline truncate">
+                <BackendFileLink href={f.url} target="_blank" rel="noreferrer" className="text-brand hover:underline truncate">
                   {f.name}
-                </a>
+                </BackendFileLink>
                 <span className="text-xs text-text-faint">{f.size}</span>
               </li>
             ))}

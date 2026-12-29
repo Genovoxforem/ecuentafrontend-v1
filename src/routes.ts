@@ -17,6 +17,8 @@ export const ROUTES = {
   landedCostCreate: '/warehouses/landed-cost/create',
   landedCostList: '/warehouses/landed-cost/list',
   shipmentList: '/warehouses/shipments',
+  // the live Shipment card (expedition/card.php?id=N)
+  shipmentCard: '/warehouses/shipments/card/:id',
   shipmentDraft: '/warehouses/shipments/draft',
   shipmentValidated: '/warehouses/shipments/validated',
   shipmentProcessed: '/warehouses/shipments/processed',
@@ -442,6 +444,9 @@ export const ROUTES = {
   zraRrpItemList: '/zra-rrp-item-list',
   zraUnuploadedProducts: '/zra-unuploaded-products',
   zraPrincipals: '/zra-principals',
+  // the live ZRA purchase / ASYCUDA import -> supplier invoice wizard (?id=), 29 Dec 2026
+  zraPurchaseWizard: '/zra-purchase-wizard',
+  asycudaPurchaseWizard: '/asycuda-purchase-wizard',
   customerList: '/customers',
   customersCreate: '/customers/create',
   customerDetail: '/customers/:id',
@@ -455,12 +460,18 @@ export const ROUTES = {
   customerVendorInvoiceCreate: '/customers/:id/vendor-invoices/create',
   customerJobCardCreate: '/customers/:id/job-card/create',
   customerAdvanceList: '/customers/:id/advance-list',
+  // "Customers Information Details" (the live comm/card.php), opened from the P / C pills of the customer list
+  customerCard: '/customers/:id/card',
+  // the live Margins entry of the card's More... menu (margin/tabs/thirdpartyMargins.php)
+  customerMargins: '/customers/:id/margins',
   jobCardCreate: '/interventions/create',
   prospectList: '/prospects',
   prospectsCreate: '/prospects/create',
   customerGroupList: '/customer-groups',
   customerGroupCreate: '/customer-groups/create',
   customerGroupEdit: '/customer-groups/:id/edit',
+  // the live page's #group/<id> view
+  customerGroupDetail: '/customer-groups/:id',
   orderList: '/orders',
   orderCreate: '/orders/create',
   orderStats: '/orders/statistics',
@@ -555,6 +566,8 @@ export const ROUTES = {
   projectCreate: '/projects/create',
   projectDashboard: '/projects/dashboard',
   projectGantt: '/projects/gantt',
+  // the live #gantt/<id>: the Gantt tab with a project picked
+  projectGanttProject: '/projects/gantt/:id',
   projectSettings: '/projects/settings',
   projectEdit: '/projects/:id/edit',
   projectList: '/projects',

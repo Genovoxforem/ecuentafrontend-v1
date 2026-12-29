@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useDeleteConstant, useSaveConstant } from '../adminSetup.data'
 import { Building2, ChevronRight, Feather, Palette, Wallet } from 'lucide-react'
 import { useSettingConstants } from '../settingConstants.data'
-import { useAdminModules } from '../adminSetup.data'
+import { useAdminModules, useSetThemeProfile, useThemeProfiles, type ThemeProfileName } from '../adminSetup.data'
+import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import {
   BUILT_IN,
   COLOUR_CODES,
@@ -25,8 +26,8 @@ import {
 // and font" are saved with the key API admin/fapi/const_save.php / const_delete.php into the three constants the live page itself stores
 // (ECUENTA_SINGLE_SIDEBAR_SKIN, ECUENTA_THEME_SKIN_EDIT, ECUENTA_THEME_CUSTOM: type chaine, note "Setup > Modules > Theme", not listed; read on newecuenta
 // 18 Dec 2026). A reset deletes the constant (after a reset on live ECUENTA_THEME_CUSTOM was gone). The two application profiles stay read-only: they
-// are not a constant (Lite also hides menu entries), see BUG-211.
-const NO_STATE = 'Not available: no API gives the state of this profile.'
+// are not a constant (Lite also hides menu entries), see BUG-211. Their state and the Lite counts are read from admin/fapi/theme.php (round 17); a
+// switch posts {action, value} to that file (useSetThemeProfile). The save format is not documented, so the server's refusal is shown if it differs.
 const THEME_NOTE = 'Setup > Modules > Theme'
 const SKIN_NAMES = ['ECUENTA_SINGLE_SIDEBAR_SKIN', 'ECUENTA_THEME_SKIN_EDIT', 'ECUENTA_THEME_CUSTOM']
 const NO_FILTERS = { keyword: '', nature: '', version: '', status: '' }
@@ -63,7 +64,7 @@ function ColourField({ label, value, showLabel = true, onChange }: { label: stri
   )
 }
 
-function ProfileCard({ icon: Icon, title, text, children }: { icon: typeof Feather; title: string; text: string; children: React.ReactNode }) {
+function ProfileCard({ icon: Icon, title, text, on, busy, onToggle, children }: { icon: typeof Feather; title: string; text: string; on: boolean | undefined; busy: boolean; onToggle: () => void; children: React.ReactNode }) {
   return (
     <section className={card}>
       <div className="flex items-start justify-between gap-4">
@@ -76,9 +77,21 @@ function ProfileCard({ icon: Icon, title, text, children }: { icon: typeof Feath
             <p className={`mt-1 ${note}`}>{text}</p>
           </div>
         </div>
-        <span role="switch" aria-checked="mixed" aria-disabled="true" aria-label={title} title={NO_STATE} className="relative mt-1 inline-block h-[18px] w-[38px] shrink-0 cursor-not-allowed rounded-full bg-neutral-300 opacity-60 dark:bg-neutral-600" />
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on === undefined ? 'mixed' : on}
+          aria-label={title}
+          disabled={on === undefined || busy}
+          onClick={onToggle}
+          className={`relative mt-1 inline-block h-[22px] w-[42px] shrink-0 cursor-pointer rounded-full disabled:cursor-not-allowed disabled:opacity-60 ${on ? 'bg-brand' : 'bg-neutral-300 dark:bg-neutral-600'}`}
+        >
+          <span className={`absolute top-[3px] h-4 w-4 rounded-full bg-white shadow transition-all ${on ? 'left-[23px]' : 'left-[3px]'}`} />
+        </button>
       </div>
-      <p className="mt-3 inline-block rounded-full border border-border px-2 py-0.5 text-xs text-text-muted">{NO_STATE}</p>
+      <p className="mt-3 inline-block rounded-full border border-border px-2 py-0.5 text-xs text-text-muted" data-profile-state>
+        {on === undefined ? 'Loading…' : on ? '● On' : '○ Off'}
+      </p>
       {children}
     </section>
   )
@@ -87,6 +100,9 @@ function ProfileCard({ icon: Icon, title, text, children }: { icon: typeof Feath
 export function ThemeSetupTab() {
   const consts = useSettingConstants({}, SKIN_NAMES)
   const { data: modules } = useAdminModules(NO_FILTERS)
+  const { data: profiles } = useThemeProfiles()
+  const setProfile = useSetThemeProfile()
+  const confirm = useConfirm()
   const enabled = (cls: string) => modules?.find((m) => m.className === cls)?.enabled
   const inUse = (consts.value('ECUENTA_SINGLE_SIDEBAR_SKIN') ?? '') as Skin | ''
   const edits = parseSkinEdits(consts.value('ECUENTA_THEME_SKIN_EDIT'))
@@ -156,6 +172,19 @@ export function ThemeSetupTab() {
       setDraftCustom(null)
     }, 'Back to the theme colours.')
   const editCustom = (patch: Partial<{ colours: Partial<Record<CustomKey, string>>; font: string }>) => setDraftCustom({ ...customShown, ...patch })
+  const toggleProfile = async (profile: ThemeProfileName, on: boolean) => {
+    const label = profile === 'lite' ? 'the Lite version menu' : 'the Payroll application'
+    const effect =
+      profile === 'lite'
+        ? on
+          ? `This hides ${profiles?.lite.toHide ?? 'many'} menu entries for this entity (nothing is deleted).`
+          : 'This restores the full menu.'
+        : on
+          ? 'The home page opens the Payroll dashboard and the modules of this profile are activated.'
+          : 'This brings the normal home page back; modules stay active.'
+    if (!(await confirm({ title: on ? 'Switch on?' : 'Switch off?', message: `Switch ${on ? 'on' : 'off'} ${label} for this entity? ${effect}`, variant: 'default' }))) return
+    await run(() => setProfile.mutateAsync({ profile, on }), `${profile === 'lite' ? 'Lite version' : 'Payroll application'} switched ${on ? 'on' : 'off'}. Reload the page to see the menu change.`)
+  }
   const liteAllOn = modules && LITE_CLASSES.every((c) => enabled(c))
   const payOff = PAYROLL_APP_MODULES.filter(([c]) => modules && enabled(c) === false).map(([, l]) => l)
 
@@ -172,8 +201,27 @@ export function ThemeSetupTab() {
           icon={Feather}
           title="Load Default Modules of Lite Version"
           text="Show the menu of the Lite version for this entity: the Lite entries stay, the other entries are hidden. User management, multi-company and setup always stay available. Nothing is deleted — switching it off restores the menu as it was."
+          on={profiles?.lite.on}
+          busy={setProfile.isPending}
+          onToggle={() => profiles && void toggleProfile('lite', !profiles.lite.on)}
         >
-          <p className={`mt-3 ${note}`}>Lite entries kept, protected, entries to hide and modules to activate: not available (no API gives these counts).</p>
+          {profiles && (
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" data-lite-counts>
+              {(
+                [
+                  [profiles.lite.kept, 'Lite entries kept'],
+                  [profiles.lite.protected, 'protected'],
+                  [profiles.lite.toHide, 'entries to hide'],
+                  [profiles.lite.toActivate.length, 'modules to activate'],
+                ] as const
+              ).map(([n, l]) => (
+                <div key={l} className="rounded-lg border border-border px-3 py-2">
+                  <b className="block text-lg text-text">{n}</b>
+                  <span className="text-xs text-text-muted">{l}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <p className={`mt-3 ${note}`}>
             Modules of the Lite top menus: <b className="text-text">{LITE_MODULES}</b>.{liteAllOn ? ' Their modules are already active.' : ''} No module is ever deactivated.
           </p>
@@ -183,10 +231,14 @@ export function ThemeSetupTab() {
           icon={Wallet}
           title="Payroll application"
           text="Use Ecuenta as a payroll application for this entity: the home page opens the Payroll dashboard and Home lists only the payroll-related dashboards (payroll, users, projects, banking, expenses, agenda, mailbox, chat). Switching it off brings everything back; modules stay active."
+          on={profiles?.payapp.on}
+          busy={setProfile.isPending}
+          onToggle={() => profiles && void toggleProfile('payapp', !profiles.payapp.on)}
         >
           <div className="mt-3 grid grid-cols-2 gap-2">
             {PAYROLL_APP_MODULES.map(([cls, label]) => {
-              const on = enabled(cls)
+              // the state the theme API gives for this entity's profile, else the module list
+              const on = profiles?.payapp.modules.find((m) => m.cls === cls)?.active ?? enabled(cls)
               return (
                 <div key={cls} data-module={cls} className="rounded-lg border border-border px-3 py-2">
                   <b className="block text-sm text-text">{label}</b>

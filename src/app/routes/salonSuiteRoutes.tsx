@@ -2,7 +2,7 @@ import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from 're
 import { Navigate, Route } from 'react-router-dom'
 import { RouteBoundary } from '../RouteBoundary'
 import { RouteFallback } from '../../shared/components/RouteFallback'
-import { SALON_NAV } from '../../features/salon/salonNav'
+import { SALON_NAV, SALON_SETUP_PAGES } from '../../features/salon/salonNav'
 import { ROUTES } from '../../routes'
 import { isModuleSwitchedOff } from '../../shared/switchedOffModules'
 
@@ -19,12 +19,11 @@ const SCREENS: Record<string, LazyExoticComponent<ComponentType>> = {
   clients: screen(() => import('../../features/salon/components/SalonClients'), 'SalonClients'),
   services: screen(() => import('../../features/salon/components/SalonServices'), 'SalonServices'),
   products: screen(() => import('../../features/salon/components/SalonProducts'), 'SalonProducts'),
-  staff: screen(() => import('../../features/salon/components/SalonSetupScreens'), 'SalonTeam'),
-  resources: screen(() => import('../../features/salon/components/SalonSetupScreens'), 'SalonResources'),
-  terminals: screen(() => import('../../features/salon/components/SalonSetupScreens'), 'SalonTerminals'),
+  staff: screen(() => import('../../features/salon/components/SalonTeam'), 'SalonTeam'),
+  resources: screen(() => import('../../features/salon/components/SalonResources'), 'SalonResources'),
   settings: screen(() => import('../../features/salon/components/SalonSetupScreens'), 'SalonSettings'),
-  stock: screen(() => import('../../features/salon/components/SalonSetupScreens'), 'SalonStock'),
-  packages: screen(() => import('../../features/salon/components/SalonSetupScreens'), 'SalonPackages'),
+  stock: screen(() => import('../../features/salon/components/SalonStock'), 'SalonStock'),
+  waitlist: screen(() => import('../../features/salon/components/SalonWaitlist'), 'SalonWaitlist'),
   messaging: screen(() => import('../../features/salon/components/SalonMessaging'), 'SalonMessaging'),
   online: screen(() => import('../../features/salon/components/SalonMessaging'), 'SalonOnline'),
   commissions: screen(() => import('../../features/salon/components/SalonCommissions'), 'SalonCommissions'),
@@ -33,7 +32,17 @@ const SCREENS: Record<string, LazyExoticComponent<ComponentType>> = {
   rosters: screen(() => import('../../features/salon/components/SalonRosters'), 'SalonRosters'),
   forms: screen(() => import('../../features/salon/components/SalonRosters'), 'SalonForms'),
   checkout: screen(() => import('../../features/salon/components/SalonFrontDesk'), 'SalonCheckout'),
-  attendance: screen(() => import('../../features/salon/components/SalonFrontDesk'), 'SalonAttendance'),
+  attendance: screen(() => import('../../features/salon/components/SalonAttendance'), 'SalonAttendance'),
+  creditnotes: screen(() => import('../../features/salon/components/SalonCreditNotes'), 'SalonCreditNotes'),
+  customergroups: screen(() => import('../../features/salon/components/SalonCustomerGroups'), 'SalonCustomerGroups'),
+  purchases: screen(() => import('../../features/salon/components/SalonPurchases'), 'SalonPurchases'),
+  bank: screen(() => import('../../features/salon/components/SalonBank'), 'SalonBank'),
+  zra: screen(() => import('../../features/salon/components/SalonZra'), 'SalonZra'),
+  expenses: screen(() => import('../../features/salon/components/SalonExpenses'), 'SalonExpenseReports'),
+  expensetypes: screen(() => import('../../features/salon/components/SalonExpenses'), 'SalonExpenseTypes'),
+  company: screen(() => import('../../features/salon/components/SalonSetupPages'), 'SalonCompany'),
+  invoicesetup: screen(() => import('../../features/salon/components/SalonSetupPages'), 'SalonInvoiceSetup'),
+  adminsetup: screen(() => import('../../features/salon/components/SalonSetupPages'), 'SalonAdminSetup'),
 }
 
 const el = (node: React.ReactNode) => <RouteBoundary>{node}</RouteBoundary>
@@ -44,7 +53,7 @@ const el = (node: React.ReactNode) => <RouteBoundary>{node}</RouteBoundary>
 export const SALON_SCREEN_IDS = Object.keys(SCREENS)
 
 export function salonSuiteRoutes() {
-  const items = SALON_NAV.flatMap((g) => g.items)
+  const items = [...SALON_NAV.flatMap((g) => g.items), ...SALON_SETUP_PAGES]
   return (
     <Route
       path="/salon"

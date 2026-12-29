@@ -557,6 +557,8 @@ export function TopProductsTable({
   onYearChange,
   productHref,
   countLabel = 'Count',
+  total,
+  liveCase,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>
   title: string
@@ -570,9 +572,15 @@ export function TopProductsTable({
   onYearChange?: (year: number) => void
   productHref?: (row: TopProductRow) => string | undefined
   countLabel?: string
+  // with a value, a "Total" row closes the list (the live Sales dashboard, 28 Dec 2026: "Total 3,578.6")
+  total?: number
+  // the live Sales dashboard capitalises the product names like its other table cells ("T001 - Beer")
+  liveCase?: boolean
 }) {
   // the classic bar under each name: the row's share of the top row
   const max = rows.reduce((m, row) => Math.max(m, row.count), 0)
+  // live prints the quantities with thousands separators and the decimals they have ("2,495", "101.5")
+  const qty = (n: number) => (total === undefined ? String(n) : n.toLocaleString('en-US', { maximumFractionDigits: 8 }))
   return (
     <Card className="!p-0 overflow-x-auto">
       <div className="flex items-center justify-between p-4 pb-0">
@@ -594,7 +602,7 @@ export function TopProductsTable({
           <span className="text-xs font-medium rounded-md border border-border px-2 py-1 text-text-muted">{year}</span>
         )}
       </div>
-      {/* the list is the top ten, shown whole as on the classic page: rank, product (with its bar) and quantity, no Total row */}
+      {/* the list is the top ten, shown whole as on the classic page: rank, product (with its bar) and quantity; a Total row when `total` is given */}
       <table data-no-autopage className="w-full text-sm mt-3">
         <thead>
           <tr className="text-left text-xs text-text-faint uppercase tracking-wide border-y border-border bg-surface">
@@ -620,7 +628,7 @@ export function TopProductsTable({
           {rows.map((row, i) => (
             <tr key={row.product} className="border-b border-border">
               <td className="px-4 py-3 text-text-faint tabular-nums">{i + 1}</td>
-              <td className="px-4 py-3 text-text-muted normal-case">
+              <td className={`px-4 py-3 text-text-muted ${liveCase ? '' : 'normal-case'}`}>
                 {productHref?.(row) ? (
                   <Link to={productHref(row)!} className="text-text-muted hover:text-brand hover:underline">
                     {row.product}
@@ -632,9 +640,16 @@ export function TopProductsTable({
                   <div className="h-full rounded-full bg-brand" style={{ width: `${max > 0 ? Math.round((row.count / max) * 100) : 0}%` }} />
                 </div>
               </td>
-              <td className="px-4 py-3 text-right text-text!">{row.count}</td>
+              <td className="px-4 py-3 text-right text-text!">{qty(row.count)}</td>
             </tr>
           ))}
+          {total !== undefined && (
+            <tr className="font-semibold">
+              <td className="px-4 py-3" />
+              <td className="px-4 py-3 text-text">Total</td>
+              <td className="px-4 py-3 text-right text-text!">{qty(total)}</td>
+            </tr>
+          )}
         </tbody>
       </table>
     </Card>

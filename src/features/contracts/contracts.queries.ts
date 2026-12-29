@@ -90,6 +90,28 @@ const contractsListQuery = queryOptions({
   staleTime: 1000 * 30,
 })
 
+// The ids of the contracts that pass the report's server-side filters (contrat/fapi/list.php search_user / search_product_category /
+// commercial_techsup_id, round 20). null = none of them is set. newecuenta has no contract, so the filtering itself could not be seen.
+export function useContractIdsFiltered(f: { user: string; tag: string; techRep: string }) {
+  const active = !!(f.user || f.tag || f.techRep)
+  return useQuery({
+    queryKey: ['contracts', 'list', 'filtered', f],
+    queryFn: async ({ signal }) => {
+      const params = {
+        limit: LIST_PAGE_SIZE,
+        search_user: f.user ? Number(f.user) : undefined,
+        search_product_category: f.tag ? Number(f.tag) : undefined,
+        commercial_techsup_id: f.techRep ? Number(f.techRep) : undefined,
+      }
+      const first = await fetchContracts({ page: 1, ...params }, signal)
+      const rest = await Promise.all(Array.from({ length: Math.max(0, first.pagination.pages - 1) }, (_, i) => fetchContracts({ page: i + 2, ...params }, signal)))
+      return new Set([first, ...rest].flatMap((page) => page.items).map((c) => String(c.id)))
+    },
+    enabled: active,
+    staleTime: 1000 * 30,
+  })
+}
+
 export function useContractsList() {
   const query = useQuery(contractsListQuery)
   return { data: query.data, isError: query.isError, isLoading: query.isLoading, error: query.error, refetch: query.refetch }

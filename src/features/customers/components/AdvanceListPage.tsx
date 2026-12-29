@@ -61,7 +61,7 @@ export function AdvanceListPage() {
         )}
 
         {isLoading && (
-          <Card className="items-center justify-center gap-2 py-10 text-center">
+          <Card className="!h-auto items-center justify-center gap-2 py-10 text-center">
             <Loader2 size={20} className="animate-spin text-brand" />
             <p className="text-sm text-text-faint">Loading real advance payments…</p>
           </Card>

@@ -8,6 +8,8 @@ const CustomerCreateModule = lazy(() => import('../../modules/customers/Customer
 const CustomerEditModule = lazy(() => import('../../modules/customers/CustomerEditModule').then((m) => ({ default: m.CustomerEditModule })))
 const CustomerDetailModule = lazy(() => import('../../modules/customers/CustomerDetailModule').then((m) => ({ default: m.CustomerDetailModule })))
 const AdvanceListModule = lazy(() => import('../../modules/customers/AdvanceListModule').then((m) => ({ default: m.AdvanceListModule })))
+const CustomerInformationModule = lazy(() => import('../../modules/customers/CustomerInformationModule').then((m) => ({ default: m.CustomerInformationModule })))
+const CustomerMarginsPage = lazy(() => import('../../features/customers/components/CustomerMarginsPage').then((m) => ({ default: m.CustomerMarginsPage })))
 const ProspectsListModule = lazy(() => import('../../modules/customers/ProspectsListModule').then((m) => ({ default: m.ProspectsListModule })))
 const ProspectCreateModule = lazy(() => import('../../modules/customers/ProspectCreateModule').then((m) => ({ default: m.ProspectCreateModule })))
 const CustomerGroupListModule = lazy(() => import('../../modules/customers/CustomerGroupListModule').then((m) => ({ default: m.CustomerGroupListModule })))
@@ -63,6 +65,22 @@ export function customersRoutes() {
         }
       />
       <Route
+        path={ROUTES.customerCard}
+        element={
+          <RouteBoundary>
+            <CustomerInformationModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.customerMargins}
+        element={
+          <RouteBoundary>
+            <CustomerMarginsPage />
+          </RouteBoundary>
+        }
+      />
+      <Route
         path={ROUTES.prospectList}
         element={
           <RouteBoundary>
@@ -96,6 +114,14 @@ export function customersRoutes() {
       />
       <Route
         path={ROUTES.customerGroupEdit}
+        element={
+          <RouteBoundary>
+            <CustomerGroupListModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
+        path={ROUTES.customerGroupDetail}
         element={
           <RouteBoundary>
             <CustomerGroupListModule />

@@ -1,4 +1,5 @@
 import { useQuery, useMutation } from '@tanstack/react-query'
+import { fapi } from '../../api/axios'
 import { fapiGet, fapiPost } from '../../api/fapiEnvelope'
 
 export interface ZraSyncStat {
@@ -192,7 +193,6 @@ export function useZraServerStatus() {
 // each endpoint lists (read live on newecuenta, 4 Dec 2026); a real ZRA answer was not seen (the first real call is the owner's live test).
 type ZraRow = Record<string, string | number | null | undefined>
 const zs = (v: unknown) => (v == null ? '' : String(v))
-const zn = (v: unknown) => (v == null || v === '' ? null : Number(v))
 
 // custom/zra/fapi/saleszralistajax.php (API #510): ZRA's receipt of one invoice, {cisInvcNo} (the invoice ref) -> receipt {invoice_number,
 // receipt_number, receipt_date, internal_data, receipt_signature, sdc_id, mrc_number, qr_code_url}, null where the classic prints N/A.
@@ -263,132 +263,63 @@ export function useZraCustomerLookup() {
 
 // ZRA Item Details and RRP Item Details are read through their own data calls (zraItems.data.ts); the old readers of the embedded gateway answer were removed on 30 Nov 2026.
 
-// custom/zra/fapi/rvat_agent.php (API #508): POST {last_req_dt} (default the ZRA_lastReqDt setting) -> the 10 classic columns, in the classic
-// table order.
-export interface ZraPrincipal {
-  id: string
-  tpin: string
-  tin: string
-  name: string
-  address: string
-  email: string
-  telephone: string
-  registerDate: string
-  modifyDate: string
-  accountNo: string
+// custom/zra/fapi/rvat_agent.php (API #508): POST {last_req_dt} (empty = the ZRA_lastReqDt setting) asks ZRA's /trnsSales/selectPrincipals (a read
+// at ZRA) and answers {request {last_req_dt}, zra {ok, code, message, status, result_dt}, columns [{key, label}], items, totals {count}}. Read on
+// newecuenta 28 Dec 2026 (one approved POST, as the live page sends when it opens): last_req_dt 20231215000000, ZRA 001 "There is no search result",
+// 0 items, the 10 columns id / tpin / tin / name / address / email / telephone / register_date / modify_date / account_no.
+export type ZraPrincipalRow = Record<string, string>
+export interface ZraPrincipalsAnswer {
+  lastReqDt: string
+  zra: { ok: boolean; code: string; message: string } | null
+  columns: Array<{ key: string; label: string }>
+  items: ZraPrincipalRow[]
 }
-interface ZraGatewayAnswer {
-  zra?: { code?: string | null; message?: string | null } | null
+interface ZraPrincipalsRaw {
+  request?: { last_req_dt?: string | null } | null
+  zra?: { ok?: boolean; code?: string | null; message?: string | null } | null
+  columns?: Array<{ key: string; label: string }>
   items?: ZraRow[]
 }
-export function useZraPrincipals(lastReqDt?: string) {
-  return useQuery({
-    queryKey: ['zra', 'principals', lastReqDt ?? ''],
-    queryFn: async (): Promise<{ resultCode: string | null; resultMessage: string | null; items: ZraPrincipal[] }> => {
-      const d = await fapiPost<ZraGatewayAnswer>('/custom/zra/fapi/rvat_agent.php', lastReqDt ? { last_req_dt: lastReqDt } : {})
-      return {
-        resultCode: d.zra?.code ?? null,
-        resultMessage: d.zra?.message ?? null,
-        items: (d.items ?? []).map((r) => ({
-          id: zs(r.id),
-          tpin: zs(r.tpin),
-          tin: zs(r.tin),
-          name: zs(r.name),
-          address: zs(r.address),
-          email: zs(r.email),
-          telephone: zs(r.telephone),
-          registerDate: zs(r.register_date),
-          modifyDate: zs(r.modify_date),
-          accountNo: zs(r.account_no),
-        })),
-      }
-    },
-    staleTime: 1000 * 30,
-    retry: false,
-  })
-}
-
-// custom/zra/fapi/stocklist.php (API #509): POST (no body) -> one row per item code as the classic page groups them (S No, quantity and
-// supply amount summed), details = the "View More" rows. The units, price and VAT category of a row are its first detail's.
-export interface ZraStockMovementDetail {
-  sno: number
-  sarNo: string
-  occurrenceDate: string
-  itemSeq: number | null
-  itemCode: string
-  itemClassCode: string
-  itemName: string
-  packageUnit: string
-  package: number | null
-  quantityUnit: string
-  quantity: number | null
-  price: number | null
-  supplyAmount: number | null
-  totalDiscountAmount: number | null
-  taxableAmount: number | null
-  vat: string
-  vatAmount: number | null
-  totalAmount: number | null
-}
-export interface ZraStockListItem {
-  sno: number
-  itemCode: string
-  itemClassCode: string
-  itemName: string
-  packageUnit: string
-  quantityUnit: string
-  quantity: number
-  price: number | null
-  supplyAmount: number
-  vat: string
-  details: ZraStockMovementDetail[]
-}
-export function mapZraStockRow(r: ZraRow & { details?: ZraRow[] }): ZraStockListItem {
-  const details = (r.details ?? []).map((x, i) => ({
-    sno: Number(x.sno) || i + 1,
-    sarNo: zs(x.sar_no),
-    occurrenceDate: zs(x.occurrence_date),
-    itemSeq: zn(x.item_seq),
-    itemCode: zs(x.item_code),
-    itemClassCode: zs(x.item_class_code),
-    itemName: zs(x.item_name),
-    packageUnit: zs(x.pkg_unit_code),
-    package: zn(x.pkg),
-    quantityUnit: zs(x.qty_unit_code),
-    quantity: zn(x.qty),
-    price: zn(x.price),
-    supplyAmount: zn(x.supply_amount),
-    totalDiscountAmount: zn(x.total_discount_amount),
-    taxableAmount: zn(x.taxable_amount),
-    vat: zs(x.vat_category_code),
-    vatAmount: zn(x.vat_amount),
-    totalAmount: zn(x.total_amount),
-  }))
-  const first = details[0]
+export async function fetchZraPrincipals(lastReqDt?: string): Promise<ZraPrincipalsAnswer> {
+  const d = await fapiPost<ZraPrincipalsRaw>('/custom/zra/fapi/rvat_agent.php', lastReqDt ? { last_req_dt: lastReqDt } : {})
   return {
-    sno: Number(r.sno) || 0,
-    itemCode: zs(r.item_code),
-    itemClassCode: zs(r.item_class_code),
-    itemName: zs(r.item_name),
-    packageUnit: first?.packageUnit ?? '',
-    quantityUnit: first?.quantityUnit ?? '',
-    quantity: Number(r.qty) || 0,
-    price: first?.price ?? null,
-    supplyAmount: Number(r.supply_amount) || 0,
-    vat: first?.vat ?? '',
-    details,
+    lastReqDt: zs(d.request?.last_req_dt) || lastReqDt || '',
+    zra: d.zra ? { ok: d.zra.ok === true, code: zs(d.zra.code), message: zs(d.zra.message) } : null,
+    columns: d.columns ?? [],
+    items: (d.items ?? []).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, zs(v)]))),
   }
 }
-export function useZraStockList() {
-  return useQuery({
-    queryKey: ['zra', 'stock-list'],
-    queryFn: async (): Promise<{ resultCode: string | null; resultMessage: string | null; items: ZraStockListItem[] }> => {
-      const d = await fapiPost<{ zra?: { code?: string | null; message?: string | null } | null; items?: Array<ZraRow & { details?: ZraRow[] }> }>('/custom/zra/fapi/stocklist.php', {})
-      return { resultCode: d.zra?.code ?? null, resultMessage: d.zra?.message ?? null, items: (d.items ?? []).map(mapZraStockRow) }
-    },
-    staleTime: 1000 * 30,
-    retry: false,
-  })
+export function useZraPrincipals(lastReqDt?: string) {
+  return useQuery({ queryKey: ['zra', 'principals', lastReqDt ?? ''], queryFn: () => fetchZraPrincipals(lastReqDt), staleTime: 1000 * 30, retry: false })
+}
+
+// CSV / PDF of the rows on screen, as the live ZRA lookup pages (custom/zra/js/zra-pages.js exportLocal): POST custom/zra/fapi/zra_rows_export.php
+// {format, title, subtitle, columns (labels), rows (arrays)} answers the file. Not run on newecuenta (ZRA returned no principals to export).
+export async function exportZraRows(format: 'csv' | 'pdf', title: string, subtitle: string, columns: string[], rows: string[][]): Promise<void> {
+  let res
+  try {
+    res = await fapi.post<Blob>('/custom/zra/fapi/zra_rows_export.php', { format, title, subtitle, columns, rows }, { responseType: 'blob', timeout: 120000 })
+  } catch (e) {
+    const data = (e as { response?: { data?: unknown; status?: number } }).response?.data
+    let message = ''
+    if (data instanceof Blob) {
+      try {
+        message = (JSON.parse(await data.text()) as { message?: string }).message ?? ''
+      } catch {
+        // not JSON
+      }
+    }
+    throw new Error(message || `Export failed (HTTP ${(e as { response?: { status?: number } }).response?.status ?? '?'})`)
+  }
+  const name = /filename="?([^";]+)"?/.exec(String(res.headers?.['content-disposition'] ?? ''))?.[1] ?? `export.${format}`
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000)
 }
 
 // The dashboard's "ZRA Monitor" tab is an iframe onto the ZRA server monitor, whose address is the setting ZRA_App_url (https://zra.vxmserver.com on newecuenta, the

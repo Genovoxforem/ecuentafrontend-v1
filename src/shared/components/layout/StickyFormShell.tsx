@@ -73,6 +73,7 @@ export function StickyFormShell({
   footerBar,
   scrollsInternally = false,
   wizard: wizardProp,
+  canLeaveStep,
   children,
 }: {
   header: ReactNode
@@ -100,6 +101,8 @@ export function StickyFormShell({
   scrollsInternally?: boolean
   // Splits the form into steps: shows a step indicator in the header, Back/Next in the footer, and the page's own footerRight (the submit action) only on the last step.
   wizard?: WizardStepDef[]
+  // Optional check run when Next is pressed on step `step` (and before jumping forward on the stepper): false keeps the user on that step.
+  canLeaveStep?: (step: number) => boolean
   children: ReactNode
 }) {
   const [step, setStep] = useState(0)
@@ -109,7 +112,11 @@ export function StickyFormShell({
   const compact = usesBlueLayout(theme)
   const hasFooter = footerLeft != null || footerRight != null || wizard != null
   const isLast = !wizard || step >= wizard.length - 1
-  const stepper = wizard && <WizardStepper steps={wizard} step={step} onStep={setStep} />
+  const goTo = (target: number) => {
+    if (canLeaveStep) for (let s = step; s < target; s++) if (!canLeaveStep(s)) return
+    setStep(target)
+  }
+  const stepper = wizard && <WizardStepper steps={wizard} step={step} onStep={goTo} />
   const navBtn = 'flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm font-medium text-text hover:bg-surface-hover'
   const footerRightNode = !wizard ? footerRight : (
     <>
@@ -119,7 +126,7 @@ export function StickyFormShell({
         </button>
       )}
       {isLast ? footerRight : (
-        <button type="button" onClick={() => setStep((n) => n + 1)} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
+        <button type="button" onClick={() => goTo(step + 1)} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
           Next: {wizard[step + 1].title} <ChevronRight size={14} />
         </button>
       )}

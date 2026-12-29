@@ -1,17 +1,73 @@
+import { fapiGet } from '../../api/fapiEnvelope'
 import type { UnreadAlertItem } from './notifications.data'
 
 // The live "Desktop Notification" prompt and the pop-up for a new notification, ported from the classic
-// /theme/common/js/ecnotif-v1.js (read on newecuenta, 17 Dec 2026). Same rules, same storage keys:
-//  - the prompt shows while the browser permission is still "default" and it is not snoozed;
+// /theme/common/js/ecnotif-v1.js (read on newecuenta, 17 and 29 Dec 2026). Same rules, same storage keys:
+//  - the engine switch, its browser channel and poll_seconds come from core/fapi/notifications.php?action=config,
+//    the user's prefs (browser, quiet hours) from ?action=prefs_get (BUG-246; live reads both with action=bootstrap);
+//  - the prompt shows while the browser permission is still "default", the engine and its browser channel are on,
+//    the user pref browser is not off and it is not snoozed;
 //  - ENABLE asks the browser, NOT NOW (or any answer) hides it for 30 days in localStorage;
-//  - every POLL_MS while the tab is visible the unread count is read; when it goes up, the newest unread
-//    item pops up once (OS notification when allowed, else a card in the page for 9 s).
-// Not in the JSON yet (BUG-246): the server switch + poll seconds (config), the user's prefs (browser / quiet
-// hours) and prefs_save. POLL_MS is the poll_seconds live answered on 17 Dec 2026 (120).
+//  - every poll_seconds while the tab is visible the unread count is read; when it goes up, the newest unread
+//    item pops up once (OS notification when allowed, else a card in the page for 9 s), unless the user pref
+//    browser is off or it is inside the quiet hours.
+// Not wired: live's prefs_save browser=1 after ENABLE (a write; one approved test first).
 
 export const PROMPT_SNOOZE_MS = 30 * 86_400_000
-export const POLL_MS = 120_000
 export const TOAST_MS = 9_000
+
+export interface NotifEngine {
+  enabled?: boolean
+  poll_seconds?: number | string
+  channels?: { browser?: boolean }
+}
+export interface NotifPrefs {
+  browser?: boolean
+  quiet_from?: string
+  quiet_to?: string
+}
+
+// Live _notifBootstrap: both reads; a failed read leaves that part empty, as live does.
+export async function loadNotifSetup(): Promise<{ engine: NotifEngine | null; prefs: NotifPrefs | null }> {
+  const [cfg, pr] = await Promise.allSettled([
+    fapiGet<{ engine?: NotifEngine }>('/core/fapi/notifications.php', { action: 'config' }),
+    fapiGet<{ prefs?: NotifPrefs }>('/core/fapi/notifications.php', { action: 'prefs_get' }),
+  ])
+  return {
+    engine: cfg.status === 'fulfilled' ? cfg.value.engine ?? null : null,
+    prefs: pr.status === 'fulfilled' ? pr.value.prefs ?? null : null,
+  }
+}
+
+// _notifInitDesktop: poll_seconds, 300 when missing or outside 30-600.
+export function pollMs(engine: NotifEngine | null): number {
+  let secs = engine?.poll_seconds ? parseInt(String(engine.poll_seconds), 10) : 300
+  if (Number.isNaN(secs) || secs < 30 || secs > 600) secs = 300
+  return secs * 1000
+}
+
+// _notifShowDesktopPrompt (without the permission and snooze checks, done by the caller).
+export function promptAllowed(engine: NotifEngine | null, prefs: NotifPrefs | null): boolean {
+  if (!engine || !engine.enabled || !engine.channels || !engine.channels.browser) return false
+  return !(prefs && prefs.browser === false)
+}
+
+// _notifQuietNow: quiet_from / quiet_to as HH:MM, the range may pass midnight.
+export function quietNow(prefs: NotifPrefs | null, now = new Date()): boolean {
+  if (!prefs || !prefs.quiet_from || !prefs.quiet_to) return false
+  const mins = now.getHours() * 60 + now.getMinutes()
+  const f = prefs.quiet_from.split(':')
+  const t = prefs.quiet_to.split(':')
+  const from = +f[0] * 60 + +f[1]
+  const to = +t[0] * 60 + +t[1]
+  return from <= to ? mins >= from && mins < to : mins >= from || mins < to
+}
+
+// _notifFireBrowser's first two checks.
+export function popupAllowed(engine: NotifEngine | null, prefs: NotifPrefs | null, now = new Date()): boolean {
+  if (!prefs || !prefs.browser || quietNow(prefs, now)) return false
+  return !(engine && engine.channels && engine.channels.browser === false)
+}
 
 export const promptKey = (userId: string, entity: string) => `ec_desktop_notif_${userId}_${entity}`
 export const shownKey = (userId: string, itemId: string) => `ec-notification-${userId}-${itemId}`

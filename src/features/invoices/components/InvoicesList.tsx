@@ -27,7 +27,19 @@ const TABS: StatusTab[] = [
 const TAB_NAMES: Record<string, string> = { '0': 'draft', '1': 'validated', '8': 'paid', '9': 'unpaid', '3': 'abandoned' }
 const URL_STATUS: Record<string, string> = { '0': '0', '1': '1', '2': '8', '3': '3' }
 
-const CONTROL = 'rounded-md border border-input-border bg-input-bg px-2 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
+const CHIP = 'inline-block whitespace-nowrap rounded-full border border-warning-fg/40 bg-warning-bg px-2 py-px text-[0.72rem] font-bold text-warning-fg hover:underline'
+
+const CONTROL ='rounded-md border border-input-border bg-input-bg px-2 py-1.5 text-sm text-text focus:outline-none focus:ring-2 focus:ring-brand/30'
+
+// The status pill colours of the classic list (badge-status0/1/6, read on newecuenta 28 Dec 2026): Draft grey with an outline, Not paid amber,
+// Paid blue on grey. Started keeps its green; any other wording keeps the plain grey pill (not seen on live yet).
+function statusPill(r: InvoiceRow): string {
+  if (r.statusLabel === 'Started') return 'border-transparent bg-success-bg text-success-fg'
+  if (r.rawStatut === 0) return 'border-text-muted/70 bg-surface-hover text-text-muted'
+  if (r.rawStatut === 1) return 'border-transparent bg-warning-bg text-warning-fg'
+  if (r.rawStatut === 2 && r.paid) return 'border-border bg-surface-hover text-brand'
+  return 'border-transparent bg-surface-hover text-text-muted'
+}
 
 function daysLate(dueDate: string): number {
   const [m, d, y] = dueDate.split('/').map(Number)
@@ -99,16 +111,35 @@ export function InvoicesList({ defaultTab = '' }: { defaultTab?: string }) {
         sort: true,
         fit: true,
         cell: (r) => (
-          <span className="inline-flex items-center gap-1.5">
-            <Link to={ROUTES.invoiceDetail.replace(':id', String(r.id))} className="text-brand hover:underline">
-              {r.ref}
-            </Link>
-            {isOverdue(r) && (
-              <span title={`Overdue by ${daysLate(r.dueDate)} days`} aria-label="Late">
-                <TriangleAlert size={14} className="text-danger" />
-              </span>
+          <>
+            <span className="inline-flex items-center gap-1.5">
+              <Link to={ROUTES.invoiceDetail.replace(':id', String(r.id))} className="text-brand hover:underline">
+                {r.ref}
+              </Link>
+              {isOverdue(r) && (
+                <span title={`Overdue by ${daysLate(r.dueDate)} days`} aria-label="Late">
+                  <TriangleAlert size={14} className="text-danger" />
+                </span>
+              )}
+            </span>
+            {/* The live list's chips (badge-subtle theme-warning): the invoice a credit note corrects, and the credit notes booked on an invoice. */}
+            {r.creditOf && (
+              <div className="mt-0.5">
+                <Link to={ROUTES.invoiceDetail.replace(':id', String(r.creditOf.id))} title={`Credit note issued against ${r.creditOf.ref}`} className={CHIP}>
+                  ↩ {r.creditOf.ref}
+                </Link>
+              </div>
             )}
-          </span>
+            {r.creditNotes.length > 0 && (
+              <div className="mt-0.5 flex flex-wrap gap-1">
+                {r.creditNotes.map((c) => (
+                  <Link key={c.id} to={ROUTES.invoiceDetail.replace(':id', String(c.id))} title={`${r.creditNotes.length} credit note${r.creditNotes.length === 1 ? '' : 's'} booked on this invoice`} className={CHIP}>
+                    CN {c.ref}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </>
         ),
       },
       { key: 'invoiceNo', header: 'Invoice No', sort: true, value: (r) => r.invoiceNo, cell: (r) => r.invoiceNo || '-' },
@@ -185,7 +216,7 @@ export function InvoicesList({ defaultTab = '' }: { defaultTab?: string }) {
         value: (r) => r.statusLabel,
         cell: (r) => (
           <>
-            <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-medium ${r.statusLabel === 'Started' ? 'bg-success-bg text-success-fg' : 'bg-surface-hover text-text-muted'}`}>{r.statusLabel}</span>
+            <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusPill(r)}`}>{r.statusLabel}</span>
             {r.currency && <div className="mt-0.5 text-xs text-text-faint">Currency: {r.currency}</div>}
           </>
         ),
@@ -267,6 +298,9 @@ export function InvoicesList({ defaultTab = '' }: { defaultTab?: string }) {
           onRetry={() => void refetch()}
           getRowId={(r) => String(r.id)}
           initialQuery={{ sort: 'invoiceDate', dir: 'desc' }}
+          // live compta/facture/list.php (28 Dec 2026, the Abandoned tab with no rows)
+          emptyTitle="No invoice"
+          emptyText="Adjust the filters or create a new invoice."
           resetKey={`${tab}|${zra}|${due}|${dateFrom}|${dateTo}|${customerId ?? ''}`}
           searchPlaceholder="Search ref, customer, invoice no, amount…"
           searchMatch={(r, q) => matchesView(r, { search: q, dateFrom: '', dateTo: '', customerId: null })}
@@ -293,12 +327,13 @@ export function InvoicesList({ defaultTab = '' }: { defaultTab?: string }) {
                 <option value="overdue">Overdue</option>
                 <option value="notdue">Not yet due</option>
               </select>
-              <label className="flex items-center gap-1.5 text-xs text-text-muted">
-                From
+              {/* live: "Invoice date from" / "Invoice date to" over the boxes */}
+              <label className="flex flex-col gap-0.5 text-xs text-text-muted">
+                Invoice date from
                 <input type="date" aria-label="Invoice date from" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className={CONTROL} />
               </label>
-              <label className="flex items-center gap-1.5 text-xs text-text-muted">
-                To
+              <label className="flex flex-col gap-0.5 text-xs text-text-muted">
+                Invoice date to
                 <input type="date" aria-label="Invoice date to" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className={CONTROL} />
               </label>
             </>

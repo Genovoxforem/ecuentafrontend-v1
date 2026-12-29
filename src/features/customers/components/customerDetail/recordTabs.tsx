@@ -6,6 +6,7 @@ import { LegacyLoadingCard, LegacyErrorCard } from '../../../products/components
 import { useSaveCustomerNotes, useUploadCustomerDocument, useAddCustomerNotification, type CustomerProfile } from '../../customerDetail.queries'
 import { useCustomerContacts, useCustomerPricingGroups, useCustomerDocuments, useCustomerNotifications, stripBackendPrefix } from '../../customerDetailTabs.queries'
 import { StickyTabHead, TabTitle } from './CustomerDetailShared'
+import { BackendFileLink } from '../../../../shared/components/BackendFileLink'
 
 // societe/api/notes.php — real, editable Public/Private notes (confirmed by
 // reading that file directly: Societe::update_note() under the hood, real
@@ -211,9 +212,9 @@ export function DocumentsTab({ socid }: { socid: string | undefined }) {
           <ul className="divide-y divide-border mb-4">
             {data.documents.map((doc) => (
               <li key={doc.name} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <a href={stripBackendPrefix(doc.download_url)} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline truncate">
+                <BackendFileLink href={stripBackendPrefix(doc.download_url)} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline truncate">
                   {doc.name}
-                </a>
+                </BackendFileLink>
                 <span className="text-text-faint shrink-0 flex items-center gap-3">
                   <span>{doc.size}</span>
                   <span>{doc.date}</span>

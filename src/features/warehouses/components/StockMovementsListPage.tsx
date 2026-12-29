@@ -11,8 +11,8 @@ import { fetchAllMovements, useWorkspaceMovements, type MovementFigures, type Mo
 
 // The Movements tab of the live Warehouse Workspace: nine figures, the filters, and the movements (the current month unless "All dates").
 // The row tick boxes with "Update to ZRA" come from the classic full list (movement_list.php); the workspace tab itself has none.
-const CONTROL = 'rounded-md border border-input-border bg-input-bg px-2 py-1.5 text-sm text-text'
-const BUTTON = 'inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text hover:bg-surface-hover'
+const CONTROL = 'h-[32px] rounded-md border border-input-border bg-input-bg px-2 text-sm text-text'
+const BUTTON = 'inline-flex h-[32px] items-center gap-1.5 rounded-md border border-border px-3 text-sm font-medium text-text hover:bg-surface-hover'
 
 const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const monthFilters = (): MovementFilters => {
@@ -177,7 +177,7 @@ export function StockMovementsListPage() {
   }, [rows, selected, showLots, showZra])
 
   const pick = (label: string, value: string, key: 'warehouse' | 'product' | 'type' | 'user', entries: Array<[string, string]>) => (
-    <select aria-label={label} value={value} onChange={(e) => change({ [key]: e.target.value })} className={`${CONTROL} max-w-48`}>
+    <select aria-label={label} value={value} onChange={(e) => change({ [key]: e.target.value })} className={`${CONTROL} max-w-40`}>
       {entries.map(([v, text]) => (
         <option key={v} value={v}>{text}</option>
       ))}
@@ -219,11 +219,11 @@ export function StockMovementsListPage() {
             {pick('Product', filters.product, 'product', [['', 'All products'], ...(options?.products ?? []).map((p): [string, string] => [String(p.id), `${p.ref} - ${p.label}`])])}
             {pick('Type', filters.type, 'type', [['', 'All types'], ['in', 'All inputs'], ['out', 'All outputs'], ...(data?.movement_types ?? []).map((t, i): [string, string] => [String(i), t.label])])}
             {pick('User', filters.user, 'user', [['', 'All users'], ...(options?.users ?? []).map((u): [string, string] => [String(u.id), u.name])])}
-            <input aria-label="Inventory code" placeholder="Inventory code" list="movement-codes" value={filters.code} onChange={(e) => change({ code: e.target.value })} className={`${CONTROL} w-40`} />
+            <input aria-label="Inventory code" placeholder="Inventory code" list="movement-codes" value={filters.code} onChange={(e) => change({ code: e.target.value })} className={`${CONTROL} w-36`} />
             <datalist id="movement-codes">{(options?.inventory_codes ?? []).map((c) => <option key={c} value={c} />)}</datalist>
             {showLots && (
               <>
-                <input aria-label="Lot / serial" placeholder="Lot / serial" list="movement-lots" value={filters.lot} onChange={(e) => change({ lot: e.target.value })} className={`${CONTROL} w-36`} />
+                <input aria-label="Lot / serial" placeholder="Lot / serial" list="movement-lots" value={filters.lot} onChange={(e) => change({ lot: e.target.value })} className={`${CONTROL} w-32`} />
                 <datalist id="movement-lots">{(options?.lots ?? []).map((c) => <option key={c} value={c} />)}</datalist>
               </>
             )}

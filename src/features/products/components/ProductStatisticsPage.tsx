@@ -82,7 +82,9 @@ export function StatMiniChart({ series, color, labels, title, height = 140 }: { 
 export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; title?: string }) {
   const currentYear = new Date().getFullYear()
   const [tab, setTab] = useState<'chart' | 'popularity'>('chart')
-  const [type, setType] = useState<0 | 1>(initialType)
+  // live (product/stats/card.php?id=all, read 28 Dec 2026): the Type select starts with a blank choice (-1 = products and services: 3,620.6 units on
+  // customer invoices for 2026, the same as global_stats.php without a type); the menu opens it on type 0 / 1, as the two app routes do
+  const [type, setType] = useState<0 | 1 | -1>(initialType)
   const [draft, setDraft] = useState<{ categoryId: number; year: number }>({ categoryId: 0, year: currentYear })
   const [filters, setFilters] = useState<ProductStatsFilters>({ mode: 'byunit', year: currentYear, categoryId: 0 })
   const { data, isLoading, isError, error, refetch, isFetching } = useProductStatistics(type, filters)
@@ -137,7 +139,8 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] items-end gap-3">
               <label className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-text-faint">Products and Services</span>
-                <select value={type} onChange={(e) => setType(Number(e.target.value) as 0 | 1)} className={selectCls}>
+                <select value={type} onChange={(e) => setType(Number(e.target.value) as 0 | 1 | -1)} className={selectCls}>
+                  <option value={-1} />
                   <option value={0}>Product</option>
                   <option value={1}>Service</option>
                 </select>
@@ -194,13 +197,6 @@ export function ProductStatisticsPage({ type: initialType }: { type: 0 | 1; titl
             ))}
           </div>
 
-          {data && (
-            <p className="flex items-center gap-1.5 text-xs text-text-faint">
-              <Info size={13} className="shrink-0" />
-              Period: {data.periodLabel}
-              {data.covers !== null && ` · covers ${data.covers} ${type === 1 ? 'service' : 'product'}${data.covers === 1 ? '' : 's'}`}
-            </p>
-          )}
           </div>
 
           {isError && <LegacyErrorCard title="Couldn't load statistics" message={error instanceof Error ? error.message : 'Unknown error.'} onRetry={() => refetch()} />}

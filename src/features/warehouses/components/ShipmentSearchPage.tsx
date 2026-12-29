@@ -356,7 +356,11 @@ function ShipmentCreatedTab() {
                           <span className="text-text-faint">—</span>
                         )}
                       </td>
-                      <td className="px-3 py-2 text-text!">{s.ref}</td>
+                      <td className="px-3 py-2">
+                        <Link to={ROUTES.shipmentCard.replace(':id', String(s.id))} className="text-brand hover:underline">
+                          {s.ref}
+                        </Link>
+                      </td>
                       <td className="px-3 py-2">
                         {s.socid ? (
                           <Link to={ROUTES.customerDetail.replace(':id', String(s.socid))} className="text-brand hover:underline">

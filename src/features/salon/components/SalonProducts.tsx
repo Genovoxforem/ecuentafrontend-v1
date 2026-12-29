@@ -1,11 +1,15 @@
 import { useState } from 'react'
-import { Download, Search } from 'lucide-react'
+import { Download, Plus, Search, Tag as TagIcon, Upload } from 'lucide-react'
+import { salonGet } from '../salon.api'
 import { useSalonQuery } from '../salon.queries'
-import { Empty, Field, Panel, SALON_BTN, SALON_INPUT, SalonModal, SalonPager, ScreenHead, TD, TDR, TH, THR, downloadCsv, fmtDT, money, qtyFmt, useDebounced } from './SalonUi'
+import { SalonCategoryManager, type ServiceCategory } from './SalonCategories'
+import { useSalonRight } from './SalonPickers'
+import { SALON_BTN_PRIMARY, Empty, Field, Panel, SALON_BTN, SALON_INPUT, SalonModal, SalonPager, ScreenHead, TD, TDR, TH, THR, downloadCsv, fmtDT, money, qtyFmt, useDebounced } from './SalonUi'
 
 // Salon & Spa > Products (classic #/products, titled "Products & stock"): the salon's retail products with their stock read live from the Ecuenta stock
 // (action=productList: filters, sort, paging, KPI tiles that double as the stock filter) and the stock movements of one product (action=productMovements).
-// Read-only here: New product, Edit, View and Categories are not wired yet.
+// Wired: Categories (serviceCategorySave / serviceCategoryDelete, the same window as Services) and Export CSV (every page of the filter, like the live app).
+// Bulk upload, New product, View and Edit are shown but not wired: the live product form posts to Ecuenta's own product page and registers the item with ZRA.
 interface Product {
   id: number
   ref: string
@@ -71,7 +75,7 @@ function ProductMovements({ id, warehouses, onClose }: { id: number; warehouses:
             disabled={!d || !d.items.length}
             onClick={() => d && p && downloadCsv(`stock-movements-${p.ref}.csv`, ['Date', 'Warehouse', 'Type', 'Qty', 'Unit price', 'Label', 'Code', 'Source', 'User'], d.items.map((m) => [m.date, m.warehouse, m.type, m.qty, m.unit_price, m.label, m.code, m.source, m.user]))}
           >
-            <Download size={14} /> Export page
+            <Download size={14} /> Export CSV
           </button>
           <button type="button" className={SALON_BTN} onClick={onClose}>
             Close
@@ -191,7 +195,11 @@ export function SalonProducts() {
   const [limit, setLimit] = useState(25)
   const [sort, setSort] = useState({ by: 'label', dir: 'asc' as 'asc' | 'desc' })
   const [mv, setMv] = useState<number | null>(null)
-  const cats = useSalonQuery<{ categories: Array<{ id: number; name: string }> }>('serviceCategoryList').data?.categories ?? []
+  const [manageCats, setManageCats] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportErr, setExportErr] = useState('')
+  const canEdit = useSalonRight()('product.edit')
+  const cats = useSalonQuery<{ categories: ServiceCategory[] }>('serviceCategoryList').data?.categories ?? []
   const list = useSalonQuery<ProductList>('productList', { ...f, q: qs, page, limit, sort: sort.by, dir: sort.dir })
   const d = list.data
   const whs = d?.warehouses ?? []
@@ -206,6 +214,29 @@ export function SalonProducts() {
     setF(BLANK)
     setQDraft('')
     setPage(1)
+  }
+  // Export CSV: every page of the current filter (1000 rows a page), not only the page on screen.
+  const exportCsv = async () => {
+    setExporting(true)
+    setExportErr('')
+    try {
+      const all: Product[] = []
+      for (let pg = 1; pg <= 50; pg++) {
+        const r = await salonGet<ProductList>('productList', { ...f, q: qs, sort: sort.by, dir: sort.dir, export: 1, page: pg, limit: 1000 })
+        all.push(...r.items)
+        if (pg >= (r.pagination?.pages ?? 1)) break
+      }
+      if (!all.length) return setExportErr('Nothing to export for these filters.')
+      downloadCsv(
+        `salon-products_${new Date().toISOString().slice(0, 10)}.csv`,
+        ['Ref', 'Product', 'Category', 'Price', 'Price basis', 'VAT %', 'Stock', 'Unit', 'Alert', 'Status', 'On sale'],
+        all.map((r) => [r.ref, r.label, r.category ?? '', r.price_base_type === 'TTC' ? r.price_ttc : r.price, r.price_base_type, r.vat, r.stock, r.unit ?? '', r.alert ?? '', r.stock_status, r.on_sale ? 'yes' : 'no']),
+      )
+    } catch (e) {
+      setExportErr(e instanceof Error ? e.message : 'Could not export.')
+    } finally {
+      setExporting(false)
+    }
   }
   const sortBy = (by: string) => setSort((s) => ({ by, dir: s.by === by && s.dir === 'asc' ? 'desc' : 'asc' }))
   const th = (label: string, by: string, right?: boolean) => (
@@ -229,23 +260,32 @@ export function SalonProducts() {
       <ScreenHead
         sub={`Stock is read live from Ecuenta · showing ${whName}`}
         actions={
-          <button
-            type="button"
-            className={SALON_BTN}
-            disabled={!d || !d.items.length}
-            onClick={() =>
-              d &&
-              downloadCsv(
-                'salon-products.csv',
-                ['Ref', 'Product', 'Category', 'Price', 'Price basis', 'VAT %', 'Stock', 'Unit', 'Alert', 'Status', 'On sale'],
-                d.items.map((r) => [r.ref, r.label, r.category ?? '', r.price_base_type === 'TTC' ? r.price_ttc : r.price, r.price_base_type, r.vat, r.stock, r.unit ?? '', r.alert ?? '', r.stock_status, r.on_sale ? 'yes' : 'no']),
-              )
-            }
-          >
-            <Download size={14} /> Export page
-          </button>
+          <>
+            <button type="button" className={SALON_BTN} disabled={!d || !d.items.length || exporting} onClick={() => void exportCsv()}>
+              <Download size={14} /> {exporting ? 'Exporting…' : 'Export CSV'}
+            </button>
+            <button type="button" className={SALON_BTN} onClick={() => setManageCats(true)}>
+              <TagIcon size={14} /> Categories
+            </button>
+            {canEdit && (
+              <>
+                <button type="button" className={SALON_BTN} disabled title="Not wired yet: the live import checks every line against ZRA codes">
+                  <Upload size={14} /> Bulk upload
+                </button>
+                <button type="button" className={SALON_BTN_PRIMARY} disabled title="Not wired yet: the live form saves through Ecuenta's own product page and registers the product with ZRA">
+                  <Plus size={14} /> New product
+                </button>
+              </>
+            )}
+          </>
         }
       />
+      {exportErr && (
+        <p role="alert" className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger-fg">
+          {exportErr}
+        </p>
+      )}
+      {manageCats && <SalonCategoryManager categories={cats} onClose={() => setManageCats(false)} />}
       <div className="flex flex-wrap gap-3" role="group" aria-label="Stock summary and filter">
         {tile('', 'All products', sm ? sm.all.toLocaleString() : '—', 'matching search & filters')}
         {tile('in', 'In stock', sm ? sm.in.toLocaleString() : '—', 'quantity above zero', 'text-success-fg')}
@@ -301,24 +341,27 @@ export function SalonProducts() {
                 <th className={TH}>Category</th>
                 {th('Price', 'price', true)}
                 {th('Stock', 'stock', true)}
+                <th className={TH}>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {list.isError ? (
                 <tr>
-                  <td colSpan={4}>
+                  <td colSpan={5}>
                     <Empty big="Couldn't load the products" text={list.error instanceof Error ? list.error.message : 'Unknown error.'} />
                   </td>
                 </tr>
               ) : !d ? (
                 <tr>
-                  <td colSpan={4}>
+                  <td colSpan={5}>
                     <Empty big="Loading products…" />
                   </td>
                 </tr>
               ) : !d.items.length ? (
                 <tr>
-                  <td colSpan={4}>
+                  <td colSpan={5}>
                     <Empty big="No products match" text={active ? undefined : 'Products created in Ecuenta appear here.'} />
                   </td>
                 </tr>
@@ -346,6 +389,16 @@ export function SalonProducts() {
                         {stockTag(r.stock_status)}
                         {r.alert ? <span className="text-text-muted">alert {qtyFmt(r.alert)}</span> : null}
                       </div>
+                    </td>
+                    <td className={`${TD} whitespace-nowrap text-right`} onClick={(e) => e.stopPropagation()}>
+                      <button type="button" disabled aria-label={`View ${r.label}`} title="Not wired yet: the product card is not built" className="rounded-lg px-2 py-1.5 text-sm font-medium text-text-muted opacity-50">
+                        View
+                      </button>
+                      {canEdit && (
+                        <button type="button" disabled aria-label={`Edit ${r.label}`} title="Not wired yet: the live form saves through Ecuenta's own product page and registers the product with ZRA" className="rounded-lg px-2 py-1.5 text-sm font-medium text-text-muted opacity-50">
+                          Edit
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))

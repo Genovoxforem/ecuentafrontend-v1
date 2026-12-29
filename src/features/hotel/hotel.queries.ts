@@ -45,15 +45,27 @@ export interface HotelTrendPoint {
   revenue: number
 }
 
+// r=bookings row (checked on newecuenta 28 Dec 2026): the balance is `outstanding` (base currency) and a row may be a service-only
+// reservation (rtype SERVICE_ONLY, its service in stype). rguests is "room|guest;room|guest" (guest empty = the booking holder).
 export interface HotelBookingRow {
   num: string
+  rtype?: string | null
+  stype?: string | null
   guest: string
-  btype: string
+  btype: string | null
   ci: string
   co: string
-  src: string
+  src: string | null
+  rooms?: string | null
+  rguests?: string | null
   status: string
-  bal: number
+  total?: number | string
+  adv?: number | string
+  outstanding?: number | string
+  currency_code?: string | null
+  fx_rate?: number | string | null
+  /** older api.php answers only */
+  bal?: number
 }
 
 export interface HotelArrival {
@@ -276,10 +288,10 @@ export interface HotelReportsSummary {
   revpar: number
   revenue: number
   noshows: number
-  sources: { src: string; v: number }[]
+  sources: { src: string; v: number | string }[] // v arrives as a string from api.php
   trend: { d: string; occ: number }[]
 }
-export type LedgerType = 'history' | 'cancelled' | 'groups' | 'nationality' | 'activity' | 'police' | 'cleaning'
+export type LedgerType = 'history' | 'cancelled' | 'groups' | 'nationality' | 'activity' | 'police' | 'cleaning' | 'commission' | 'service' | 'advance'
 export interface HotelLedgerRow {
   num?: string
   guest?: string
@@ -287,7 +299,7 @@ export interface HotelLedgerRow {
   ci?: string
   co?: string
   status?: string
-  total?: number
+  total?: number | string
   country?: string
   guests?: number
   bookings?: number
@@ -303,6 +315,36 @@ export interface HotelLedgerRow {
   hk?: string
   assigned?: string
   completed?: string
+  // history: actual check-in / check-out times
+  aci?: string
+  aco?: string
+  // service + advance (checked on newecuenta 28 Dec 2026)
+  cid?: string
+  rtype?: string
+  stype?: string
+  svcdate?: string
+  svctime?: string
+  reldate?: string
+  paid?: number | string
+  outstanding?: number | string
+  currency_code?: string
+  fx_rate?: number | string
+  foreign_total?: number | string
+  invoice_id?: string
+  invoice_ref?: string
+  created_by?: string
+  created_at?: string
+  lastpay?: string
+  payment_status?: string
+  // commission (Service Charge)
+  invoice?: string
+  employee?: string
+  booking?: string
+  dt?: string
+  perc?: number | string
+  amount?: number | string
+  paid_amount?: number | string
+  outstanding_amount?: number | string
 }
 
 export interface HotelRatePlanColumn {
@@ -425,10 +467,13 @@ export interface HotelFeatureRow {
   name: string
   amount: number
   amount_ttc?: number
-  status: 0 | 1
+  status: 0 | 1 | string
   src: 'feat' | 'prod'
   ftype?: string
+  ref?: string
   zraid?: string
+  zracode?: string
+  zrastatus?: string
   // Only ever present on 'prod'-sourced rows (confirmed by reading the
   // Suite's own nbRoomCfg()/nbCalc() JS directly, which reads f.tlrate to
   // add a per-service tourism-levy line — see HotelSuiteNewBooking.tsx).
@@ -541,8 +586,9 @@ export function useHotelInventory(q: string, low: string) {
 export function useHotelReportsSummary() {
   return useQuery({ queryKey: ['hotel', 'reports'], queryFn: () => hotelGet<HotelReportsSummary>('reports') })
 }
-export function useHotelLedger(type: LedgerType) {
-  return useQuery({ queryKey: ['hotel', 'report', type], queryFn: () => hotelGet<HotelLedgerRow[]>(`report&type=${type}`) })
+// extra = the Service Reservations filter string (&datefrom=&dateto=&guest=&svctype=&paystatus=&resstatus=), as live sends it.
+export function useHotelLedger(type: LedgerType, extra = '') {
+  return useQuery({ queryKey: ['hotel', 'report', type, extra], queryFn: () => hotelGet<HotelLedgerRow[]>(`report&type=${type}${extra}`) })
 }
 export function useHotelRatePlans() {
   return useQuery({ queryKey: ['hotel', 'rateplans'], queryFn: () => hotelGet<HotelRatePlans>('rateplans') })
@@ -555,6 +601,36 @@ export function useHotelInvoices() {
 }
 export function useHotelCreditNotes() {
   return useQuery({ queryKey: ['hotel', 'creditnotes'], queryFn: () => hotelGet<HotelInvoiceRow[]>('creditnotes') })
+}
+
+// Paged, filtered lists live app.php's Invoices view reads (checked on newecuenta 28 Dec 2026):
+// r=invoices|creditnotes|posreceipts &page=&per=&q=&status=&source=|area=&from=&to= → {rows,total,page,per,pages[,amount]}.
+// Values come back as strings ("status":"1", "paye":"0"), so compare with Number().
+export interface HotelInvoiceListRow {
+  id: string | number; ref: string; guest?: string | null; date?: string; total: number | string; paid?: number | string
+  paye: number | string; status: number | string; bnum?: string | null; src?: string | null; refclient?: string | null
+  zracode?: string | null; zramsg?: string | null
+  /** credit notes: the invoice it is against */ srcid?: string | null; srcref?: string | null
+}
+export interface HotelPosReceiptRow {
+  id: number; kind: 'pos' | 'booking' | string; ref: string; datetime: string; total: number; paid: number; paye: number
+  token?: string; credit?: boolean; area?: string; place?: string; takeaway?: boolean; customer?: string; chargedroom?: string
+  status: number; zracode?: string; zramsg?: string; remaining?: number
+}
+export interface HotelPagedList<T> { rows: T[]; total: number; page: number; per: number; pages: number; amount?: number }
+export function useHotelInvoicePage(kind: 'invoices' | 'creditnotes', qs: string) {
+  return useQuery({
+    queryKey: ['hotel', kind === 'invoices' ? 'invoices' : 'creditnotes', 'page', qs],
+    queryFn: () => hotelGet<HotelPagedList<HotelInvoiceListRow>>(`${kind}${qs}`),
+    placeholderData: (prev) => prev,
+  })
+}
+export function useHotelPosReceipts(qs: string) {
+  return useQuery({
+    queryKey: ['hotel', 'posreceipts', qs],
+    queryFn: () => hotelGet<HotelPagedList<HotelPosReceiptRow>>(`posreceipts${qs}`),
+    placeholderData: (prev) => prev,
+  })
 }
 export function useHotelQuotes() {
   return useQuery({ queryKey: ['hotel', 'quotes'], queryFn: () => hotelGet<HotelQuoteRow[]>('quotes') })
@@ -900,7 +976,10 @@ export function useHotelInvZraSync() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ id, token }: { id: string; token: string }) => hotelPost('invzrasync', { id }, token),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['hotel', 'invoices'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['hotel', 'invoices'] })
+      qc.invalidateQueries({ queryKey: ['hotel', 'posreceipts'] })
+    },
   })
 }
 
@@ -1013,7 +1092,10 @@ export function useHotelZraSyncRoom() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ pid, token }: { pid: number; token: string }) => hotelPost('zrasync', { pid }, token),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['hotel', 'rooms_admin'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['hotel', 'rooms_admin'] })
+      qc.invalidateQueries({ queryKey: ['hotel', 'features'] })
+    },
   })
 }
 
@@ -1454,6 +1536,18 @@ export function useHotelQuoteDetail(id: string) {
   })
 }
 // r=quotecfg — quotation defaults (validity window, boilerplate terms).
+// r=fxadmin — live Settings "Exchange Rates" (checked on newecuenta 28 Dec 2026).
+export interface HotelFxAdmin {
+  error?: string
+  base: string
+  max_age_hours?: number
+  currencies?: { code: string; rate: number | null; date_sync?: string; fresh?: boolean; usable?: boolean; age_hours?: number | null; status_label: string }[]
+  configured?: { id: number; code: string; name?: string; rate: number | null; is_base: number }[]
+  history?: { id: number; currency_code: string; rate: number; effective_at?: string; source?: string; entered_by_name?: string; created_at?: string }[]
+}
+export function useHotelFxAdmin() {
+  return useQuery({ queryKey: ['hotel', 'fxadmin'], queryFn: () => hotelGet<HotelFxAdmin>('fxadmin') })
+}
 export function useHotelQuoteCfg() {
   return useQuery({ queryKey: ['hotel', 'quotecfg'], queryFn: () => hotelGet<HotelQuoteCfg>('quotecfg') })
 }
@@ -1466,10 +1560,8 @@ export function useHotelSaveQuoteCfg() {
   })
 }
 
-// r=bedtypes — a plain read-only bed-type list (settings.bed, already
-// wired, is the editable superset this reads the same underlying rows as;
-// kept as its own hook since it's the exact resource the real Reports
-// tab's own "Bed types" sub-view calls).
+// r=bedtypes — the bed-type list live app.php reads in Settings (loadBed). Live Reports has no Bed types tab
+// (checked 28 Dec 2026), so the React-only tab was removed from HotelReports.
 export function useHotelBedTypesList() {
   return useQuery({ queryKey: ['hotel', 'bedtypes'], queryFn: () => hotelGet<HotelSettingsTypeRow[]>('bedtypes'), staleTime: 1000 * 60 * 10 })
 }

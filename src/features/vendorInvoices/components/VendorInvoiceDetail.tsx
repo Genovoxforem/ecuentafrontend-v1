@@ -22,6 +22,7 @@ import { useConfirm } from '../../../shared/components/ConfirmDialog'
 import { RecordNotesTab } from '../../contracts/components/ContractTabs'
 import { VI_BASE } from '../vendorInvoiceFapi'
 import type { VendorInvoiceDetail as VendorInvoiceDetailData } from '../vendorInvoiceTypes'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 const TABS = [
   { key: 'invoice', label: 'Vendor Invoice', icon: Receipt },
@@ -716,9 +717,9 @@ function DocumentsTab({ id }: { id: string | undefined }) {
           <ul className="divide-y divide-border">
             {data.map((f) => (
               <li key={f.name} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <a href={f.url} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline truncate">
+                <BackendFileLink href={f.url} target="_blank" rel="noreferrer" className="font-medium text-brand hover:underline truncate">
                   {f.name}
-                </a>
+                </BackendFileLink>
                 <span className="text-text-muted shrink-0">
                   {f.size} · {f.date}
                 </span>

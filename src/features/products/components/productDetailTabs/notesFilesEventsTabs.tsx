@@ -6,6 +6,7 @@ import { LegacyLoadingCard, LegacyErrorCard } from '../LegacyReportStates'
 import { isBackendUnavailable, isBackendActionUnavailable, BackendUnavailableCard } from '../../../../shared/components/BackendUnavailable'
 import { useProductDocuments, useUploadProductDocument, useDeleteProductDocument, useLinkProductDocument, useDeleteProductDocumentLink, useProductNotesOverview, useSaveProductNotes, useProductAgendaEvents } from '../../products.queries'
 import { Th, Td, EmptyRow, TabTable, SectionHeader, StatusPill, MetricTile, modalInputCls, sameOriginPath } from '../ProductDetailShared'
+import { BackendFileLink } from '../../../../shared/components/BackendFileLink'
 
 // Notes tab (note_api.php) - real llx_product.note_public/note fields,
 // replaces the old (unrouted on this backend) api/products/?action=update-note.
@@ -207,9 +208,9 @@ export function LinkedFilesTab({ id }: { id: string | undefined }) {
               <tr key={i} className="border-b border-border last:border-0">
                 <Td>
                   {d.fileUrl ? (
-                    <a href={sameOriginPath(d.fileUrl)} download={d.fileName} className="flex items-center gap-1.5 text-brand hover:underline">
+                    <BackendFileLink href={sameOriginPath(d.fileUrl)} download={d.fileName} className="flex items-center gap-1.5 text-brand hover:underline">
                       <Download size={14} /> {d.fileName}
-                    </a>
+                    </BackendFileLink>
                   ) : (
                     d.fileName
                   )}

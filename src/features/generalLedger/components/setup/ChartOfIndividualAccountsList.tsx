@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Users, AlertTriangle, Search, Pencil, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { Users, AlertTriangle, Search, Loader2 } from 'lucide-react'
 import { Card } from '../../../../shared/components/dashboard/DashboardKit'
-import { useSubaccounts, useToggleSubaccountReconcilable } from '../../chartOfIndividualAccounts.queries'
+import { useSubaccounts } from '../../chartOfIndividualAccounts.queries'
 import { ROUTES } from '../../../../routes'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
@@ -24,11 +24,10 @@ const TYPE_BADGE_CLS: Record<string, string> = {
 
 // Chart of individual accounts (classic accountancy/admin/subaccount.php): the customer, supplier and employee
 // subsidiary-ledger accounts from accountancy/fapi/subaccounts.php (see chartOfIndividualAccounts.types.ts). The
-// Reconcilable toggle posts subaccounts.php?action=toggle_reconcilable. Type/Action route to this app's own
+// Live shows three columns only (Account number / Name / Type), so the Reconcilable toggle and Action column are not drawn here. Type routes to this app's own
 // CustomerDetail page by the row's socid instead of linking out to the legacy third-party card.
 export function ChartOfIndividualAccountsList() {
   const { data: rows, isLoading, isError, error, refetch } = useSubaccounts()
-  const toggle = useToggleSubaccountReconcilable()
 
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('')
@@ -91,20 +90,18 @@ export function ChartOfIndividualAccountsList() {
                 <th className="font-medium px-3 py-2 whitespace-nowrap">Account number</th>
                 <th className="font-medium px-3 py-2 whitespace-nowrap">Name</th>
                 <th className="font-medium px-3 py-2 text-center whitespace-nowrap">Type</th>
-                <th className="font-medium px-3 py-2 text-center whitespace-nowrap">Reconcilable</th>
-                <th className="font-medium px-3 py-2 text-center whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={5} className="px-3 py-6 text-center text-text-faint">
+                  <td colSpan={3} className="px-3 py-6 text-center text-text-faint">
                     <Loader2 size={16} className="inline animate-spin" /> Loading…
                   </td>
                 </tr>
               ) : isError ? (
                 <tr>
-                  <td colSpan={5} className="px-3 py-4 text-danger">
+                  <td colSpan={3} className="px-3 py-4 text-danger">
                     {error instanceof Error ? error.message : "Couldn't load the list."}{' '}
                     <button type="button" onClick={() => refetch()} className="underline">
                       Retry
@@ -113,7 +110,7 @@ export function ChartOfIndividualAccountsList() {
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-3 py-4 text-text-faint italic">
+                  <td colSpan={3} className="px-3 py-4 text-text-faint italic">
                     No Data Available In Table
                   </td>
                 </tr>
@@ -129,30 +126,6 @@ export function ChartOfIndividualAccountsList() {
                         </Link>
                       ) : (
                         <span className="text-text-muted">{r.type || '—'}</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-center">
-                      <button
-                        type="button"
-                        disabled={!r.toggleUrl || toggle.isPending}
-                        onClick={() => r.toggleUrl && toggle.mutate(r.toggleUrl)}
-                        title={!r.toggleUrl ? 'No chart account carries this code, so it cannot be switched' : r.reconcilable ? 'Enabled — click to disable' : 'Disabled — click to enable'}
-                        className={`inline-flex items-center justify-center disabled:opacity-40 ${r.reconcilable ? 'text-brand' : 'text-text-faint'} hover:text-brand`}
-                      >
-                        {r.reconcilable ? <Eye size={16} /> : <EyeOff size={16} />}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2 text-center">
-                      {r.socid ? (
-                        <Link
-                          to={ROUTES.customerDetail.replace(':id', r.socid)}
-                          title="Edit this third-party's record — sub account edits actually happen there, not on this page"
-                          className="inline-flex items-center justify-center text-text-muted hover:text-brand"
-                        >
-                          <Pencil size={14} />
-                        </Link>
-                      ) : (
-                        <Pencil size={14} className="inline-block text-text-faint opacity-40" />
                       )}
                     </td>
                   </tr>

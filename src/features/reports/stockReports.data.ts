@@ -14,7 +14,9 @@ import type { ReportPeriod } from './classicReports.data'
 //                          filters from / to (01/01 .. 01/12 by default), scope notsold | sold, ptype 0 | 1, categ, instock 1 | 0, q
 // Checked against reportsapi on 16 Dec 2026: instock=1 keeps the products with stock > 0 (3 sold products: 49 + 9 + 49 = 107), instock=0 the rest (services
 // included, their stock is blank); Units in stock 600 and Stock value 62,500.00 of the default not-sold list = product/fapi/list.php stock and stock × pmp.
-// Not in the fapi JSON: Last sale (productnonmovement.php has no sale date) and "Lots expiring in 30 days" (no lot-tracked product on newecuenta, lot fields unseen).
+// Round 20 (BUG-245): productnonmovement.php rows carry stock, stock_value and last_sale, which the page now prints as live does (live and the endpoint
+// both give 598 units and 62,500.00 on 28 Dec 2026; product/fapi/list.php stock adds up to 600, so it is no longer used for these columns).
+// Not in the fapi JSON: "Lots expiring in 30 days" (no lot-tracked product on newecuenta, lot fields unseen).
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -203,6 +205,10 @@ export interface NonMovingRow {
   typeLabel: string
   label: string
   qty: number
+  // the endpoint's own stock now, stock value and last sale date (null for a service / no sale)
+  stock: number | null
+  value: number | null
+  lastSale: string
 }
 
 export interface NonMovingAnswer {
@@ -214,10 +220,23 @@ export interface NonMovingAnswer {
 // period: null = the endpoint's default, 'all' = every date
 export async function loadNonMoving(period: ReportPeriod | 'all' | null, scope: 'notsold' | 'sold'): Promise<NonMovingAnswer> {
   const dates = period === 'all' ? { date_from: '1970-01-01', date_to: today() } : period ? { date_from: period.start, date_to: period.end } : {}
-  const { items, first } = await everyPage<{ product_id: number; ref: string; type: number; type_label: string; label: string; qty: number }>('/product/fapi/productnonmovement.php', { type: scope, ...dates })
+  const { items, first } = await everyPage<{ product_id: number; ref: string; type: number; type_label: string; label: string; qty: number; stock?: number | null; stock_value?: number | null; last_sale?: string | null }>(
+    '/product/fapi/productnonmovement.php',
+    { type: scope, ...dates },
+  )
   const p = first.period as { from?: string; to?: string } | undefined
   return {
-    rows: items.map((r) => ({ id: r.product_id, ref: r.ref, type: n(r.type), typeLabel: r.type_label, label: r.label, qty: n(r.qty) })),
+    rows: items.map((r) => ({
+      id: r.product_id,
+      ref: r.ref,
+      type: n(r.type),
+      typeLabel: r.type_label,
+      label: r.label,
+      qty: n(r.qty),
+      stock: r.stock == null ? null : n(r.stock),
+      value: r.stock_value == null ? null : n(r.stock_value),
+      lastSale: r.last_sale ?? '',
+    })),
     period: p?.from && p?.to ? { start: p.from, end: p.to } : null,
   }
 }
@@ -244,8 +263,7 @@ export function nonMovingLines(rows: NonMovingRow[], catalog: ProductCatalog, f:
   return rows
     .map((r) => {
       const p = catalog.byId.get(r.id)
-      const service = r.type === 1
-      return { ...r, stock: service || !p ? null : p.stock, value: service || !p ? null : p.stock * p.pmp, categories: p?.categories ?? [] }
+      return { ...r, categories: p?.categories ?? [] }
     })
     .filter(
       (r) =>

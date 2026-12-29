@@ -1,5 +1,5 @@
 import { BarChart, Bar, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
-import { Gauge, Gem, TrendingUp, DoorOpen, Users, AlertTriangle } from 'lucide-react'
+import { Gauge, Gem, TrendingUp, DoorOpen, Moon, CalendarCheck, Ban, Repeat, HandCoins, Brush, LogIn, AlertTriangle, Wrench } from 'lucide-react'
 import { Card, ICON_STYLES, type IconColor } from '../../../shared/components/dashboard/DashboardKit'
 import { LegacyLoadingCard, LegacyErrorCard } from '../../products/components/LegacyReportStates'
 import { avatarColorFor, initialsFor } from '../../../shared/avatarColor'
@@ -67,6 +67,36 @@ function RackPreview({ rack }: { rack: HotelRackRoom[] }) {
   )
 }
 
+// Live dashboard Alerts card (app.php loadDashKpi, dashkpi.alerts): one line per alert that is above 0, hidden when none.
+function AlertsCard({ alerts }: { alerts?: { cleaning?: number; checkins?: number; overdue?: number; overdue_amt?: number; maintenance?: number } }) {
+  const a = alerts || {}
+  const list: { icon: typeof Gauge; color: IconColor; text: string; sub: string }[] = []
+  if ((a.cleaning || 0) > 0) list.push({ icon: Brush, color: 'amber', text: `${a.cleaning} suite(s) need cleaning`, sub: 'Housekeeping' })
+  if ((a.checkins || 0) > 0) list.push({ icon: LogIn, color: 'green', text: `${a.checkins} check-in(s) due today`, sub: 'Front desk' })
+  if ((a.overdue || 0) > 0) list.push({ icon: AlertTriangle, color: 'rose', text: `${a.overdue} overdue invoice(s) - K${(a.overdue_amt || 0).toLocaleString()}`, sub: 'Billing' })
+  if ((a.maintenance || 0) > 0) list.push({ icon: Wrench, color: 'indigo', text: `${a.maintenance} open maintenance ticket(s)`, sub: 'Maintenance' })
+  if (!list.length) return null
+  return (
+    <Card className="!p-4">
+      <div className="flex items-center justify-between border-b border-border pb-2">
+        <h3 className="font-semibold text-text!">Alerts</h3>
+        <span className="text-xs uppercase tracking-wide text-text-faint">{list.length} need attention</span>
+      </div>
+      {list.map((x) => (
+        <div key={x.text} className="flex items-center gap-3 border-b border-border py-2.5 last:border-0">
+          <span className={`shrink-0 w-9 h-9 rounded-xl grid place-items-center ${ICON_STYLES[x.color]}`}>
+            <x.icon size={16} />
+          </span>
+          <div>
+            <div className="text-sm text-text!">{x.text}</div>
+            <div className="text-xs text-text-faint">{x.sub}</div>
+          </div>
+        </div>
+      ))}
+    </Card>
+  )
+}
+
 // Real Dashboard view (r=dashboard|dashkpi|trends|arrivals), ported to this
 // app's design system. Bookings/Revenue are separate 6-month charts (both
 // from r=trends); Occupancy (dashboard.counts) sits beside Suite Rack.
@@ -83,6 +113,8 @@ export function HotelDashboard() {
   return (
     <div className="space-y-4">
 
+      {kpi && <AlertsCard alerts={kpi.alerts} />}
+
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <KpiCard label="Occupancy" value={`${dashboard.occupancy}%`} sub={`of ${dashboard.total - dashboard.counts.ooo} sellable suites`} icon={Gauge} color="blue" />
         <KpiCard label="ADR" value={`K${dashboard.adr.toLocaleString()}`} sub="average daily rate" icon={Gem} color="violet" />
@@ -92,11 +124,11 @@ export function HotelDashboard() {
 
       {kpi && (
         <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
-          <KpiCard label="ALOS" value={`${kpi.alos}n`} sub="average length of stay" icon={Users} color="cyan" />
-          <KpiCard label="Cancellation rate" value={`${kpi.canrate}%`} sub="of all bookings" icon={AlertTriangle} color="rose" />
-          <KpiCard label="Repeat guest rate" value={`${kpi.reprate}%`} sub="returning guests" icon={Users} color="indigo" />
-          <KpiCard label="Outstanding" value={`K${kpi.outstanding.toLocaleString()}`} sub="unpaid balances" icon={Gem} color="amber" />
-          <KpiCard label="This month revenue" value={`K${kpi.monthrev.toLocaleString()}`} sub="month to date" icon={TrendingUp} color="green" />
+          <KpiCard label="Avg length of stay" value={`${kpi.alos || 0} nts`} sub="per booking" icon={Moon} color="cyan" />
+          <KpiCard label="This month" value={`K${(kpi.monthrev || 0).toLocaleString()}`} sub="revenue collected" icon={CalendarCheck} color="green" />
+          <KpiCard label="Cancellation rate" value={`${kpi.canrate || 0}%`} sub="cancelled + no-show" icon={Ban} color="rose" />
+          <KpiCard label="Repeat guests" value={`${kpi.reprate || 0}%`} sub="returning customers" icon={Repeat} color="indigo" />
+          <KpiCard label="Outstanding" value={`K${(kpi.outstanding || 0).toLocaleString()}`} sub="unpaid invoices" icon={HandCoins} color="amber" />
         </div>
       )}
 
@@ -172,7 +204,10 @@ export function HotelDashboard() {
         </Card>
 
         <Card className="!h-auto">
-          <h3 className="font-semibold text-text! mb-3">Suite Rack — {dashboard.total} keys</h3>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-semibold text-text!">Suite Rack</h3>
+            <span className="text-xs uppercase tracking-wide text-text-faint">{dashboard.total} keys</span>
+          </div>
           <RackPreview rack={dashboard.rack} />
         </Card>
       </div>

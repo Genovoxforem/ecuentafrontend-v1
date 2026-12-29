@@ -155,6 +155,10 @@ export async function deleteContact(id: number): Promise<{ id: number }> {
 export interface ContactMeta {
   civilities: Array<{ code: string; label: string }>
   social_networks: Array<{ code: string; label: string }>
+  // the contact tags the live New contact form lists (empty on newecuenta, 28 Dec 2026)
+  categories?: Array<{ id: number; label: string }>
+  // false = the column is missing from llx_socpeople on this server, so the field cannot be saved
+  supports?: Partial<Record<'civility_code' | 'birthday' | 'birthday_alert' | 'socialnetworks' | 'phone_perso' | 'categories', boolean>>
 }
 
 export async function fetchContactMeta(): Promise<ContactMeta> {

@@ -65,6 +65,8 @@ export interface ProjectRow {
   usage?: { opportunity: boolean; task: boolean; billTime: boolean }
   // The opportunity of a lead (null: the project does not follow one). Also in a list row.
   opportunity?: ProjectOpportunity | null
+  // is_lead of a list row (API #592 sample, 19 Dec 2026): the project follows an opportunity. Absent on older answers.
+  isLead?: boolean
 }
 
 const STATUS_LABELS: Record<number, ProjectRow['statusLabel']> = { 0: 'Draft', 1: 'Open', 2: 'Closed' }
@@ -97,6 +99,7 @@ interface FapiProject {
   budget_amount?: number | null
   public?: boolean
   usage_flags?: { opportunity?: number; task?: number; bill_time?: number }
+  is_lead?: boolean
   date_start?: number | null
   date_end?: number | null
   date_creation?: number | null
@@ -133,6 +136,7 @@ function mapFapiProject(p: FapiProject): ProjectRow {
     opportunity: o ? { statusId: o.status_id, code: o.code, label: o.label, percent: o.percent, amount: o.amount } : null,
     ...(p.description !== undefined ? { description: p.description } : {}),
     ...(p.usage_flags ? { usage: { opportunity: !!p.usage_flags.opportunity, task: !!p.usage_flags.task, billTime: !!p.usage_flags.bill_time } } : {}),
+    ...(typeof p.is_lead === 'boolean' ? { isLead: p.is_lead } : {}),
   }
 }
 
@@ -144,18 +148,19 @@ export function matchesProjectFilter(p: ProjectRow, filter: ProjectListFilter): 
   return filter === 'openLeads' ? !!code && code !== 'WON' && code !== 'LOST' : !code || code === 'WON'
 }
 
-async function fetchProjectsFapi(filter: ProjectListFilter): Promise<{ items: ProjectRow[]; total: number }> {
+// mine=1: the live list's "Only projects I am contact of" (app-list.js sends mine=1; projects.php takes the same filter, API #592).
+async function fetchProjectsFapi(filter: ProjectListFilter, mine = false): Promise<{ items: ProjectRow[]; total: number }> {
   const rows = await fetchAllPages<FapiProject>((page) =>
-    fapiGet<{ items?: FapiProject[]; pagination?: { pages?: number } }>('/projet/fapi/projects.php', { action: 'list', filter: 'all', limit: 500, page }),
+    fapiGet<{ items?: FapiProject[]; pagination?: { pages?: number } }>('/projet/fapi/projects.php', { action: 'list', filter: 'all', limit: 500, page, mine: mine ? 1 : undefined }),
   )
   const items = rows.map(mapFapiProject).filter((p) => matchesProjectFilter(p, filter))
   return { items, total: items.length }
 }
 
-export function useProjectsList(filter: ProjectListFilter) {
+export function useProjectsList(filter: ProjectListFilter, mine = false) {
   return useQuery({
-    queryKey: ['projects', 'list', filter],
-    queryFn: () => fetchProjectsFapi(filter),
+    queryKey: ['projects', 'list', filter, mine],
+    queryFn: () => fetchProjectsFapi(filter, mine),
     staleTime: 1000 * 30,
   })
 }

@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBankAccountDictionary, usePaymentModeDictionary } from '../../api/lookups'
-import { api, fapi } from '../../api/axios'
+import { fapi } from '../../api/axios'
 import { customerLookupsQuery, type CustomerLookups } from '../customers/thirdPartyOptions.queries'
-import { thirdPartyRecordOptions } from '../customers/customerDetail.queries'
+import { loadCustomerDocumentDefaults } from '../customers/customerDocumentDefaults'
 
 // ── Dictionary options (same pattern as OrderCreateForm's useDictionary) ──
 
@@ -35,10 +35,10 @@ export function usePaymentTerms() {
 
 // ── Customer defaults (auto-fill on customer selection) ──────────────────
 // Mirrors the PHP workflow: when a customer is selected, fetch their
-// stored payment terms, payment mode, bank account, currency, etc.
-// Uses the same /api/salesorder/?action=get_customer endpoint as
-// OrderCreateForm — confirmed real, returns fk_account, multicurrency_code,
-// etc. The PHP invoice.php does the same via /core/ajax/thirdparty.php.
+// stored bank account, currency, rate, notes, etc. (the PHP invoice.php
+// does the same via /core/ajax/thirdparty.php). Read from key APIs only,
+// through loadCustomerDocumentDefaults (societe/fapi/get.php +
+// accountancy/fapi/currency.php), the same reader OrderCreateForm uses.
 
 export interface CustomerInvoiceDefaults {
   fkAccount: string | null
@@ -58,45 +58,22 @@ export function useCustomerInvoiceDefaults(socid: string) {
   return useQuery({
     queryKey: ['invoice', 'customer-defaults', socid],
     queryFn: async (): Promise<CustomerInvoiceDefaults> => {
-      // The three reads do not depend on each other, so they go out together (they used to run one after another: three round trips in a row).
-      const customerCall = api.get<{
-        success: boolean
-        data: {
-          fk_account: string | number | null
-          bank_account: string
-          multicurrency_code: string | null
-          multicurrency_tx: number
-          note_public: string | null
-          note_private: string | null
-          outstanding_balance?: string | number | null
-        }
-      }>('/salesorder/?action=get_customer', { params: { id: socid } })
-      // What the customer still owes (get_customer returns it) and the advance payments they have left
-      // (compta/facture/fapi/advances.php totals); the classic page shows both on its customer card.
+      // The two reads do not depend on each other, so they go out together.
+      // What the customer still owes (societe/fapi/get.php, Societe::getOutstandingBills(); the same cached record as the customer card)
+      // and the advance payments they have left (compta/facture/fapi/advances.php totals); the classic page shows both on its customer card.
       const advanceCall = fapi
         .get<{ data?: { totals?: { remaining_amount?: number } } }>('/compta/facture/fapi/advances.php', { params: { socid, limit: 1 } })
         .then((r) => Number(r.data?.data?.totals?.remaining_amount) || 0)
         .catch(() => 0)
-      // societe/fapi/get.php reports the figure from Societe::getOutstandingBills() (62.00 on newecuenta);
-      // get_customer's own figure ignores payments (84.00), so it is only the fallback.
-      // Read through the shared third-party record (the customer card and this form use the same request).
-      const outstandingCall = queryClient
-        .query(thirdPartyRecordOptions(socid))
-        .then((record) => {
-          const v = record as unknown as { outstanding?: { opened?: number }; outstanding_balance?: number }
-          return v?.outstanding?.opened ?? (typeof v?.outstanding_balance === 'number' && v.outstanding_balance !== 1 ? v.outstanding_balance : undefined)
-        })
-        .catch(() => undefined)
-      const [{ data }, advance, outstanding] = await Promise.all([customerCall, advanceCall, outstandingCall])
-      const d = data.data
+      const [d, advance] = await Promise.all([loadCustomerDocumentDefaults(queryClient, socid), advanceCall])
       return {
-        fkAccount: d.fk_account ? String(d.fk_account) : null,
-        bankAccountName: d.bank_account ?? '',
-        multicurrencyCode: d.multicurrency_code,
-        multicurrencyTx: d.multicurrency_tx || 1,
-        notePublic: d.note_public,
-        notePrivate: d.note_private,
-        outstandingBalance: outstanding ?? (Number(d.outstanding_balance) || 0),
+        fkAccount: d.fkAccount != null ? String(d.fkAccount) : null,
+        bankAccountName: d.bankAccountName,
+        multicurrencyCode: d.multicurrencyCode,
+        multicurrencyTx: d.multicurrencyTx,
+        notePublic: d.notePublic,
+        notePrivate: d.notePrivate,
+        outstandingBalance: d.outstanding ?? 0,
         advanceAmount: advance,
         tpin: null,
         branch: null,

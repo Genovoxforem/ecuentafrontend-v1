@@ -2,6 +2,7 @@ import { lazy } from 'react'
 import { Route } from 'react-router-dom'
 import { ROUTES } from '../../routes'
 import { RouteBoundary } from '../RouteBoundary'
+import { WarehouseFrame } from '../../features/warehouses/components/WarehouseTabs'
 
 const StockAtDateModule = lazy(() => import('../../modules/products/StockAtDateModule').then((m) => ({ default: m.StockAtDateModule })))
 const LotSerialDetailModule = lazy(() => import('../../modules/products/LotSerialDetailModule').then((m) => ({ default: m.LotSerialDetailModule })))
@@ -17,7 +18,8 @@ const ProductStatisticsModule = lazy(() => import('../../modules/products/Produc
 const ServiceStatisticsModule = lazy(() => import('../../modules/products/ServiceStatisticsModule').then((m) => ({ default: m.ServiceStatisticsModule })))
 const ProductStocksModule = lazy(() => import('../../modules/products/ProductStubModules').then((m) => ({ default: m.ProductStocksModule })))
 const ProductStocksByLotModule = lazy(() => import('../../modules/products/ProductStubModules').then((m) => ({ default: m.ProductStocksByLotModule })))
-const LotsSerialsModule = lazy(() => import('../../modules/products/ProductStubModules').then((m) => ({ default: m.LotsSerialsModule })))
+// Live Products > Lots/Serials opens the Warehouse Workspace Lots tab (product/stock/workspace/index.php#/lots, menu read 28 Dec 2026).
+const LotsTab = lazy(() => import('../../features/warehouses/components/workspace/LotsTab').then((m) => ({ default: m.LotsTab })))
 const VariantAttributesModule = lazy(() => import('../../modules/products/ProductStubModules').then((m) => ({ default: m.VariantAttributesModule })))
 const ProductPriceListModule = lazy(() => import('../../modules/products/ProductStubModules').then((m) => ({ default: m.ProductPriceListModule })))
 const ProductTagsModule = lazy(() => import('../../modules/products/ProductStubModules').then((m) => ({ default: m.ProductTagsModule })))
@@ -156,7 +158,9 @@ export function productsRoutes() {
         path={ROUTES.lotsSerials}
         element={
           <RouteBoundary>
-            <LotsSerialsModule />
+            <WarehouseFrame view="lots">
+              <LotsTab />
+            </WarehouseFrame>
           </RouteBoundary>
         }
       />

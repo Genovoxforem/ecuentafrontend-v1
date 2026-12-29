@@ -1,7 +1,7 @@
 import { loadUserDirectory } from '../users/userDirectory.data'
 import { useQuery } from '@tanstack/react-query'
 import { loadRemainingPages } from '../../api/paging'
-import { fetchInvoiceFormSettings, fetchInvoices, type InvoiceListParams, type InvoiceRow as FapiInvoiceRow } from '../../api/invoices'
+import { fetchCreditNoteLinks, fetchInvoiceFormSettings, fetchInvoices, type InvoiceListParams, type InvoiceRow as FapiInvoiceRow } from '../../api/invoices'
 import { fapiInvoiceToRow, type InvoiceListLookups } from './invoiceListMapper'
 
 export interface InvoiceRow {
@@ -51,6 +51,10 @@ export interface InvoiceRow {
   // so pages that need the exact code (Abandoned Invoices) don't have to
   // reverse-engineer it from the label.
   rawStatut: number
+  // The live list's chips under the Ref (credit_notes.php corrects_invoice): on a credit note the invoice it corrects ("↩ IN-…"), on an invoice
+  // the credit notes booked on it ("CN CR-…"). Empty when credit_notes.php does not answer.
+  creditOf: { id: number; ref: string } | null
+  creditNotes: Array<{ id: number; ref: string }>
 }
 
 export interface InvoicesSummary {
@@ -97,9 +101,17 @@ async function fetchListLookups(): Promise<InvoiceListLookups> {
 // third parties; Paid / Unpaid are the sums of the paid rows and the
 // validated-but-owing rows. The Sales Invoices list counts its own cards from `rows` (invoiceListFilters.ts).
 export async function fetchInvoicesSummary(signal?: AbortSignal): Promise<InvoicesSummary> {
-  const [everyInvoice, lookups] = await Promise.all([fetchEveryInvoice({ type: 'all' }, signal), fetchListLookups()])
+  const [everyInvoice, lookups, links] = await Promise.all([
+    fetchEveryInvoice({ type: 'all' }, signal),
+    fetchListLookups(),
+    // a failed read only leaves the chips out
+    fetchCreditNoteLinks(signal).catch(() => []),
+  ])
+  const creditOf = new Map(links.map((l) => [l.id, { id: l.correctsId, ref: l.correctsRef }]))
+  const creditNotes = new Map<number, Array<{ id: number; ref: string }>>()
+  for (const l of links) creditNotes.set(l.correctsId, [...(creditNotes.get(l.correctsId) ?? []), { id: l.id, ref: l.ref }])
   const rows = everyInvoice
-    .map((item) => fapiInvoiceToRow(item, lookups))
+    .map((item) => ({ ...fapiInvoiceToRow(item, lookups), creditOf: creditOf.get(Number(item.id)) ?? null, creditNotes: creditNotes.get(Number(item.id)) ?? [] }))
     .sort((a, b) => (a.invoiceDate === b.invoiceDate ? b.id - a.id : a.invoiceDate < b.invoiceDate ? 1 : -1))
   const sum = (status: string) => rows.filter((r) => r.status === status).reduce((total, r) => total + r.amountInclTax, 0)
   return {

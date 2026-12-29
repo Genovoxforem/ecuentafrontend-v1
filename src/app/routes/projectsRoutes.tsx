@@ -42,6 +42,14 @@ export function projectsRoutes() {
         }
       />
       <Route
+        path={ROUTES.projectGanttProject}
+        element={
+          <RouteBoundary>
+            <ProjectGanttModule />
+          </RouteBoundary>
+        }
+      />
+      <Route
         path={ROUTES.projectSettings}
         element={
           <RouteBoundary>

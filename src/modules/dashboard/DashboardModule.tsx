@@ -1,20 +1,12 @@
-import { Loader2, AlertCircle, RefreshCw } from 'lucide-react'
+import { AlertCircle, RefreshCw } from 'lucide-react'
 import { useAuth } from '../../features/auth/AuthContext'
-import { useFapiHomeDashboard, withFapiHome, type FapiHomeDashboard } from '../../features/home/home.queries'
+import { useDashPeriods, useFapiHomeDashboard, withDashPeriods, withFapiHome, type FapiHomeDashboard } from '../../features/home/home.queries'
 import { useComputedHomeDashboard } from '../../features/home/homeDashboardFallback'
 import { HomeOverview } from '../../features/home/components/HomeOverview'
+import { HomeSkeleton } from '../../features/home/components/HomeSkeleton'
 import { useBankAccountsFirstPage } from '../../features/banking/banking.queries'
 import { NOT_SIGNED_IN_MESSAGE } from '../../shared/legacyHtmlFetch'
 import { LegacySessionExpiredCard } from '../../shared/components/BackendUnavailable'
-
-function Loading() {
-  return (
-    <div className="flex flex-col items-center justify-center py-20 gap-3">
-      <Loader2 size={32} className="animate-spin text-brand" />
-      <p className="text-sm text-text-faint">Loading dashboard…</p>
-    </div>
-  )
-}
 
 function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { logout } = useAuth()
@@ -36,9 +28,11 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
 function ComputedDashboard({ username, fapi }: { username: string; fapi: FapiHomeDashboard | undefined }) {
   const accounts = useBankAccountsFirstPage()
   const { data, isError, error } = useComputedHomeDashboard(accounts.data)
+  // the live Today / Last 7 Days / This Month series and totals (dash_periods.php), asked once the dashboard is on screen, like the live page
+  const periods = useDashPeriods(!!data)
   if (isError) return <LoadError error={error} onRetry={() => window.location.reload()} />
-  if (!data) return <Loading />
-  return <HomeOverview username={username} dashboard={withFapiHome(data, fapi)} />
+  if (!data) return <HomeSkeleton />
+  return <HomeOverview username={username} dashboard={withDashPeriods(withFapiHome(data, fapi), periods.data)} />
 }
 
 export function DashboardModule() {

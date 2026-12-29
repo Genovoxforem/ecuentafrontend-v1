@@ -167,11 +167,11 @@ function TicketHeader({ ticket }: { ticket: TicketRow }) {
           {ticket.author ? (
             ticket.authorUserId ? (
               <Link to={ROUTES.userDetail.replace(':id', ticket.authorUserId)} className="flex items-center gap-1.5 text-brand hover:underline">
-                <Avatar name={ticket.author} size={20} color="bg-teal-500" /> {ticket.author}
+                <Avatar name={ticket.author} size={20} color="bg-teal-700" /> {ticket.author}
               </Link>
             ) : (
               <span className="flex items-center gap-1.5 text-text-muted">
-                <Avatar name={ticket.author} size={20} color="bg-teal-500" /> {ticket.author}
+                <Avatar name={ticket.author} size={20} color="bg-teal-700" /> {ticket.author}
               </span>
             )
           ) : (

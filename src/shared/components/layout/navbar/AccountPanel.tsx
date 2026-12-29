@@ -25,7 +25,6 @@ import {
 import { Link } from 'react-router-dom'
 import { ROUTES } from '../../../../routes'
 import { useGeneralSettings, useEntities, useCompanyAccountDetails } from '../../../../features/settings/settings.queries'
-import { resolveBackendAsset } from '../../../../api/backends'
 import type { AuthUser } from '../../../../features/auth/AuthContext'
 import { Avatar } from '../../Avatar'
 import { ActionTile } from '../../dashboard/DashboardKit'
@@ -33,21 +32,9 @@ import { SwitchEntityModal } from './SwitchEntityModal'
 
 const CURRENCY_NAMES: Record<string, string> = { ZMW: 'Zambian Kwacha', USD: 'US Dollar', INR: 'Indian Rupee', GBP: 'British Pound', EUR: 'Euro' }
 
-function CompanyLogo({ src, name, userPhoto }: { src?: string; name: string; userPhoto?: string }) {
-  const [failed, setFailed] = useState(false)
-  const logoUrl = src ? resolveBackendAsset(src) : ''
-
-  if (logoUrl && !failed) {
-    return (
-      <img
-        src={logoUrl}
-        alt={`${name} logo`}
-        onError={() => setFailed(true)}
-        className="h-[50px] w-[50px] shrink-0 rounded-lg border border-border bg-white object-contain p-1.5"
-      />
-    )
-  }
-
+// No key API serves the company logo (core/fapi/company.php has none; the viewimage.php logo URL of the old /api/general/ served a stock
+// placeholder, 28 Dec 2026), so the panel shows the user's photo or the initials.
+function CompanyLogo({ name, userPhoto }: { name: string; userPhoto?: string }) {
   return <Avatar photo={userPhoto} name={name} size={50} rounded="lg" className="ring-2 ring-brand/25" />
 }
 
@@ -140,7 +127,7 @@ export function AccountPanel({ user, onClose, onLogout }: { user: AuthUser | nul
         {/* The panel is narrow: the date and clock sit under the name, so the name column keeps the width between the picture and the close button. */}
         <div className="relative flex items-start gap-3 p-3">
           <span className="relative shrink-0">
-            <CompanyLogo src={settings?.company_logo} name={companyName} userPhoto={user?.photo} />
+            <CompanyLogo name={companyName} userPhoto={user?.photo} />
             <span className="absolute -bottom-1 -right-1 h-3.5 w-3.5 rounded-full border-2 border-surface bg-emerald-500" />
           </span>
           <div className="min-w-0 flex-1">

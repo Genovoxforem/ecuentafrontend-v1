@@ -20,6 +20,10 @@ export interface CustomerGroupListRow {
   discountType: number
   discountMethod: number
   description: string
+  // list extras the live workspace prints (Product prices, Customers, Updated)
+  customersAssigned: number
+  pricesCount: number
+  updatedAt: string
 }
 
 // discountType / discountMethod are the integer codes the backend stores
@@ -49,10 +53,12 @@ export interface CustomerGroupInput {
   description: string
   // Product Price method only: per-product overrides to save.
   prices?: GroupPrice[]
+  // Product Price method, edit only: product ids whose stored group price was cleared (the live wizard's remove_prices).
+  removePrices?: number[]
 }
 
 export interface CustomerGroupDetail extends CustomerGroupListRow {
-  prices: Array<{ productId: number; ref: string; label: string; price: number }>
+  prices: Array<{ productId: number; ref: string; label: string; taxRate: number; price: number }>
   customersAssigned: number
 }
 
@@ -63,11 +69,13 @@ export interface GroupProductRow {
   taxRate: number
   // the product's default VAT code ("A"), shown after the rate in the live table ("16 A")
   vatCode: string
-  sellPrice: number
+  // null when the product has no selling price (the live grid prints "—")
+  sellPrice: number | null
   groupPrice: number | null
 }
 
 export interface AssignedThirdPartyRow {
+  id?: number
   name: string
   roles: string[]
 }
@@ -87,8 +95,10 @@ interface RawGroup {
   discount_type: number | string | null
   customer_method: number | string | null
   description: string | null
-  prices?: Array<{ product_id: number | string; ref: string | null; label: string | null; price: number | string | null }>
+  prices?: Array<{ product_id: number | string; ref: string | null; label: string | null; tva_tx?: number | string | null; price: number | string | null }>
   customers_assigned?: number | string | null
+  prices_count?: number | string | null
+  tms?: string | null
 }
 
 interface ApiEnvelope {
@@ -119,6 +129,9 @@ function mapGroup(g: RawGroup): CustomerGroupListRow {
     discountType: Number(g.discount_type) || 0,
     discountMethod: Number(g.customer_method) || 0,
     description: g.description ?? '',
+    customersAssigned: Number(g.customers_assigned) || 0,
+    pricesCount: Number(g.prices_count) || 0,
+    updatedAt: g.tms ?? '',
   }
 }
 
@@ -198,6 +211,12 @@ export function formatDiscountMethod(row: Pick<CustomerGroupRow, 'discountMethod
   return '—'
 }
 
+// societe/js/customer-groups-ws.js methodText(): "+10 % on every price" / "−5 % on every price" / "Own price per product".
+export function groupMethodText(g: { discountMethod: number; discount: number | string; discountType: number }) {
+  if (Number(g.discountMethod) === 1) return `${Number(g.discountType) === 1 ? '+' : '−'}${Number(g.discount) || 0} % on every price`
+  return 'Own price per product'
+}
+
 // Edit-form load: the group, its saved per-product prices and how many customers use it.
 export function useCustomerGroupDetail(id: string | undefined) {
   return useQuery({
@@ -214,7 +233,7 @@ export function useCustomerGroupDetail(id: string | undefined) {
       const raw = data.data
       return {
         ...mapGroup(raw),
-        prices: (raw.prices ?? []).map((p) => ({ productId: Number(p.product_id), ref: p.ref ?? '', label: p.label ?? '', price: Number(p.price) || 0 })),
+        prices: (raw.prices ?? []).map((p) => ({ productId: Number(p.product_id), ref: p.ref ?? '', label: p.label ?? '', taxRate: Number(p.tva_tx) || 0, price: Number(p.price) || 0 })),
         customersAssigned: Number(raw.customers_assigned) || 0,
       }
     },
@@ -234,7 +253,7 @@ export function useGroupProducts(groupId: string | undefined, search: string, of
         hasMore?: boolean
       }
       try {
-        ;({ data } = await fapi.get(FAPI_ENDPOINT, { params: { action: 'products', id: groupId ?? 0, search: search || undefined, offset, limit } }))
+        ;({ data } = await fapi.get(FAPI_ENDPOINT, { params: { action: 'products', id: groupId || undefined, search: search || undefined, offset, limit } }))
       } catch (err) {
         throw apiError(err, 'Could not load the products.')
       }
@@ -247,7 +266,7 @@ export function useGroupProducts(groupId: string | undefined, search: string, of
             label: p.label ?? '',
             taxRate: Number(p.tva_tx) || 0,
             vatCode: p.default_vat_code ?? '',
-            sellPrice: Number(p.sell_price) || 0,
+            sellPrice: p.sell_price === null || p.sell_price === undefined || p.sell_price === '' ? null : Number(p.sell_price),
             groupPrice: p.group_price === null || p.group_price === undefined ? null : Number(p.group_price),
           }),
         ),
@@ -275,6 +294,7 @@ function toPayload(input: CustomerGroupInput) {
     discount: input.discountMethod === 1 ? input.discount : 0,
     discount_type: input.discountMethod === 1 ? input.discountType : 0,
     ...(input.discountMethod === 2 && input.prices ? { prices: input.prices.map((p) => ({ product_id: p.productId, price: p.price })) } : {}),
+    ...(input.discountMethod === 2 && input.removePrices?.length ? { remove_prices: input.removePrices } : {}),
   }
 }
 
@@ -298,10 +318,10 @@ export function useCreateCustomerGroup() {
                 }),
                 { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
               )
-            : await fapi.post<ApiEnvelope & { id?: number; cust_group_id?: number }>(`${FAPI_ENDPOINT}?action=create`, { action: 'create', ...toPayload(input) })
+            : await fapi.post<ApiEnvelope & { id?: number; cust_group_id?: number; prices_saved?: number }>(`${FAPI_ENDPOINT}?action=create`, { action: 'create', ...toPayload(input) })
         const id = data.id ?? data.cust_group_id
         if (!data.success || !id) throw new Error(data.error || data.message || 'Failed to create customer group.')
-        return { id }
+        return { id, pricesSaved: Number((data as { prices_saved?: number }).prices_saved) || 0 }
       } catch (err) {
         throw apiError(err, 'Failed to create customer group.')
       }
@@ -317,9 +337,9 @@ export function useUpdateCustomerGroup() {
   return useMutation({
     mutationFn: async ({ id, input }: { id: number; input: CustomerGroupInput }) => {
       try {
-        const { data } = await fapi.post<ApiEnvelope>(FAPI_ENDPOINT, { id, ...toPayload(input) }, { params: { action: 'update' } })
+        const { data } = await fapi.post<ApiEnvelope & { prices_saved?: number }>(FAPI_ENDPOINT, { id, ...toPayload(input) }, { params: { action: 'update' } })
         if (!data.success) throw new Error(data.error || data.message || 'Failed to save changes.')
-        return { id }
+        return { id, pricesSaved: Number(data.prices_saved) || 0 }
       } catch (err) {
         throw apiError(err, 'Failed to save changes.')
       }

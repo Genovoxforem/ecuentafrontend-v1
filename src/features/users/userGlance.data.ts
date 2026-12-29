@@ -26,5 +26,5 @@ export function useUserActivityCounts(userId: string | undefined) {
 // ids print as "Entity #n", and 0 is the entity shared by all.
 export function entityGlance(entity: number | null | undefined): { value: string; sub: string } | null {
   if (entity === null || entity === undefined) return null
-  return { value: entity === 1 ? 'Master entity' : `Entity #${entity}`, sub: entity === 0 ? 'Shared by all entities' : `Entity #${entity}` }
+  return { value: entity === 1 ? 'Master entity' : entity === 0 ? 'All entities' : `Entity #${entity}`, sub: entity === 0 ? 'Shared by all entities' : `Entity #${entity}` }
 }

@@ -30,8 +30,10 @@ export function InstallmentHeading({ icon, title, action, children }: { icon: Co
   )
 }
 
-export function InstallmentSubNav({ active }: { active?: InstallmentNavKey }) {
-  return (
+// The tab strip stays at the top while the page scrolls (sticky -top-6 cancels the scroll container's own p-6, like the other sticky headers).
+// A page that pins more under it (the dashboard's filters and figures) renders the strip with `bare` inside its own sticky block.
+export function InstallmentSubNav({ active, bare = false }: { active?: InstallmentNavKey; bare?: boolean }) {
+  const nav = (
     <nav aria-label="Layby" className="flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface-alt p-1.5">
       <span className="px-2 text-[11px] font-bold uppercase tracking-wider text-text-muted">Layby</span>
       {TABS.map(([key, text, to]) => (
@@ -41,6 +43,8 @@ export function InstallmentSubNav({ active }: { active?: InstallmentNavKey }) {
       ))}
     </nav>
   )
+  if (bare) return nav
+  return <div className="sticky -top-6 z-20 -mx-6 border-b border-border bg-white px-6 py-2 dark:bg-gray-950">{nav}</div>
 }
 
 export function StatusBadge({ status, extra }: { status: string; extra?: string }) {

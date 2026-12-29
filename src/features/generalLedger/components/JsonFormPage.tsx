@@ -18,6 +18,8 @@ export interface LegacyFormFieldConfig {
   kind?: 'text' | 'date' | 'select' | 'textarea' | 'radio'
   required?: boolean
   hint?: string
+  // a date with the live "Now" button beside it
+  now?: boolean
 }
 
 function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: React.ReactNode }) {
@@ -32,6 +34,12 @@ function Field({ label, required, hint, children }: { label: string; required?: 
       {hint && <p className="mt-1 text-xs text-text-faint">{hint}</p>}
     </div>
   )
+}
+
+// today as MM/DD/YYYY in the browser's own time zone (the "Now" button)
+const localToday = () => {
+  const d = new Date()
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`
 }
 
 type Item = { kind: 'separator'; label: string } | { kind: 'field'; cfg: LegacyFormFieldConfig }
@@ -55,6 +63,8 @@ interface FormProps {
   save: (values: Record<string, string>) => Promise<string>
   // Starting values that replace the form's own (a Clone opens the create form filled from the record it copies)
   initial?: Record<string, string>
+  // the live "Save and new" button: saves, then clears the form for the next entry
+  saveAndNew?: boolean
 }
 
 function JsonForm({ data, ...p }: FormProps & { data: LegacyFormData }) {
@@ -71,11 +81,12 @@ function JsonForm({ data, ...p }: FormProps & { data: LegacyFormData }) {
     ? p.fields.filter((f) => data.fields[f.name]).map((cfg) => ({ kind: 'field', cfg }))
     : data.layout.map((i) => (i.kind === 'separator' ? i : { kind: 'field', cfg: { name: i.name, label: i.label, required: i.required } }))
   const configs = items.flatMap((i) => (i.kind === 'field' ? [i.cfg] : []))
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(configs.map((f) => [f.name, p.initial?.[f.name] ?? data.fields[f.name].value])))
+  const startValues = () => Object.fromEntries(configs.map((f) => [f.name, p.initial?.[f.name] ?? data.fields[f.name].value]))
+  const [values, setValues] = useState<Record<string, string>>(startValues)
   const [saved, setSaved] = useState<string | null>(null)
   const set = (name: string, v: string) => setValues((s) => ({ ...s, [name]: v }))
 
-  const save = () => {
+  const save = (again = false) => {
     setSaved(null)
     const out: Record<string, string> = {}
     for (const f of configs) {
@@ -84,7 +95,10 @@ function JsonForm({ data, ...p }: FormProps & { data: LegacyFormData }) {
     }
     customSave.mutate(out, {
       onSuccess: (message) => {
-        if (p.redirectTo) navigate(p.redirectTo)
+        if (again) {
+          setValues(startValues())
+          setSaved(message || 'Saved.')
+        } else if (p.redirectTo) navigate(p.redirectTo)
         else setSaved(message || 'Saved.')
       },
     })
@@ -104,12 +118,22 @@ function JsonForm({ data, ...p }: FormProps & { data: LegacyFormData }) {
         <>
           <button
             type="button"
-            onClick={save}
+            onClick={() => save()}
             disabled={pending}
             className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
           >
             {pending ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} {p.submitLabel ?? (derived && data.submitLabel ? data.submitLabel : 'Save')}
           </button>
+          {p.saveAndNew && (
+            <button
+              type="button"
+              onClick={() => save(true)}
+              disabled={pending}
+              className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover disabled:opacity-60"
+            >
+              <Save size={14} /> Save and new
+            </button>
+          )}
           {p.redirectTo && (
             <button type="button" onClick={() => navigate(p.redirectTo!)} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-hover">
               <X size={14} /> Cancel
@@ -168,7 +192,17 @@ function JsonForm({ data, ...p }: FormProps & { data: LegacyFormData }) {
                       ))}
                     </select>
                   ))}
-                {kind === 'date' && <input type="date" value={toIso(v)} onChange={(e) => set(f.name, toUs(e.target.value))} className={inputCls} />}
+                {kind === 'date' &&
+                  (f.now ? (
+                    <div className="flex gap-2">
+                      <input type="date" value={toIso(v)} onChange={(e) => set(f.name, toUs(e.target.value))} className={inputCls} />
+                      <button type="button" onClick={() => set(f.name, localToday())} className="h-9 px-3 rounded-md border border-input-border text-sm text-text hover:bg-surface-hover">
+                        Now
+                      </button>
+                    </div>
+                  ) : (
+                    <input type="date" value={toIso(v)} onChange={(e) => set(f.name, toUs(e.target.value))} className={inputCls} />
+                  ))}
                 {kind === 'textarea' && <textarea value={v} onChange={(e) => set(f.name, e.target.value)} rows={2} className={areaCls} />}
                 {kind === 'radio' && (
                   <div className="flex flex-wrap gap-4 pt-1.5">

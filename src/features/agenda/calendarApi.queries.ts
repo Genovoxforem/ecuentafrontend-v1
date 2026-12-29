@@ -74,6 +74,8 @@ export interface CalendarEvent {
   description: string
   startMs: number
   endMs: number
+  /** the server's own start text (datep_formatted, e.g. "12/15/2026 09:55 AM"); live shows "<label> - <this>" as the event's hover tooltip */
+  startFormatted: string
   fullDayEvent: boolean
   percentage: number
   statusLabel: string
@@ -100,6 +102,7 @@ interface RawEvent {
   description?: string
   datep: number
   datef: number
+  datep_formatted?: string
   fulldayevent: number
   percentage: number
   status_label: string
@@ -127,6 +130,7 @@ function mapEvent(e: RawEvent): CalendarEvent {
     description: e.description ?? '',
     startMs: e.datep * 1000,
     endMs: (e.datef || e.datep) * 1000,
+    startFormatted: e.datep_formatted ?? '',
     fullDayEvent: !!e.fulldayevent,
     percentage: e.percentage,
     statusLabel: e.status_label,

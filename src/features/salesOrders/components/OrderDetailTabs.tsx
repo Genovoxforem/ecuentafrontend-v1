@@ -41,6 +41,7 @@ import type { OrderDetail as OrderDetailData } from '../orderDetail.types'
 import { stripBackendPrefix } from '../../customers/customerDetailTabs.queries'
 import { InfoRow, EventByAvatar, StatCard, deleteOrderDocument, type TabKey } from './OrderDetailShared'
 import { AddOrderEventModal } from './AddOrderEventModal'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 const selectCls = 'w-full text-sm rounded-md border border-input-border bg-input-bg text-text px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand/30'
 
@@ -55,7 +56,8 @@ function nativeRouteForUrl(url: string): string | null {
   if (url.includes('/comm/propal/')) return ROUTES.quotationList
   if (url.includes('/commande/card.php')) return ROUTES.orderList
   if (url.includes('/fourn/commande')) return ROUTES.purchaseOrderList
-  if (url.includes('/fourn/facture')) return ROUTES.vendorInvoiceList
+  // fourn/purchase/card.php is the vendor invoice card since 29 Dec 2026 (fourn/facture/card.php forwards there).
+  if (url.includes('/fourn/facture') || url.includes('/fourn/purchase/card.php')) return ROUTES.vendorInvoiceList
   return null
 }
 
@@ -695,17 +697,17 @@ function DocumentsTab({ id }: { id: string | undefined }) {
                 {data.map((doc) => (
                   <tr key={doc.url} className="border-b border-border last:border-0">
                     <td className="py-2 pr-3">
-                      <a href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                      <BackendFileLink href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" className="text-brand hover:underline">
                         {doc.name}
-                      </a>
+                      </BackendFileLink>
                     </td>
                     <td className="py-2 pr-3 text-text-muted">{doc.size}</td>
                     <td className="py-2 text-text-muted">{doc.date}</td>
                     <td className="py-2 pl-3">
                       <div className="flex items-center justify-center gap-2">
-                        <a href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text">
+                        <BackendFileLink href={stripBackendPrefix(doc.url)} target="_blank" rel="noreferrer" title="Preview" className="text-text-faint hover:text-text">
                           <Eye size={14} />
-                        </a>
+                        </BackendFileLink>
                         {doc.deletable && (
                           <button type="button" title="Delete" onClick={() => deleteOrderDocument(id, doc.name, refetch, confirm)} className="text-text-faint hover:text-danger">
                             <Trash2 size={14} />

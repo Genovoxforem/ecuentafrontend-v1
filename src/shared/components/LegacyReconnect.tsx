@@ -7,7 +7,9 @@ import { NOT_SIGNED_IN_MESSAGE } from '../legacyHtmlFetch'
 // A page that reads a classic Dolibarr page or ajax file needs the PHP session cookie, and that cookie is only created when the sign-in form is submitted
 // (legacySession.ts): after a reload the app resumes from its stored token and the cookie may be gone, so those pages answer "Not signed into the legacy
 // backend". The password is never stored, so it is asked for here once; the session is created again and every failed read is retried.
-export function LegacyReconnectForm() {
+// onReconnected: for a caller that retries its own read (a server file, BackendFileLink) instead of the failed queries; it answers whether that
+// read now works.
+export function LegacyReconnectForm({ onReconnected }: { onReconnected?: () => Promise<boolean> } = {}) {
   const auth = useOptionalAuth()
   const queryClient = useQueryClient()
   const [password, setPassword] = useState('')
@@ -23,6 +25,12 @@ export function LegacyReconnectForm() {
     setFailed(false)
     await establishLegacySession(login, password)
     setPassword('')
+    if (onReconnected) {
+      const ok = await onReconnected()
+      setFailed(!ok)
+      setBusy(false)
+      return
+    }
     await queryClient.refetchQueries({ predicate: (q) => q.state.status === 'error' })
     setFailed(queryClient.getQueryCache().findAll({ predicate: (q) => (q.state.error as Error | null)?.message === NOT_SIGNED_IN_MESSAGE }).length > 0)
     setBusy(false)

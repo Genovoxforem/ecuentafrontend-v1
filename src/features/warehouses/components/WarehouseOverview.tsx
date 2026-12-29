@@ -89,6 +89,8 @@ export function WarehouseOverview({ summary }: { summary: WarehouseSummary }) {
 
   return (
     <div className="space-y-3">
+      {/* the action row and the six figures stay pinned under the tab row while the rest scrolls */}
+      <div className="sticky top-[calc(var(--wh-tabs-h,0px)-1.5rem)] z-10 -mx-6 space-y-3 border-b border-border bg-white px-6 pb-3 pt-3 dark:bg-gray-950">
       <div className="flex flex-wrap items-center gap-2">
         <Link to={ROUTES.warehouseList} className={ghost}>Warehouse list</Link>
         <Link to={ROUTES.warehouseCreate} className="inline-flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-sm font-medium !text-white hover:bg-brand-hover">
@@ -119,6 +121,7 @@ export function WarehouseOverview({ summary }: { summary: WarehouseSummary }) {
           <ListKpiCard label="Movements today" value={formatNumber(summary.movementsToday)} caption="All →" />
         </Link>
         <ListKpiCard label="Warehouses" value={`${formatNumber(summary.warehousesActive)} / ${formatNumber(summary.warehousesTotal)}`} caption="open / total" />
+      </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">

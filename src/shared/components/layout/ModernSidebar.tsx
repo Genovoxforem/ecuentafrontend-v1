@@ -4,7 +4,7 @@ import { LayoutGrid, Loader2 } from 'lucide-react'
 import { EMPTY_SECTION_HOME_PATH, MENU_UNAVAILABLE_SECTIONS, emptySectionHolds } from '../../nav/pathSourceSections'
 import { ROUTES } from '../../../routes'
 import { detailParentLocation } from './Breadcrumb'
-import { CurrentNavItem, NavSectionKey, navContains, pickCurrentItem, pickCurrentSection, rememberNavClick, reportsMenuHolds } from './sidebarCurrent'
+import { CurrentNavItem, NavSectionKey, navContains, pickCurrentItem, pickCurrentSection, rememberNavClick, reportsMenuHolds, sameQuery, sectionScore, usersMenuHolds } from './sidebarCurrent'
 import {
   HouseIcon as House,
   ShieldIcon as Shield,
@@ -142,7 +142,7 @@ function pathMatchesLocation(path: string | undefined, pathname: string, current
   const queryIndex = path.indexOf('?')
   const itemPathname = queryIndex < 0 ? path : path.slice(0, queryIndex)
   const search = queryIndex < 0 ? '' : path.slice(queryIndex)
-  return pathname === itemPathname && (!search || currentSearch === search)
+  return pathname === itemPathname && (!search || sameQuery(currentSearch, search))
 }
 
 function sectionContainsCurrent(section: NavSection, location: Location): boolean {
@@ -160,7 +160,7 @@ function sectionContainsCurrent(section: NavSection, location: Location): boolea
   if (section.key === 'ticket' && location.pathname.startsWith('/interventions/')) return true
   // The Warehouse Workspace tabs that have no menu row of their own (stock lists, replenishment orders, the tabs not built yet).
   if (section.key === 'warehouses' && (location.pathname.startsWith('/warehouses/workspace') || location.pathname === ROUTES.replenishOrders)) return true
-  if (reportsMenuHolds(section.key, location.pathname)) return true
+  if (reportsMenuHolds(section.key, location.pathname) || usersMenuHolds(section.key, location.pathname)) return true
   if (emptySectionHolds(section, location.pathname)) return true
   return section.items.some((item) => itemContainsCurrent(item, location.pathname, location.search))
 }
@@ -380,7 +380,7 @@ function revealOpened(button: HTMLElement | null) {
 // vs. the legacy rail+flyout split.
 function MenuList({ sections, navigate, location, blueMetal }: { sections: NavSection[]; navigate: NavigateFunction; location: Location; blueMetal: boolean }) {
   // One current menu: when several menus list the same page, the one the user clicked in (not every menu that holds it, not just the first).
-  const currentSectionKey = pickCurrentSection(sections.filter((section) => sectionContainsCurrent(section, location)))?.key
+  const currentSectionKey = pickCurrentSection(sections.filter((section) => sectionContainsCurrent(section, location)), (s) => sectionScore(s.items, location))?.key
   const [openSection, setOpenSection] = useState<string | null>(() => currentSectionKey ?? null)
   useEffect(() => {
     if (currentSectionKey) setOpenSection(currentSectionKey)

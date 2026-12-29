@@ -255,6 +255,11 @@ function mapProfile(raw: RawSocieteProfile): CustomerProfile {
 // identical request). Both hooks share this query key and each picks its part with `select`, so the card makes one call, and a save that
 // invalidates ['customers', 'detail', id] refreshes both.
 interface ThirdPartyRecord {
+  // the entity the record belongs to (multicompany) and the ISO country code, both at the top of societe/fapi/get.php
+  entity?: number
+  country_code?: string
+  // the signed-in user's rights on this record; can_zra / can_merge are new in round 20 (1 for customers 39 and 43 on 28 Dec 2026)
+  actions?: { can_edit?: number; can_delete?: number; can_zra?: number; can_merge?: number }
   profile: RawSocieteProfile
   extended: ThirdPartyExtended
   categories?: ThirdPartyExtra['categories']
@@ -269,9 +274,47 @@ function useThirdPartyRecord<T>(id: string | undefined, select: (d: ThirdPartyRe
   return useQuery({ ...thirdPartyRecordOptions(id), select, enabled: !!id })
 }
 
+// The entity id and the country code for the customer information card's head (the entity's name comes from admin/fapi/entities.php), and the
+// payment term / payment type ids its two pencils start from.
+export function useThirdPartyHead(id: string | undefined) {
+  return useThirdPartyRecord(id, (d) => ({
+    entity: d.entity ?? null,
+    countryCode: d.country_code ?? '',
+    paymentTermId: d.extended?.payment_term_id ?? 0,
+    paymentModeId: d.extended?.payment_mode_id ?? 0,
+    bankAccountId: d.extended?.fk_account ?? 0,
+    shippingMethodId: d.extended?.shipping_method_id ?? 0,
+  }))
+}
+
+// One field of the customer information card, saved through societe/fapi/update.php. Only names in the record's own `writable` list are sent
+// (get.php: payment_term_id, payment_mode_id, outstanding_limit and tracking; since round 20 also code_compta, fk_account and shipping_method_id).
+export function useUpdateCustomerField(id: string | undefined) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (fields: Record<string, string | number>) => {
+      try {
+        return await updateThirdParty({ id: Number(id), ...fields })
+      } catch (err) {
+        const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message
+        if (typeof message === 'string') throw new Error(message)
+        throw err
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['customers'] })
+    },
+  })
+}
+
 // societe/fapi/get.php carries the `profile` block this card maps (key-authenticated; societe/api/societe.php needs a PHP session).
 export function useCustomerDetail(id: string | undefined) {
   return useThirdPartyRecord(id, (d): CustomerProfile => mapProfile(d.profile))
+}
+
+// get.php's actions block (same request as the profile above).
+export function useThirdPartyActions(id: string | undefined) {
+  return useThirdPartyRecord(id, (d) => d.actions ?? {})
 }
 
 // Fields the Third-party tab's Edit mode lets a user change — the plain
@@ -376,6 +419,13 @@ export interface ThirdPartyExtended {
   usermode: number
   state_id: number
   social_networks: Record<string, string | null>
+  // the customer's payment term (llx_c_payment_term) and payment type (llx_c_paiement) ids; 0 = none set
+  payment_term_id?: number
+  payment_mode_id?: number
+  // round 20: the customer accounting code, the payment bank account and the shipping method are now writable (0 = none)
+  code_compta?: string
+  fk_account?: number
+  shipping_method_id?: number
 }
 export interface ThirdPartyExtra {
   extended: ThirdPartyExtended

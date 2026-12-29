@@ -17,6 +17,8 @@ export interface OrderLineDetail {
   costPrice: number
   totalTtc: number
   stockReserve: boolean
+  // the line's expiry date (YYYY-MM-DD, '' for none): commande/fapi/order.php lines[].expiry_date, round 20 (BUG-270)
+  expiryDate: string
 }
 
 export interface OrderAction {

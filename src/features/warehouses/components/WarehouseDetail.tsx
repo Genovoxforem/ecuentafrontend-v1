@@ -54,6 +54,7 @@ import { getPageNumbers } from '../../../shared/components/ListPagination'
 import { stripBackendPrefix } from '../../customers/customerDetailTabs.queries'
 import { WarehouseEditModal } from './WarehouseEditModal'
 import { AddEventModal } from '../../agenda/components/AddEventModal'
+import { BackendFileLink } from '../../../shared/components/BackendFileLink'
 
 // The product Stock tab's own Correct Stock / Transfer Stock dialogs, reused for
 // the per-product actions in the products table below.
@@ -998,9 +999,9 @@ function WarehouseEventsTab({ warehouseId, warehouseRef }: { warehouseId: number
               {data.linkedFiles.map((f, i) => (
                 <li key={i}>
                   {f.url ? (
-                    <a href={stripBackendPrefix(f.url)} target="_blank" rel="noreferrer" className="text-sm text-brand hover:underline">
+                    <BackendFileLink href={stripBackendPrefix(f.url)} target="_blank" rel="noreferrer" className="text-sm text-brand hover:underline">
                       {f.name}
-                    </a>
+                    </BackendFileLink>
                   ) : (
                     <span className="text-sm text-text!">{f.name}</span>
                   )}

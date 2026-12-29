@@ -37,6 +37,9 @@ interface WizardOptionsResponse {
   nrc_types: Array<{ id: string; label: string }>
   // Both lists open with an { id: 0, label: '—' } "none" entry.
   payment_terms?: Array<{ id: number; label: string }>
+  // the payment bank accounts (id -1 = none) and shipping methods (id 0 = none), read 28 Dec 2026
+  bank_accounts?: Array<{ id: number; ref?: string; currency?: string; label: string }>
+  shipping?: Array<{ id: number; code?: string; label: string }>
   custom_groups?: Array<{ id: number; label: string }>
   default_country_id: number | null
 }
@@ -66,6 +69,9 @@ export interface CustomerLookups {
   // llx_c_payment_term — the same rows, ids and order as the classic order and
   // invoice forms' <select name="cond_reglement_id">.
   paymentTerms: Array<{ id: number; label: string }>
+  // the payment bank accounts and shipping methods of societe/fapi/meta.php, without their "—" rows
+  bankAccounts: Array<{ id: number; label: string }>
+  shippingMethods: Array<{ id: number; label: string }>
   // llx_custom_group — the same groups societe/new_card.php lists.
   customerGroups: Array<{ id: number; label: string }>
 }
@@ -111,6 +117,8 @@ export const customerLookupsQuery = queryOptions({
       custCategories: data.categories_customer.map((c) => ({ id: c.id, label: c.label })),
       vendorCategories: data.categories_supplier.map((c) => ({ id: c.id, label: c.label })),
       paymentTerms: (data.payment_terms ?? []).filter((t) => t.id > 0).map((t) => ({ id: t.id, label: t.label })),
+      bankAccounts: (data.bank_accounts ?? []).filter((b) => b.id > 0).map((b) => ({ id: b.id, label: b.label })),
+      shippingMethods: (data.shipping ?? []).filter((s) => s.id > 0).map((s) => ({ id: s.id, label: s.label })),
       customerGroups: (data.custom_groups ?? []).filter((g) => g.id > 0).map((g) => ({ id: g.id, label: g.label })),
     }
   },
@@ -216,12 +224,68 @@ export interface ClientTypeOption {
   label: string
 }
 
-// The "Prospect / Customer" choices the live wizard offers per list (societe/fapi/meta.php?action=wizard_options&type=…, newecuenta 10 Dec
-// 2026): c = Prospect, Customer; p = Prospect, Prospect / Customer, Customer; f = Not prospect, Not customer.
-export function useClientTypes(type: 'c' | 'p' | 'f') {
+type Opt = { id: string | number; label: string }
+
+// What the live New Customer wizard reads besides the dropdown lists (societe/fapi/meta.php?action=wizard_options&type=…, the key twin
+// of the session meta.php societe-wizard.js calls; newecuenta 28 Dec 2026): the per-list "Prospect / Customer" choices (c = Prospect,
+// Customer; p = Prospect, Prospect / Customer, Customer; f = Not prospect, Not customer), the Title / Status / Third-party mode / Yes-No
+// options, the active social networks, the country currencies and the module switches that show or hide fields.
+export interface ThirdPartyWizardMeta {
+  clientTypes: ClientTypeOption[]
+  nameTitles: Opt[]
+  statusOptions: Opt[]
+  usermodeOptions: Opt[]
+  yesno: Opt[]
+  socialNetworks: Array<{ key: string; label: string }>
+  countryCurrency: Record<string, string>
+  defaultCurrency: string
+  zraEnabled: boolean
+  supplierEnabled: boolean
+  multicurrencyEnabled: boolean
+  incotermEnabled: boolean
+  barcodeEnabled: boolean
+  categorieEnabled: boolean
+}
+
+interface WizardMetaResponse {
+  client_types?: ClientTypeOption[]
+  name_titles?: Opt[]
+  status_options?: Opt[]
+  usermode_options?: Opt[]
+  yesno?: Opt[]
+  social_networks?: Array<{ key: string; label?: string }>
+  countries?: Array<{ id: number; currency?: string }>
+  default_currency?: string
+  zra_enabled?: boolean
+  supplier_enabled?: boolean
+  multicurrency_enabled?: boolean
+  incoterm_enabled?: boolean
+  barcode_enabled?: boolean
+  categorie_enabled?: boolean
+}
+
+export function useThirdPartyWizardMeta(type: 'c' | 'p' | 'f') {
   return useQuery({
-    queryKey: ['societe', 'client-types', type],
-    queryFn: async ({ signal }) => (await fapiGet<{ client_types?: ClientTypeOption[] }>('/societe/fapi/meta.php', { action: 'wizard_options', type }, signal)).client_types ?? [],
+    queryKey: ['societe', 'wizard-meta', type],
+    queryFn: async ({ signal }): Promise<ThirdPartyWizardMeta> => {
+      const d = await fapiGet<WizardMetaResponse>('/societe/fapi/meta.php', { action: 'wizard_options', type }, signal)
+      return {
+        clientTypes: d.client_types ?? [],
+        nameTitles: d.name_titles ?? [],
+        statusOptions: d.status_options ?? [],
+        usermodeOptions: d.usermode_options ?? [],
+        yesno: d.yesno ?? [],
+        socialNetworks: (d.social_networks ?? []).map((n) => ({ key: n.key, label: n.label || n.key })),
+        countryCurrency: Object.fromEntries((d.countries ?? []).filter((c) => c.currency).map((c) => [String(c.id), String(c.currency)])),
+        defaultCurrency: d.default_currency ?? '',
+        zraEnabled: !!d.zra_enabled,
+        supplierEnabled: !!d.supplier_enabled,
+        multicurrencyEnabled: !!d.multicurrency_enabled,
+        incotermEnabled: !!d.incoterm_enabled,
+        barcodeEnabled: !!d.barcode_enabled,
+        categorieEnabled: !!d.categorie_enabled,
+      }
+    },
     staleTime: 60 * 60 * 1000,
   })
 }

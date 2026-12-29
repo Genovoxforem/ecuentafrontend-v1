@@ -37,7 +37,8 @@ function SalesTaxForm({ data }: { data: SalesTaxCreateForm }) {
   const [datep, setDatep] = useState(data.defaultDate)
   const [datev, setDatev] = useState('')
   const [amount, setAmount] = useState('')
-  const [accountid, setAccountid] = useState('-1')
+  // live picks the first bank account ("Bank")
+  const [accountid, setAccountid] = useState(() => data.bankAccounts.find((o) => o.value && o.value !== '-1')?.value ?? '-1')
   const [typePayment, setTypePayment] = useState('')
   const [numPayment, setNumPayment] = useState('')
 

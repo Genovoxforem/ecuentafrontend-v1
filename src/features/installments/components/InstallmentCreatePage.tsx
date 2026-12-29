@@ -7,10 +7,10 @@ import { AssetKpi, Banner, Cur, DynamicForm, EmptyState, FormDialog, KpiRow, Not
 import { DANGER_GHOST_BTN, GHOST_BTN, PRIMARY_BTN, TD, TDR, TH, THR, useDebounced, useNotice, type FormItem, type FormValues } from '../../fixedAsset/assetUiHelpers'
 import { fmtDate, isoDate, money, num } from '../../fixedAsset/assetModels'
 import { ROUTES } from '../../../routes'
-import { applyInterest, fetchInvoiceForPlan, fetchProducts, previewPlan, savePlan, useInstallmentCustomers, useInstallmentTemplates, usePaymentOptions } from '../installments.data'
+import { applyInterest, fetchInvoiceForPlan, fetchProducts, fetchRate, fetchStock, previewPlan, savePlan, useInstallmentCustomers, useInstallmentTemplates, useLaybyBootstrap, usePaymentOptions } from '../installments.data'
 import { installmentPost, invoiceApiPost, LINES_API, WIZARD_API } from '../installmentService'
 import { apiFailure, planPath } from '../installmentHelpers'
-import type { CustomerHit, InvoiceForPlan, PlanTemplate, PreviewRow, PreviewTotals, ProductHit } from '../installmentModels'
+import type { CustomerHit, InvoiceForPlan, PlanTemplate, PreviewRow, PreviewTotals, ProductHit, StockInfo, WizardBootstrap } from '../installmentModels'
 import { InstallmentHeading, InstallmentSubNav, StatusBadge } from './InstallmentUi'
 
 const STEPS = ['Customer & invoice', 'Invoice items', 'Layby plan', 'Schedule', 'Summary']
@@ -23,6 +23,9 @@ interface State {
   ref_client: string
   invoice_date: string
   mode_reglement_id: string
+  mc_code: string
+  mc_tx: string
+  warehouse_id: number
   template_id: string
   kind: string
   count: string
@@ -48,6 +51,7 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
   const preInvoice = Number(useSearchParams()[0].get('invoice')) || 0
   const templates = useInstallmentTemplates()
   const options = usePaymentOptions()
+  const boot = useLaybyBootstrap()
   const { notice, show } = useNotice()
   const [busy, setBusy] = useState(false)
   const [validateAsk, setValidateAsk] = useState(false)
@@ -59,6 +63,9 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
     ref_client: '',
     invoice_date: today(),
     mode_reglement_id: '',
+    mc_code: '',
+    mc_tx: '1',
+    warehouse_id: 0,
     template_id: '',
     kind: 'equal',
     count: '3',
@@ -73,9 +80,20 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
     totals: null,
     errors: {},
   })
+  // live (installment/create.php, 28 Dec 2026) opens with the default payment mode picked ("Bank transfer" = payments.php?action=options
+  // defaults.mode_id); seeded once, only while nothing is chosen
+  const defaultModeId = options.data?.defaults?.mode_id
+  const [modeSeeded, setModeSeeded] = useState(false)
+  if (!modeSeeded && defaultModeId) {
+    setModeSeeded(true)
+    if (!st.mode_reglement_id) setSt((s) => (s.mode_reglement_id ? s : { ...s, mode_reglement_id: String(defaultModeId) }))
+  }
   const patch = (p: Partial<State>) => setSt((cur) => ({ ...cur, ...p }))
   const tpls = templates.data?.items ?? []
   const interestProduct = templates.data?.settings.interest_product ?? 0
+  // "Reserve stock for layby sales" (Layby settings): a new-invoice layby keeps its stock in the shop until delivery instead of decreasing it at validation.
+  const reserve = Number(templates.data?.settings.reserve_stock) === 1
+  const reserveRelease = templates.data?.settings.reserve_release === 'completed' ? 'completed' : 'delivery'
 
   // Defaults once the lists arrive: the payment mode, the grace days and the default template (as the classic page does).
   const [seeded, setSeeded] = useState(false)
@@ -91,6 +109,12 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
     }))
     setSeeded(true)
   }, [seeded, templates.data, options.data])
+  // The company currency and the default warehouse once the wizard lists arrive (the live page does the same from wizard bootstrap).
+  useEffect(() => {
+    const b = boot.data
+    if (!b) return
+    setSt((cur) => ({ ...cur, mc_code: cur.mc_code || b.company_currency, warehouse_id: cur.warehouse_id || b.default_warehouse || b.warehouses[0]?.id || 0 }))
+  }, [boot.data])
   useEffect(() => {
     if (!preInvoice) return
     fetchInvoiceForPlan(preInvoice)
@@ -132,13 +156,24 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
     if (!st.customer) throw new Error('Choose the customer.')
     if (!st.invoice_date) throw new Error('Choose the invoice date.')
     if (!st.mode_reglement_id) throw new Error('Choose the payment mode.')
+    const foreignCode = !!boot.data && st.mc_code !== '' && st.mc_code !== boot.data.company_currency
+    if (foreignCode && !(num(st.mc_tx) > 0)) throw new Error('Enter the exchange rate.')
     if (st.invoice?.state.draft) {
       patch({ step: 2 })
       return
     }
     const d = await invoiceApiPost<{ invoice_id: number; reference: string }>(WIZARD_API, {
       action: 'save_draft',
-      payload: JSON.stringify({ socid: st.customer.id, type: 0, ref_client: st.ref_client, invoice_date: st.invoice_date, mode_reglement_id: st.mode_reglement_id, note_private: 'Created by the installment wizard' }),
+      payload: JSON.stringify({
+        socid: st.customer.id,
+        type: 0,
+        ref_client: st.ref_client,
+        invoice_date: st.invoice_date,
+        mode_reglement_id: st.mode_reglement_id,
+        multicurrency_code: foreignCode ? st.mc_code : '',
+        multicurrency_tx: foreignCode ? num(st.mc_tx) || 1 : 1,
+        note_private: 'Created by the installment wizard',
+      }),
     })
     show(`Draft invoice ${d.reference} created.`)
     // live create.js marks the new draft as a layby-module invoice, so it appears in the Existing invoice list
@@ -198,7 +233,7 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
   }
   async function validateInvoiceThenSave() {
     const inv = st.invoice as InvoiceForPlan
-    await invoiceApiPost(WIZARD_API, { action: 'validate_invoice', payload: JSON.stringify({ invoice_id: inv.id, pay_mode: 'none' }) })
+    await invoiceApiPost(WIZARD_API, { action: 'validate_invoice', payload: JSON.stringify({ invoice_id: inv.id, pay_mode: 'none', reserve_stock: reserve ? 1 : 0, warehouse_id: st.warehouse_id }) })
     const fresh = await reload(inv.id)
     if (fresh.state.draft) throw new Error('The invoice was not validated.')
     if (!Math.round(fresh.state.remain * 100) || Math.abs(fresh.state.remain - (st.totals?.eligible ?? 0)) > 0.004) await recalc(st.rows)
@@ -206,6 +241,8 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
   }
 
   const isNewDraft = st.mode === 'new' && !!st.invoice?.state.draft
+  const whName = boot.data?.warehouses.find((w) => w.id === st.warehouse_id)?.label ?? ''
+  const whNote = whName ? (reserve ? ` Stock will be reserved in ${whName}.` : ` Stock will be decreased from ${whName}.`) : ''
 
   return (
     <div className="space-y-4">
@@ -240,12 +277,12 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
 
       <Card className="!h-auto">
         {st.step === 1 && (
-          <Step1 st={st} patch={patch} modes={options.data?.modes ?? []} canNew={!!options.data?.rights.invoice_create} reload={reload} />
+          <Step1 st={st} patch={patch} modes={options.data?.modes ?? []} canNew={options.data ? !!options.data.rights.invoice_create : options.isError ? false : null} reload={reload} boot={boot.data} />
         )}
-        {st.step === 2 && st.invoice && <Step2 invoice={st.invoice} reload={reload} onError={(e) => show(apiFailure(e), 'bad')} />}
+        {st.step === 2 && st.invoice && <Step2 invoice={st.invoice} reload={reload} onError={(e) => show(apiFailure(e), 'bad')} warehouses={boot.data?.warehouses ?? []} warehouseId={st.warehouse_id} onWarehouse={(id) => patch({ warehouse_id: id })} reserve={reserve} />}
         {st.step === 3 && st.invoice && <Step3 st={st} patch={patch} tpls={tpls} tpl={tpl} interestProduct={interestProduct} />}
         {st.step === 4 && st.totals && <Step4 st={st} patch={patch} recalc={recalc} cur={cur} onError={(e) => show(apiFailure(e), 'bad')} />}
-        {st.step === 5 && st.totals && st.invoice && <Step5 st={st} cur={cur} isNewDraft={isNewDraft} />}
+        {st.step === 5 && st.totals && st.invoice && <Step5 st={st} cur={cur} isNewDraft={isNewDraft} reserve={reserve} reserveRelease={reserveRelease} warehouse={boot.data?.warehouses.find((w) => w.id === st.warehouse_id)?.label ?? ''} />}
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
           <div className="flex gap-2">
@@ -293,7 +330,7 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
           items={[]}
           initial={{}}
           okLabel="Validate and create plan"
-          intro="The invoice gets its final number and is fiscalised as configured. This cannot be undone from here."
+          intro={`The invoice gets its final number and is fiscalised as configured. This cannot be undone from here.${whNote}`}
           onSave={async () => {
             await validateInvoiceThenSave()
           }}
@@ -307,14 +344,16 @@ export function InstallmentCreatePage({ icon }: { icon: ComponentType<{ size?: n
 type Patch = (p: Partial<State>) => void
 
 // ---- Step 1 ---------------------------------------------------------------------------------------------------------------------
-function Step1({ st, patch, modes, canNew, reload }: { st: State; patch: Patch; modes: Array<{ id: number; label: string }>; canNew: boolean; reload: (id: number) => Promise<InvoiceForPlan> }) {
+function Step1({ st, patch, modes, canNew, reload, boot }: { st: State; patch: Patch; modes: Array<{ id: number; label: string }>; canNew: boolean | null; reload: (id: number) => Promise<InvoiceForPlan>; boot?: WizardBootstrap }) {
   return (
     <div className="space-y-4">
       {/* live create.php is the new-invoice form only; picking an existing invoice is the Existing invoice page, which opens this wizard with ?invoice= */}
       {st.mode === 'existing' ? (
         <ExistingPicker st={st} reload={reload} />
+      ) : canNew === null ? (
+        <p className="text-sm text-text-muted">Loading…</p>
       ) : canNew ? (
-        <NewInvoiceForm st={st} patch={patch} modes={modes} />
+        <NewInvoiceForm st={st} patch={patch} modes={modes} boot={boot} />
       ) : (
         <Banner tone="bad">
           You need the invoice create right to start a new invoice. To split an invoice that already exists, use the{' '}
@@ -368,8 +407,29 @@ function ExistingPicker({ st }: { st: State; reload: (id: number) => Promise<Inv
   )
 }
 
-function NewInvoiceForm({ st, patch, modes }: { st: State; patch: Patch; modes: Array<{ id: number; label: string }> }) {
+function NewInvoiceForm({ st, patch, modes, boot }: { st: State; patch: Patch; modes: Array<{ id: number; label: string }>; boot?: WizardBootstrap }) {
   const [search, setSearch] = useState('')
+  const [rateBusy, setRateBusy] = useState(false)
+  const company = boot?.company_currency ?? ''
+  const foreign = !!company && st.mc_code !== '' && st.mc_code !== company
+  const locked = !!st.invoice?.state.draft // the draft already carries its currency
+  // Pick a foreign currency -> its rate on the invoice date is fetched and stays editable; back to the company currency -> rate 1 (as live create.js).
+  async function pickCurrency(code: string, date = st.invoice_date) {
+    if (code === company) {
+      patch({ mc_code: code, mc_tx: '1' })
+      return
+    }
+    patch({ mc_code: code })
+    setRateBusy(true)
+    try {
+      const r = await fetchRate(code, date)
+      if (r.rate > 0) patch({ mc_code: code, mc_tx: String(r.rate) })
+    } catch {
+      /* the rate stays editable by hand */
+    } finally {
+      setRateBusy(false)
+    }
+  }
   const q = useDebounced(search)
   const found = useInstallmentCustomers(q, q.length >= 2)
   return (
@@ -377,7 +437,7 @@ function NewInvoiceForm({ st, patch, modes }: { st: State; patch: Patch; modes: 
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="col-span-full flex flex-col gap-1 text-sm text-text">
           Customer *
-          <input className={inputClasses} aria-label="Customer" placeholder="Search customer name, code or TPIN…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className={inputClasses} aria-label="Customer" placeholder="Search customer by name, TPIN or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
         {q.length >= 2 && (
           <div className="col-span-full overflow-hidden rounded-lg border border-border">
@@ -410,7 +470,10 @@ function NewInvoiceForm({ st, patch, modes }: { st: State; patch: Patch; modes: 
         </label>
         <label className="flex flex-col gap-1 text-sm text-text">
           Invoice date *
-          <input type="date" className={inputClasses} aria-label="Invoice date" value={st.invoice_date} onChange={(e) => patch({ invoice_date: e.target.value })} />
+          <input type="date" className={inputClasses} aria-label="Invoice date" value={st.invoice_date} onChange={(e) => {
+              patch({ invoice_date: e.target.value })
+              if (foreign && !locked) void pickCurrency(st.mc_code, e.target.value)
+            }} />
         </label>
         <label className="flex flex-col gap-1 text-sm text-text">
           Payment mode *
@@ -423,6 +486,26 @@ function NewInvoiceForm({ st, patch, modes }: { st: State; patch: Patch; modes: 
             ))}
           </select>
         </label>
+        {boot && !!Number(boot.multicurrency_enabled) && (
+          <label className="flex flex-col gap-1 text-sm text-text">
+            Currency
+            <select className={inputClasses} aria-label="Currency" disabled={locked} value={st.mc_code || company} onChange={(e) => void pickCurrency(e.target.value)}>
+              <option value={company}>{company}</option>
+              {boot.currencies.filter((c) => c.code !== company).map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} — {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {/* live shows the rate line for the company currency too ("Rate (1 ZMW in ZMW)"); it only changes for a foreign one */}
+        {boot && !!Number(boot.multicurrency_enabled) && (
+          <label className="flex flex-col gap-1 text-sm text-text">
+            Rate (1 {company} in {st.mc_code || company})
+            <input className={inputClasses} aria-label="Rate" inputMode="decimal" disabled={!foreign || locked || rateBusy} value={foreign ? st.mc_tx : '1'} onChange={(e) => patch({ mc_tx: e.target.value })} />
+          </label>
+        )}
       </div>
       {st.customer && (
         <Banner>
@@ -437,7 +520,15 @@ function NewInvoiceForm({ st, patch, modes }: { st: State; patch: Patch; modes: 
 }
 
 // ---- Step 2 (new invoice items) -------------------------------------------------------------------------------------------------
-function Step2({ invoice, reload, onError }: { invoice: InvoiceForPlan; reload: (id: number) => Promise<InvoiceForPlan>; onError: (e: unknown) => void }) {
+function Step2({ invoice, reload, onError, warehouses, warehouseId, onWarehouse, reserve }: {
+  invoice: InvoiceForPlan
+  reload: (id: number) => Promise<InvoiceForPlan>
+  onError: (e: unknown) => void
+  warehouses: Array<{ id: number; label: string }>
+  warehouseId: number
+  onWarehouse: (id: number) => void
+  reserve: boolean
+}) {
   const [search, setSearch] = useState('')
   const q = useDebounced(search)
   const [hits, setHits] = useState<ProductHit[]>([])
@@ -446,6 +537,33 @@ function Step2({ invoice, reload, onError }: { invoice: InvoiceForPlan; reload: 
   const [price, setPrice] = useState('')
   const [disc, setDisc] = useState('0')
   const [adding, setAdding] = useState(false)
+  const [stock, setStock] = useState<StockInfo | null>(null)
+  const foreign = invoice.state.foreign
+  const tx = foreign ? invoice.state.rate || 1 : 1
+  const whName = warehouses.find((w) => w.id === warehouseId)?.label ?? ''
+  const pickedStockable = !!picked && picked.type !== 'service'
+  // Stock of the picked product and of the lines already added, in the chosen warehouse (plans.php?action=stock).
+  const stockIds = [...new Set([...(invoice.lines.filter((l) => l.product_id && !Number(l.product_type)).map((l) => l.product_id as number)), ...(pickedStockable && picked ? [picked.id] : [])])]
+  const stockKey = `${warehouseId}:${stockIds.join(',')}`
+  useEffect(() => {
+    if (!stockIds.length || !warehouseId) {
+      setStock(null)
+      return
+    }
+    let live = true
+    setStock(null)
+    fetchStock(stockIds, warehouseId)
+      .then((s) => live && setStock(s))
+      .catch(() => live && setStock(null))
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stockKey])
+  const availOf = (id: number) => stock?.items[String(id)]?.available
+  // A layby line can never push the chosen warehouse's stock negative (live create.js): the quantity must be covered for every stockable product,
+  // and unknown availability also blocks (fail closed). Services have no stock.
+  const stockBlocked = pickedStockable && !!picked && !(availOf(picked.id) !== undefined && (availOf(picked.id) as number) >= num(qty))
 
   useEffect(() => {
     if (!q || picked) {
@@ -464,9 +582,32 @@ function Step2({ invoice, reload, onError }: { invoice: InvoiceForPlan; reload: 
 
   async function add() {
     if (!picked) return
+    if (stockBlocked) {
+      onError(new Error(`Insufficient stock in ${whName || 'the selected warehouse'} - negative stock is not allowed on laybys.`))
+      return
+    }
     setAdding(true)
     try {
-      await invoiceApiPost(LINES_API, { action: 'addLine', invoice_id: invoice.id, product_id: picked.id, qty: num(qty), price_ht: num(price), vat_rate: picked.vat_rate, dis_type: 1, discount_percent: num(disc) })
+      // Entered prices are in the invoice currency; the lines API wants company-currency prices (live create.js: amount / rate).
+      const vat = Number(picked.vat ?? parseFloat(String(picked.vat_rate))) || 0
+      const excl = num(price)
+      await invoiceApiPost(LINES_API, {
+        action: 'addLine',
+        invoice_id: invoice.id,
+        product_id: picked.id,
+        qty: num(qty),
+        warehouse_id: warehouseId,
+        price_ht: excl / tx,
+        price_ttc: (excl * (1 + vat / 100)) / tx,
+        price_base: 'ttc',
+        multicurrency_code: foreign ? invoice.state.currency : '',
+        multicurrency_tx: tx,
+        vat_rate: picked.vat_rate,
+        dis_type: 1,
+        discount_percent: num(disc),
+        discount_fixed: 0,
+        product_type: picked.type === 'service' ? 1 : 0,
+      })
       await reload(invoice.id)
       setPicked(null)
       setSearch('')
@@ -489,6 +630,19 @@ function Step2({ invoice, reload, onError }: { invoice: InvoiceForPlan; reload: 
   return (
     <div className="space-y-4">
       <h3 className="font-bold text-text!">Items of {invoice.ref}</h3>
+      {warehouses.length > 0 && invoice.state.draft && (
+        <label className="flex max-w-xs flex-col gap-1 text-sm text-text">
+          Stock warehouse
+          <select className={inputClasses} aria-label="Stock warehouse" value={warehouseId} onChange={(e) => onWarehouse(Number(e.target.value) || 0)}>
+            {warehouses.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.label}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-text-muted">{reserve ? 'Stock is reserved from this warehouse when the invoice is validated.' : 'Stock decreases from this warehouse when the invoice is validated.'}</span>
+        </label>
+      )}
       <div className="grid items-end gap-3 sm:grid-cols-[2fr_90px_130px_100px_auto]">
         <label className="flex flex-col gap-1 text-sm text-text">
           Product / service
@@ -515,10 +669,22 @@ function Step2({ invoice, reload, onError }: { invoice: InvoiceForPlan; reload: 
           Discount %
           <input className={inputClasses} aria-label="Discount" inputMode="decimal" value={disc} onChange={(e) => setDisc(e.target.value)} />
         </label>
-        <button type="button" className={PRIMARY_BTN} disabled={!picked || adding} onClick={add}>
+        <button type="button" className={PRIMARY_BTN} disabled={!picked || adding || stockBlocked} onClick={add}>
           Add item
         </button>
       </div>
+      {picked && pickedStockable && (
+        <p className="text-xs text-text-muted" aria-live="polite">
+          {availOf(picked.id) === undefined ? (
+            'Checking stock…'
+          ) : (
+            <>
+              Stock: <b className="text-text">{availOf(picked.id)}</b> in {whName}
+              {stockBlocked && <span className="text-danger-fg"> ({(availOf(picked.id) as number) <= 0 ? 'no stock' : 'insufficient stock'} — not allowed)</span>}
+            </>
+          )}
+        </p>
+      )}
       {hits.length > 0 && (
         <table className="w-full text-sm">
           <tbody>
@@ -570,6 +736,12 @@ function Step2({ invoice, reload, onError }: { invoice: InvoiceForPlan; reload: 
                 <tr key={l.id} className="border-b border-border last:border-0">
                   <td className={TD}>
                     <b>{l.product}</b> {l.label}
+                    {l.product_id && !Number(l.product_type) && availOf(l.product_id) !== undefined && (
+                      <small className="block text-text-muted">
+                        · {availOf(l.product_id)} in {whName}
+                        {(availOf(l.product_id) as number) < 0 ? ' (negative)' : ''}
+                      </small>
+                    )}
                   </td>
                   <td className={TDR}>{l.qty}</td>
                   <td className={TDR}>{money(l.unit_price)}</td>
@@ -807,7 +979,7 @@ function Step4({ st, patch, recalc, cur, onError }: { st: State; patch: Patch; r
 }
 
 // ---- Step 5 (summary) -----------------------------------------------------------------------------------------------------------
-function Step5({ st, cur, isNewDraft }: { st: State; cur: string; isNewDraft: boolean }): ReactNode {
+function Step5({ st, cur, isNewDraft, reserve, reserveRelease, warehouse }: { st: State; cur: string; isNewDraft: boolean; reserve: boolean; reserveRelease: string; warehouse: string }): ReactNode {
   const t = st.totals as PreviewTotals
   const s = (st.invoice as InvoiceForPlan).state
   const rows: Array<[string, string]> = [
@@ -841,7 +1013,14 @@ function Step5({ st, cur, isNewDraft }: { st: State; cur: string; isNewDraft: bo
       </table>
       {isNewDraft && (
         <Banner>
-          “Create invoice and installment plan” validates draft invoice <b>{st.invoice?.ref}</b> with the normal invoice engine (numbering, stock and ZRA fiscalisation as configured), then activates the plan.
+          “Create invoice and installment plan” validates draft invoice <b>{st.invoice?.ref}</b> with the normal invoice engine (numbering, stock and ZRA fiscalisation as configured), then activates the plan.{' '}
+          {reserve ? (
+            <b>
+              Stock will be reserved{warehouse ? ` in ${warehouse}` : ''} until {reserveRelease === 'completed' ? 'the plan is completed' : 'delivery'} — it is not decreased now.
+            </b>
+          ) : (
+            'Stock decreases on validation, as usual.'
+          )}
         </Banner>
       )}
     </div>

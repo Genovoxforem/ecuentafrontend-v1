@@ -7,6 +7,7 @@ import { TURNOVER_BASIS_OPTIONS, useTurnoverInvoiced, type TurnoverFilters } fro
 import type { TurnoverReport } from '../turnoverInvoiced.types'
 import { toIso, toUs } from '../../../utils/dates'
 import { SalesTurnoverLive } from './SalesTurnoverLive'
+import { TurnoverReportView } from '../../reports/components/TurnoverReportView'
 
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
 const btn = 'flex items-center justify-center h-9 w-9 rounded-md bg-brand text-white hover:bg-brand-hover'
@@ -36,12 +37,32 @@ function exportCsv(d: TurnoverReport) {
 // turnoverInvoiced.types.ts). Read-only: period and accounting basis are the
 // backend page's own parameters.
 export function ReportTurnoverPage({ basis }: { basis?: string } = {}) {
+  const [search] = useSearchParams()
+  const asked = basis ?? search.get('basis') ?? ''
+  // Invoiced / Collected is the live custom/reports/sales_turnover.php (purchase_turnover.php): the Reports Center's full page on its key API
+  // (custom/reports/fapi/*_turnover.php) — cards, Show / Amounts / Period / From / To / Customer / Category / Customer name, the month rows with
+  // Invoices paid, Customers and Average per invoice, a row's invoices, Excel / PDF / CSV. No basis = the General Ledger menu entry, which live opens
+  // in Collected mode (newecuenta, 29 Dec 2026). A basis in the address (the Reports Center entries, ?basis=BOOKKEEPING) keeps the views below.
+  if (!asked)
+    return (
+      <TurnoverReportView
+        key={search.get('source') ?? ''}
+        source={search.get('source') === 'purchases' ? 'purchases' : 'sales'}
+        initial={{ view: search.get('view') === 'thirdparty' ? 'thirdparty' : 'month', mode: 'RECETTES-DEPENSES' }}
+      />
+    )
+  return <LedgerTurnoverPage basis={asked} />
+}
+
+function LedgerTurnoverPage({ basis }: { basis: string }) {
   // The Reports Center entries show this page inside the Reports Center with the basis of the classic link (CREANCES-DETTES for Turnover Invoices, RECETTES-DEPENSES for
   // Turnover collected); a ?basis= in the address does the same on the ledger route.
   const [search] = useSearchParams()
   const asked = basis ?? search.get('basis') ?? ''
   const purchases = search.get('source') === 'purchases'
-  const [applied, setApplied] = useState<TurnoverFilters>({ start: '', end: '', basis: TURNOVER_BASIS_OPTIONS.some((o) => o.value === asked) ? asked : 'BOOKKEEPING', purchases })
+  // No basis asked (the General Ledger menu entry): live compta/stats/index.php now opens custom/reports/sales_turnover.php?view=month in
+  // Collected mode (newecuenta, 29 Dec 2026), so that is the default; ?basis=BOOKKEEPING still gives the ledger view.
+  const [applied, setApplied] = useState<TurnoverFilters>({ start: '', end: '', basis: TURNOVER_BASIS_OPTIONS.some((o) => o.value === asked) ? asked : 'RECETTES-DEPENSES', purchases })
   const [draft, setDraft] = useState<TurnoverFilters | null>(null)
   const { data, isLoading, isFetching, isError, error, refetch } = useTurnoverInvoiced(applied)
 

@@ -1,26 +1,6 @@
-import { ZraGatewayList } from './ZraGatewayList'
+import { ZraVsdcList } from './ZraVsdcList'
 
-// ZRA RRP Item Details (custom/zra/selectrrpItems.php, read through its own data call, see zraItems.data.ts): the recommended retail price list, fetched live from the ZRA server.
+// ZRA RRP Item Details: the live custom/zra/selectrrpItems.php (redesigned, read 28 Dec 2026) on custom/zra/fapi/zra_vsdc_list.php?kind=rrp (ZraVsdcList.tsx).
 export function ZraRrpItemsList() {
-  return (
-    <ZraGatewayList
-      kind="rrp"
-      note="RRP items fetched live from the ZRA server."
-      countLabel="RRP items"
-      countNote="items returned by the ZRA server"
-      searchPlaceholder="Search manufacturer, item…"
-      defaultSort=""
-      columns={[
-        { label: 'Manufacturer TPIN', key: 'tpin', mono: true },
-        { label: 'Manufacturer Name', key: 'manufacturer', sort: 'manufacturer' },
-        { label: 'Item Code', key: 'code', sort: 'code', mono: true },
-        { label: 'Item Class', key: 'cls' },
-        { label: 'Item Name', key: 'name', sort: 'name' },
-        { label: 'Origin', key: 'origin' },
-        { label: 'Package Unit', key: 'pkg' },
-        { label: 'Quantity Unit', key: 'qtyunit' },
-        { label: 'RRP', key: 'rrp', sort: 'rrp', num: true },
-      ]}
-    />
-  )
+  return <ZraVsdcList kind="rrp" />
 }

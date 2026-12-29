@@ -35,12 +35,15 @@ import type { NavSection } from '../../features/navTypes'
 export const EMPTY_SECTION_HOME_PATH: Record<string, string> = {
   members: ROUTES.memberDashboard,
   reports: ROUTES.reports,
+  // Live Hotel menu = the single entry custom/hotel/hotelindex.php, which opens the Hotel Suite (app.php #dash). Checked 28 Dec 2026.
+  hotel: ROUTES.bookingDashboard,
 }
 
 // A section with no menu rows of its own (the live Members menu is the single top entry adherents/index.php) still holds every page under its
 // home path, so the sidebar keeps that icon current there instead of falling back to the first section (Home).
 export function emptySectionHolds(section: { key: string; items: unknown[] }, pathname: string): boolean {
   const home = EMPTY_SECTION_HOME_PATH[section.key]
+  if (section.items.length === 0 && section.key === 'hotel' && pathname.startsWith('/hotel/')) return true // the Suite's other tabs
   return section.items.length === 0 && !!home && (pathname === home || pathname.startsWith(home + '/'))
 }
 

@@ -109,5 +109,8 @@ export function fapiInvoiceToRow(item: FapiInvoiceRow, lookups: InvoiceListLooku
     // Only invoices that still owe money can take a payment.
     canRecordPayment: status === 'Unpaid',
     rawStatut,
+    // filled from credit_notes.php by fetchInvoicesSummary
+    creditOf: null,
+    creditNotes: [],
   }
 }

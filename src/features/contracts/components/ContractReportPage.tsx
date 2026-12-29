@@ -4,9 +4,11 @@ import { Card } from '../../../shared/components/dashboard/DashboardKit'
 import { ListPagination } from '../../../shared/components/ListPagination'
 import { TableExportButtons } from '../../../shared/components/TableExportButtons'
 import { Th, TheadRow, useSortableRows } from '../../../shared/components/table/SortableTh'
-import { useContractsList, type ContractRow } from '../contracts.queries'
+import { useContractIdsFiltered, useContractsList, type ContractRow } from '../contracts.queries'
+import { useCategories } from '../../customers/categories.queries'
 import { useCustomerOptions } from '../../customers/customerOptions'
 import { useUsersSummary } from '../../users/users.queries'
+import { isoInRange, usDateToIso } from '../../../utils/dates'
 
 const selectCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30 appearance-none'
 const inputCls = 'h-9 px-3 rounded-md border border-input-border bg-input-bg text-text text-sm outline-none focus:ring-2 focus:ring-brand/30'
@@ -90,6 +92,11 @@ export function ContractReportPage() {
   const [thirdPartyFilter, setThirdPartyFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [salesRepFilter, setSalesRepFilter] = useState('')
+  const [periodFrom, setPeriodFrom] = useState('')
+  const [periodTo, setPeriodTo] = useState('')
+  const [techRepFilter, setTechRepFilter] = useState('')
+  const [userContactFilter, setUserContactFilter] = useState('')
+  const [tagFilter, setTagFilter] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [perPage, setPerPage] = useState(15)
@@ -97,6 +104,9 @@ export function ContractReportPage() {
   // that already appear on a contract (a list built from the contracts is empty on an install without any).
   const { data: customers } = useCustomerOptions()
   const { data: usersSummary } = useUsersSummary()
+  const { data: productTags } = useCategories(0)
+  const serverIds = useContractIdsFiltered({ user: userContactFilter, tag: tagFilter, techRep: techRepFilter }).data
+  const enabledUsers = useMemo(() => (usersSummary?.users ?? []).filter((u) => u.status === 'Enabled').sort((a, b) => a.name.localeCompare(b.name)), [usersSummary])
 
   const contracts = useMemo(() => contractRows ?? [], [contractRows])
   const thirdParties = useMemo(() => Array.from(new Set(contracts.map((c) => c.thirdParty))).sort(), [contracts])
@@ -108,9 +118,11 @@ export function ContractReportPage() {
         (c) =>
           (!thirdPartyFilter || c.thirdPartyId === thirdPartyFilter) &&
           (!statusFilter || statusOf(c) === statusFilter) &&
-          (!salesRepFilter || c.salesRep.split(', ').includes(salesRepFilter)),
+          (!salesRepFilter || c.salesRep.split(', ').includes(salesRepFilter)) &&
+          (!serverIds || serverIds.has(String(c.id))) &&
+          isoInRange(usDateToIso(c.contractDate), periodFrom, periodTo),
       ),
-    [contracts, thirdPartyFilter, statusFilter, salesRepFilter],
+    [contracts, thirdPartyFilter, statusFilter, salesRepFilter, serverIds, periodFrom, periodTo],
   )
   const searched = useMemo(() => filtered.filter((c) => matchesSearch(c, search)), [filtered, search])
   const { sorted, sort, toggleSort } = useSortableRows<ContractRow, SortKey>(searched, sortValue)
@@ -176,9 +188,46 @@ export function ContractReportPage() {
             </div>
             <div>
               <label className="block text-xs text-text-faint mb-1">Technical representatives</label>
-              {/* contrat/fapi/list.php rows carry the sales reps only, so there is nothing to filter a technical rep on yet. */}
-              <select className={selectCls} disabled title="The contract list has no technical representative to filter on">
-                <option>Select a users</option>
+              {/* contrat/fapi/list.php commercial_techsup_id (round 20) */}
+              <select value={techRepFilter} onChange={(e) => setTechRepFilter(e.target.value)} className={selectCls}>
+                <option value="">Select a users</option>
+                {enabledUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-text-faint mb-1">Period</label>
+              <div className="flex items-center gap-1.5">
+                <input type="date" aria-label="Period from" title="Contract date from" value={periodFrom} max={periodTo || undefined} onChange={(e) => setPeriodFrom(e.target.value)} className={inputCls} />
+                <span className="text-xs text-text-faint">to</span>
+                <input type="date" aria-label="Period to" title="Contract date to" value={periodTo} min={periodFrom || undefined} onChange={(e) => setPeriodTo(e.target.value)} className={inputCls} />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-text-faint mb-1">Linked to a particular user contact</label>
+              {/* contrat/fapi/list.php search_user (round 20) */}
+              <select value={userContactFilter} onChange={(e) => setUserContactFilter(e.target.value)} className={selectCls}>
+                <option value="">Select a users</option>
+                {enabledUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs text-text-faint mb-1">Including products/services with the tag</label>
+              {/* contrat/fapi/list.php search_product_category (round 20) */}
+              <select value={tagFilter} onChange={(e) => setTagFilter(e.target.value)} className={selectCls}>
+                <option value="">Select a tag</option>
+                {(productTags?.items ?? []).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.fullLabel}
+                  </option>
+                ))}
               </select>
             </div>
             <button type="button" className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-hover">

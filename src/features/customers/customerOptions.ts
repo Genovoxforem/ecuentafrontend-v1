@@ -14,6 +14,7 @@ export function useCustomerOptions(enabled = true) {
         name: c.name || '(unnamed)',
         ref: c.code_client ?? '',
         tpin: c.tpin ?? '',
+        phone: c.phone ?? '',
         country: c.country ?? '',
       }))
     },

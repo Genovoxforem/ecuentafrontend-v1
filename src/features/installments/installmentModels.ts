@@ -106,7 +106,7 @@ export interface PlanTemplate {
 
 export interface TemplateList {
   items: PlanTemplate[]
-  settings: { interest_product: number; max: number; grace_days: number; precision: number; reserve_stock?: number | string }
+  settings: { interest_product: number; max: number; grace_days: number; precision: number; reserve_stock?: number | string; reserve_release?: string }
 }
 
 export interface CustomerHit {
@@ -155,6 +155,8 @@ export interface InvoiceState {
 
 export interface InvoiceLine {
   id: number
+  product_id?: number
+  product_type?: number
   product: string
   label: string
   qty: number
@@ -195,6 +197,8 @@ export interface ProductHit {
   label: string
   type: string
   price_ht: number
+  price_ttc?: number
+  vat?: number
   vat_rate: string | number
 }
 
@@ -440,3 +444,20 @@ export const REPORTS: Array<[key: string, label: string]> = [
   ['reserved', 'Reserved stock'],
   ['ledger', 'Accounting ledger'],
 ]
+
+// installment/fapi/wizard.php?action=bootstrap: the lists the new-invoice steps need (read on newecuenta 21 Dec 2026).
+export interface WizardBootstrap {
+  company_currency: string
+  multicurrency_enabled: number | boolean
+  currencies: Array<{ code: string; name: string; rate: number }>
+  zra_enabled?: number | boolean
+  warehouses: Array<{ id: number; label: string }>
+  default_warehouse: number
+}
+
+// installment/fapi/plans.php?action=stock&products=1,2&warehouse_id=N
+export interface StockInfo {
+  warehouse_id: number
+  allow_negative: boolean
+  items: Record<string, { reel: number; reserved: number; available: number }>
+}

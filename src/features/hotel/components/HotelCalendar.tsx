@@ -28,16 +28,22 @@ export function HotelCalendar() {
     <div className="space-y-4">
 
       <Card className="!h-auto">
-        <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <div className="flex items-end gap-2 mb-3 flex-wrap">
           <button type="button" onClick={() => setStart((s) => addDays(s, -days))} className="h-8 px-3 rounded-md border border-border text-sm text-text hover:bg-surface-hover">
             &lt; Prev
           </button>
-          <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="h-8 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm" />
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-8 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm">
-            <option value={7}>7 days</option>
-            <option value={14}>14 days</option>
-            <option value={30}>30 days</option>
-          </select>
+          <label className="flex flex-col gap-0.5 text-[11px] uppercase tracking-wide text-text-faint">
+            From
+            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="h-8 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm normal-case" />
+          </label>
+          <label className="flex flex-col gap-0.5 text-[11px] uppercase tracking-wide text-text-faint">
+            Range
+            <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-8 px-2 rounded-md border border-input-border bg-input-bg text-text text-sm normal-case">
+              <option value={7}>7 days</option>
+              <option value={14}>14 days</option>
+              <option value={30}>30 days</option>
+            </select>
+          </label>
           <button type="button" onClick={() => setStart((s) => addDays(s, days))} className="h-8 px-3 rounded-md border border-border text-sm text-text hover:bg-surface-hover">
             Next &gt;
           </button>
